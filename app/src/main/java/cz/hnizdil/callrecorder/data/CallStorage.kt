@@ -16,6 +16,17 @@ class CallStorage(private val root: File) {
         return file
     }
 
+    /** Nahrávka stažená ze zálohy; jméno je vždy stejné, aby opakovaná obnova nenechávala kopie. */
+    fun restoredFile(startedAt: Long, extension: String): File {
+        root.mkdirs()
+        return File(root, "restored_$startedAt.$extension")
+    }
+
+    fun freeSpace(): Long {
+        root.mkdirs()
+        return root.usableSpace
+    }
+
     fun m4aFor(wav: File): File = File(wav.parentFile, wav.nameWithoutExtension + ".m4a")
 
     fun flacFor(wav: File): File = File(wav.parentFile, wav.nameWithoutExtension + ".flac")

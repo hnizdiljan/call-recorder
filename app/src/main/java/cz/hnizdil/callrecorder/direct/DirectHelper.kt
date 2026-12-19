@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.AttributionSource
 import android.content.Context
@@ -20,6 +21,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
@@ -36,6 +38,7 @@ object DirectHelper {
     private const val SHELL = "com.android.shell"
     private const val CHECK_INTERVAL_MS = 3_600_000
     private const val HANDSHAKE_TIMEOUT_MS = 3_000
+    private const val GRANT_TIMEOUT_MS = 1_500L
 
     @OptIn(ExperimentalStdlibApi::class)
     @JvmStatic
@@ -65,9 +68,17 @@ object DirectHelper {
         when (DirectProtocol.receive(DataInputStream(socket.getInputStream()), output, key)) {
             DirectProtocol.Command.PING -> DirectProtocol.accept(output)
             DirectProtocol.Command.RECORD -> record(output, context)
+            DirectProtocol.Command.ALLOW_DEBUGGING ->
+                if (allowDebugging()) DirectProtocol.accept(output) else DirectProtocol.refuse(output, "Telefon oprávnění nedovolil")
             DirectProtocol.Command.QUIT -> { DirectProtocol.accept(output); exitProcess(0) }
             null -> Unit
         }
+    }
+
+    /** Dá aplikaci právo zapnout si po restartu telefonu bezdrátové ladění. Platí, dokud se aplikace neodinstaluje. */
+    private fun allowDebugging(): Boolean {
+        val grant = ProcessBuilder("cmd", "package", "grant", PACKAGE, Manifest.permission.WRITE_SECURE_SETTINGS).start()
+        return grant.waitFor(GRANT_TIMEOUT_MS, TimeUnit.MILLISECONDS) && grant.exitValue() == 0
     }
 
     /** Posílá prokládané 16bit vzorky (1. kanál uživatel, 2. druhá strana), dokud aplikace spojení nezavře. */

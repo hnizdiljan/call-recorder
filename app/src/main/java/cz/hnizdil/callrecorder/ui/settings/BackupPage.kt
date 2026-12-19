@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,6 +33,8 @@ import cz.hnizdil.callrecorder.backup.BackupProcessor
 import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.backup.GoogleDriveAuth
+import cz.hnizdil.callrecorder.backup.Missing
+import cz.hnizdil.callrecorder.backup.RestoreProcessor
 import cz.hnizdil.callrecorder.backup.SignIn
 import cz.hnizdil.callrecorder.data.BackupCounts
 import cz.hnizdil.callrecorder.data.BackupDao
@@ -43,7 +46,9 @@ import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
 import cz.hnizdil.callrecorder.ui.components.Panel
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
+import cz.hnizdil.callrecorder.ui.components.SettingRow
 import cz.hnizdil.callrecorder.ui.components.SwitchRow
+import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
 import kotlinx.coroutines.CancellationException
@@ -57,12 +62,16 @@ import kotlinx.coroutines.launch
 
 /** Přihlášení k Disku a volby zálohy. Přežije otočení displeje i okno se souhlasem. */
 class BackupViewModel(
-    private val store: BackupSettingsStore, backups: BackupDao, private val processor: BackupProcessor, private val auth: GoogleDriveAuth,
+    private val store: BackupSettingsStore, private val backups: BackupDao, private val processor: BackupProcessor,
+    private val restore: RestoreProcessor, private val auth: GoogleDriveAuth,
 ) : ViewModel() {
     val settings: StateFlow<BackupSettings?> = store.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val counts: StateFlow<BackupCounts?> = backups.observeCounts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
+    /** Co by obnova z Disku doplnila; čeká na potvrzení. */
+    val missing = MutableStateFlow<Missing?>(null)
+    val nothingMissing = MutableStateFlow(false)
     private val consents = Channel<PendingIntent>(Channel.BUFFERED)
     /** Okno Googlu, které má obrazovka otevřít. */
     val consent = consents.receiveAsFlow()
@@ -73,7 +82,7 @@ class BackupViewModel(
     fun connect() = attempt {
         picking = false
         when (val result = auth.signIn(store.current().account)) {
-            is SignIn.Granted -> processor.connect(result.token)
+            is SignIn.Granted -> signedIn(result.token)
             is SignIn.NeedsConsent -> consents.send(result.intent)
         }
     }
@@ -88,14 +97,36 @@ class BackupViewModel(
 
     fun consentAnswered(data: Intent?) = attempt {
         val result = auth.finish(data)
-        if (picking) moveTo(result) else processor.connect(result.token)
+        if (picking) moveTo(result) else signedIn(result.token)
     }
+
+    /** Do telefonu bez hovorů nabídne rovnou obnovu. */
+    private suspend fun signedIn(token: String) {
+        processor.connect(token)
+        if (backups.startTimes().isEmpty()) missing.value = restore.check().takeIf { it.total > 0 }
+    }
+
+    fun checkMissing() = attempt {
+        val found = restore.check()
+        if (found.total > 0) missing.value = found else nothingMissing.value = true
+    }
+
+    fun restoreMissing() = attempt {
+        val found = missing.value ?: return@attempt
+        missing.value = null
+        restore.start(found)
+    }
+
+    fun stopRestoring() = attempt { restore.stop() }
 
     private suspend fun moveTo(result: SignIn.Granted) =
         processor.chooseFolder(result.token, result.pickedId ?: throw ServiceException.Rejected("Složka se nevybrala, záloha zůstává, kde byla"))
 
     fun setEnabled(on: Boolean) = attempt { processor.setEnabled(on) }
-    fun setWifiOnly(on: Boolean) = attempt { processor.setWifiOnly(on) }
+    fun setWifiOnly(on: Boolean) = attempt {
+        processor.setWifiOnly(on)
+        restore.networkChanged()
+    }
     fun setIncludeText(on: Boolean) = attempt { processor.setIncludeText(on) }
     fun retry() = attempt { processor.retry() }
     fun disconnect() = attempt { processor.disconnect() }
@@ -104,6 +135,7 @@ class BackupViewModel(
         viewModelScope.launch {
             busy.value = true
             error.value = null
+            nothingMissing.value = false
             try {
                 block()
             } catch (e: CancellationException) {
@@ -125,6 +157,8 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val missing by viewModel.missing.collectAsStateWithLifecycle()
+    val nothingMissing by viewModel.nothingMissing.collectAsStateWithLifecycle()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { viewModel.consentAnswered(it.data) }
     LaunchedEffect(viewModel) { viewModel.consent.collect { launcher.launch(IntentSenderRequest.Builder(it.intentSender).build()) } }
 
@@ -135,17 +169,49 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
             if (connected) Drive(settings, counts, busy, viewModel) else NotConnected(busy, viewModel::connect)
         }
         error?.let { CheckResult(CheckState(false, it), Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
+        if (nothingMissing) CheckResult(CheckState(true, "V telefonu je všechno, co je na Disku"), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
+        if (connected && (settings.enabled || settings.restore != null)) {
+            settings.restoreProblem?.let { CheckResult(CheckState(false, it), Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
+            Restore(settings, busy, viewModel)
+        }
         ComingSoon("OneDrive", AppIcons.Cloud)
         ComingSoon("iCloud", AppIcons.Apple)
         if (!connected) return@FormPage
         if (settings.enabled) {
             SwitchRow("Jen přes Wi-Fi", "Hodina hovoru má asi 22 MB", settings.wifiOnly, viewModel::setWifiOnly)
-            SwitchRow("Přidat přepis a shrnutí", "Textový soubor vedle nahrávky", settings.includeText, viewModel::setIncludeText)
+            SwitchRow("Přidat přepis a shrnutí", "Textový soubor vedle nahrávky. Bez něj se při obnově vrátí jen nahrávky.", settings.includeText, viewModel::setIncludeText)
         }
         Explanation("Smazání hovoru v telefonu zálohu nesmaže. Soubory na Disku nejsou šifrované, otevře je každý, kdo má přístup k vašemu účtu.", Modifier.padding(top = 12.dp))
         TextButton({ viewModel.disconnect() }, Modifier.padding(horizontal = 8.dp)) { Text("Odpojit účet") }
     }
+    missing?.let { RestoreDialog(it, settings.wifiOnly, onConfirm = { viewModel.restoreMissing() }, onDismiss = { viewModel.missing.value = null }) }
 }
+
+@Composable
+private fun Restore(settings: BackupSettings, busy: Boolean, viewModel: BackupViewModel) = if (settings.restore == null) {
+    SettingRow("Obnovit hovory z Disku", "Doplní do telefonu, co v něm chybí", onClick = { if (!busy) viewModel.checkMissing() })
+} else {
+    SettingRow(
+        "Obnovuji hovory z Disku", "Zbývá ${settings.restoreLeft}" + if (settings.wifiOnly) ", stahuje se jen přes Wi-Fi" else "",
+        trailing = { ActionText("Zastavit") { viewModel.stopRestoring() } },
+    )
+}
+
+@Composable
+private fun RestoreDialog(missing: Missing, wifiOnly: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Obnovit hovory z Disku?") },
+    text = { Text(restoreText(missing) + if (wifiOnly) " Stahuje se jen přes Wi-Fi." else "") },
+    confirmButton = { TextButton(onConfirm) { Text("Obnovit") } },
+    dismissButton = { TextButton(onDismiss) { Text("Zrušit") } },
+)
+
+fun restoreText(missing: Missing): String = listOfNotNull(
+    ("Na Disku ${if (missing.calls in 2..4) "jsou" else "je"} navíc ${counted(missing.calls, "hovor", "hovory", "hovorů")}. " +
+        "Vrátí se i ty, které jste v telefonu smazali.").takeIf { missing.calls > 0 },
+    "Nahrávka v telefonu chybí u ${if (missing.recordings == 1) "1 hovoru" else "${missing.recordings} hovorů"}, stáhne se znovu.".takeIf { missing.recordings > 0 },
+    "Soukromé kontakty v záloze nejsou, v novém telefonu je nejdřív nastavte v Nastavení, Soukromí.".takeIf { missing.calls > 0 },
+).joinToString(" ")
 
 @Composable
 private fun Problem(settings: BackupSettings, failed: Int, viewModel: BackupViewModel) = when {
@@ -195,7 +261,7 @@ private fun Drive(settings: BackupSettings, counts: BackupCounts?, busy: Boolean
     Quiet("${counts.done} z ${counts.total} hovorů zálohováno" + settings.lastBackupAt?.let { ", naposledy " + momentLabel(it, today) }.orEmpty())
     if (counts.done < counts.total) {
         LinearProgressIndicator({ counts.done.toFloat() / counts.total }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        if (settings.wifiOnly && counts.done + counts.failed < counts.total) Quiet("Zbytek se odešle přes Wi-Fi")
+        if (counts.done + counts.failed < counts.total) Quiet("Zbytek se odešle s další zálohou" + if (settings.wifiOnly) ", jen přes Wi-Fi" else "")
     }
 }
 

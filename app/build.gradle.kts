@@ -13,8 +13,8 @@ android {
         applicationId = "cz.hnizdil.callrecorder"
         minSdk = 34
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

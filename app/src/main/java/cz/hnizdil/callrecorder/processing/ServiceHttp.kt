@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.cleanKey
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -64,14 +65,25 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
         else -> ServiceException.Rejected("${service.label} požadavek ${service.refused} ($code)")
     }
 
-    suspend fun send(service: Service, request: Request): ServiceAnswer = suspendCancellableCoroutine { continuation ->
+    suspend fun send(service: Service, request: Request): ServiceAnswer =
+        execute(service, request) { ServiceAnswer(it.code, it.body.string(), it.header("Location")) }
+
+    /** Úspěšnou odpověď uloží do [file] a vrátí bez textu. */
+    suspend fun download(service: Service, request: Request, file: File): ServiceAnswer = execute(service, request) { response ->
+        if (response.isSuccessful) file.outputStream().use { out -> response.body.byteStream().use { it.copyTo(out) } }
+        ServiceAnswer(response.code, if (response.isSuccessful) "" else response.body.string(), null)
+    }
+
+    private suspend fun execute(
+        service: Service, request: Request, read: (Response) -> ServiceAnswer,
+    ): ServiceAnswer = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = fail()
             override fun onResponse(call: Call, response: Response) {
                 val answer = try {
-                    response.use { ServiceAnswer(it.code, it.body.string(), it.header("Location")) }
+                    response.use(read)
                 } catch (e: IOException) {
                     return fail()
                 }

@@ -11,16 +11,20 @@ import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DataStoreBackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DriveClient
 import cz.hnizdil.callrecorder.backup.GoogleDriveAuth
+import cz.hnizdil.callrecorder.backup.RestoreProcessor
 import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.AudioCleaner
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.direct.AdbPorts
+import cz.hnizdil.callrecorder.direct.DirectAuto
 import cz.hnizdil.callrecorder.direct.DirectCapture
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectStore
+import cz.hnizdil.callrecorder.direct.DirectWorker
 import cz.hnizdil.callrecorder.direct.LocalDebugging
+import cz.hnizdil.callrecorder.direct.PhoneDebuggingSwitch
 import cz.hnizdil.callrecorder.processing.AzureAssistant
 import cz.hnizdil.callrecorder.processing.AzureHttp
 import cz.hnizdil.callrecorder.processing.AzureSummarizer
@@ -29,6 +33,7 @@ import cz.hnizdil.callrecorder.processing.BackupWorker
 import cz.hnizdil.callrecorder.processing.CallArchive
 import cz.hnizdil.callrecorder.processing.CallStepWorker
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
+import cz.hnizdil.callrecorder.processing.RestoreWorker
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.processing.SummarizeWorker
 import cz.hnizdil.callrecorder.processing.Summarizer
@@ -36,6 +41,7 @@ import cz.hnizdil.callrecorder.processing.SummaryProcessor
 import cz.hnizdil.callrecorder.processing.TranscribeWorker
 import cz.hnizdil.callrecorder.processing.Transcriber
 import cz.hnizdil.callrecorder.processing.TranscriptionProcessor
+import cz.hnizdil.callrecorder.processing.driveScheduler
 import cz.hnizdil.callrecorder.recording.AacEncoder
 import cz.hnizdil.callrecorder.recording.AndroidCallInfoProvider
 import cz.hnizdil.callrecorder.recording.FinalizeRecordingWorker
@@ -43,6 +49,7 @@ import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.recording.FlacEncoder
 import cz.hnizdil.callrecorder.recording.RecordingFinalizer
 import cz.hnizdil.callrecorder.recording.RecordingNotifications
+import cz.hnizdil.callrecorder.recording.audioSeconds
 import cz.hnizdil.callrecorder.reminders.Reminders
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
@@ -103,8 +110,15 @@ class AppContainer(val context: Context) {
     val backup: BackupProcessor by lazy {
         BackupProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), database.backupDao(), backupStore, driveAuth, drive,
-            scheduler = { mode, wifiOnly -> BackupWorker.enqueue(context, mode, wifiOnly) },
+            scheduler = driveScheduler<BackupWorker>(context, "backup"),
             notifier = notifications,
+        )
+    }
+
+    val restore by lazy {
+        RestoreProcessor(
+            database.backupDao(), storage, backupStore, driveAuth, drive, driveScheduler<RestoreWorker>(context, "restore"), notifications,
+            contactRules::ruleFor, { appSettings.current().keepAudioDays }, ::audioSeconds,
         )
     }
 
@@ -116,7 +130,8 @@ class AppContainer(val context: Context) {
     val direct: DirectSetup by lazy {
         DirectSetup(
             directStore, LocalDebugging(AdbPorts(context)), notifications, CoroutineScope(SupervisorJob()),
-            apkPath = { context.applicationInfo.sourceDir },
+            apkPath = { context.applicationInfo.sourceDir }, DirectAuto(context.noBackupFilesDir), PhoneDebuggingSwitch(context),
+            scheduleCheckUp = { DirectWorker.schedule(context, it) },
         )
     }
     val directAudio by lazy { DirectCapture(directStore::load) }
@@ -126,6 +141,7 @@ class AppContainer(val context: Context) {
         transcription.recover()
         summaries.recover()
         backup.recover()
+        restore.recover()
         reminders.schedule()
         cleaner.clean()
     }

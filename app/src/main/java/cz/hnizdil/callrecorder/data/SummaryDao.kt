@@ -53,7 +53,17 @@ interface SummaryDao {
     fun observeMissingCount(): Flow<Int>
 
     @Query("UPDATE tasks SET done = :done WHERE id = :taskId")
-    suspend fun setTaskDone(taskId: Long, done: Boolean)
+    suspend fun markTask(taskId: Long, done: Boolean)
+
+    /** Zálohovaný hovor zařadí znovu; odešle se s další zálohou, kvůli jednomu úkolu se telefon nebudí. */
+    @Query("UPDATE calls SET backupStatus = 'QUEUED' WHERE backupStatus IN ('DONE', 'RUNNING') AND NOT localOnly AND id = (SELECT callId FROM tasks WHERE id = :taskId)")
+    suspend fun backUpAgain(taskId: Long)
+
+    @Transaction
+    suspend fun setTaskDone(taskId: Long, done: Boolean) {
+        markTask(taskId, done)
+        backUpAgain(taskId)
+    }
 
     /** Vrací 0, když hovor mezitím někdo smazal. */
     @Query("UPDATE calls SET summaryStatus = :status, summaryError = :error WHERE id = :callId")

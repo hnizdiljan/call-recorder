@@ -110,3 +110,14 @@ internal fun signInProblem(statusCode: Int, details: String?): ServiceException 
         ServiceException.Temporary("Google přihlášení nedokončil. Zkuste to za chvíli; když to nepomůže, zkontrolujte projekt Google")
     else -> ServiceException.Rejected("Přihlášení ke Googlu selhalo ($statusCode)")
 }
+
+/** Vypršelý token jednou obnoví; celé [block] jde bezpečně opakovat. */
+suspend fun <T> DriveAuth.withToken(account: String, block: suspend (String) -> T): T {
+    val token = token(account) ?: throw ServiceException.SignedOut()
+    return try {
+        block(token)
+    } catch (e: ServiceException.SignedOut) {
+        clear(token)
+        block(token(account) ?: throw e)
+    }
+}

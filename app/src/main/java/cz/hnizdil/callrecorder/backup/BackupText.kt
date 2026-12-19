@@ -16,9 +16,11 @@ private val FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm")
 private val READABLE_TIME = DateTimeFormatter.ofPattern("d. M. yyyy H:mm")
 private val UNSAFE = Regex("""[\\/:*?"<>|\p{Cntrl}]""")
 
+fun fileSafe(name: String): String = name.replace(UNSAFE, "-")
+
 /** Jméno souborů hovoru bez přípony; bez znaků, které vadí ve Windows. */
 fun backupName(call: CallEntity, zone: ZoneId): String =
-    Instant.ofEpochMilli(call.startedAt).atZone(zone).format(FILE_TIME) + " " + call.who.replace(UNSAFE, "-")
+    Instant.ofEpochMilli(call.startedAt).atZone(zone).format(FILE_TIME) + " " + fileSafe(call.who)
 
 /** Shrnutí, úkoly a přepis jako prostý text. Jestli je úkol splněný, záloha neuvádí – nezůstalo by to pravda. */
 fun backupText(call: CallEntity, summary: SummaryEntity?, tasks: List<TaskEntity>, phrases: List<PhraseEntity>, zone: ZoneId): String = buildString {

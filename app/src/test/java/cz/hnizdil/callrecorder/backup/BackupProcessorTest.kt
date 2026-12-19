@@ -11,6 +11,8 @@ import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
+import cz.hnizdil.callrecorder.data.TaskEntity
+import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.processing.Outcome
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
@@ -148,10 +150,10 @@ class BackupProcessorTest {
         val uploads = drive.requests.count { it.startsWith("PUT") }
         backUp(id)
         assertEquals(uploads, drive.requests.count { it.startsWith("PUT") })
-        assertEquals(3, uploads)
+        assertEquals("nahrávka, dvakrát text a třikrát data", 6, uploads)
         assertEquals(2, drive.files().size)
         assertTrue("Druhá verze." in drive.files()[1].content.decodeToString())
-        assertEquals(2, drive.items.count { it.mime == FakeDrive.FOLDER })
+        assertEquals(2, drive.folders())
     }
 
     @Test
@@ -160,7 +162,7 @@ class BackupProcessorTest {
         ids.forEach { processor.startAfter(it) }
         List(3) { async(Dispatchers.IO) { processor.run() } }.awaitAll()
         assertEquals(6, drive.files().size)
-        assertEquals(2, drive.items.count { it.mime == FakeDrive.FOLDER })
+        assertEquals(2, drive.folders())
     }
 
     @Test
@@ -172,7 +174,7 @@ class BackupProcessorTest {
         drive.intercept = { null }
         assertEquals(Outcome.DONE, processor.run())
         assertEquals(1, drive.files().size)
-        assertEquals(2, drive.items.count { it.mime == FakeDrive.FOLDER })
+        assertEquals(2, drive.folders())
     }
 
     @Test
@@ -410,7 +412,7 @@ class BackupProcessorTest {
         assertEquals("Práce", store.current().folder)
         backUp(insertCall(minute = 40))
         assertEquals(2, audioPaths().count { it.startsWith("Práce/Nahrávky hovorů/2026-12/") })
-        assertEquals("každá složka jen jednou", 3, drive.items.count { it.mime == FakeDrive.FOLDER })
+        assertEquals("každá složka jen jednou", 3, drive.folders())
     }
 
     @Test
@@ -454,5 +456,58 @@ class BackupProcessorTest {
         backUp(insertCall())
         assertEquals(listOf("Nahrávky hovorů/2026-12/2026-12-18 13-26 Petr Zkušební.m4a"), audioPaths())
         assertEquals("", store.current().folder)
+    }
+
+    private fun saved() = CallBackup.parse(drive.data().single().content.decodeToString())!!
+
+    @Test
+    fun dataForRestoreAreSavedApart() = runBlocking<Unit> {
+        val id = insertCall()
+        transcribe(id)
+        backUp(id)
+        assertEquals("Nahrávky hovorů/Data pro obnovu/2026-12-18 13-26 Petr Zkušební.json", drive.path(drive.data().single()))
+        assertEquals("Dobrý den.", saved().phrases.single().text)
+        assertEquals("Nabídka", saved().summary!!.title)
+        store.update { it.copy(includeText = false) }
+        backUp(id)
+        assertEquals("uložené přepisy zůstávají", 1, saved().phrases.size)
+    }
+
+    /** Bez souhlasu s přepisy v záloze nesmí odejít ani v datech. */
+    @Test
+    fun dataWithoutTextHoldOnlyTheCall() = runBlocking {
+        store.update { it.copy(includeText = false) }
+        val id = insertCall()
+        transcribe(id)
+        backUp(id)
+        assertEquals(CallBackup(call(id).startedAt, durationSec = 60, name = "Petr Zkušební", direction = CallDirection.INCOMING), saved())
+    }
+
+    /** Hovory zálohované starší verzí data nemají; doplní se jednou a nahrávky se neposílají znovu. */
+    @Test
+    fun olderBackupsGetTheirData() = runBlocking {
+        val id = insertCall()
+        backUp(id)
+        drive.items.removeAll { it.tags["kind"] == "data" }
+        processor.recover(); processor.run()
+        assertEquals(1, drive.data().size)
+        assertEquals("jedna nahrávka a dvakrát data", 3, drive.requests.count { it.startsWith("PUT") })
+        processor.recover()
+        assertTrue(queued().isEmpty())
+    }
+
+    @Test
+    fun cleanedRecordingKeepsItsTextBackedUp() = runBlocking {
+        val id = insertCall()
+        transcribe(id)
+        db.summaryDao().insertTasks(listOf(TaskEntity(callId = id, text = "Zavolat", owner = TaskOwner.ME, due = null)))
+        backUp(id)
+        db.callDao().update(call(id).copy(audioPath = null))
+        db.summaryDao().setTaskDone(db.summaryDao().observeTasks(id).first().single().id, true)
+        assertEquals(setOf(id), queued())
+        processor.run()
+        assertTrue(saved().tasks.single().done)
+        assertEquals(StepStatus.DONE, status(id).first)
+        assertEquals(1, audioPaths().size)
     }
 }

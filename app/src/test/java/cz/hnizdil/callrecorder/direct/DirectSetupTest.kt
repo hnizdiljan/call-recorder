@@ -12,8 +12,11 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,8 +56,26 @@ class DirectSetupTest {
         override fun clearDirect() { events += "pryč" }
     }
 
-    private fun setup(phone: PhoneDebugging) =
-        DirectSetup(store, phone, notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "/data/app/x/base.apk" }, ping = { running })
+    private val auto by lazy { DirectAuto(tmp.root) }
+    private val switch = object : DebuggingSwitch {
+        override var allowed = false
+        val changes = mutableListOf<Boolean>()
+        override var isOn = false
+            set(on) { field = on; changes += on }
+        override val pairingExpires = true
+        override val networks = MutableStateFlow<String?>("doma")
+        /** Ladění USB je vypnuté, pomocník bez bezdrátového nežije. */
+        var needed = false
+        override fun network() = networks.value
+    }
+    private val planned = mutableListOf<Boolean>()
+    /** Starší pomocník oprávnění dát neumí. */
+    private var oldHelper = false
+
+    private fun setup(phone: PhoneDebugging, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) = DirectSetup(
+        store, phone, notifier, scope, { "/data/app/x/base.apk" }, auto, switch, ping = { running },
+        allow = { if (!oldHelper) switch.allowed = true; !oldHelper },
+    )
 
     private suspend inline fun <reified S : DirectState> DirectSetup.reach(): S = withTimeout(5_000) { state.first { it is S } as S }
 
@@ -140,5 +161,156 @@ class DirectSetupTest {
         assertEquals("n0inv je záporná převrácená hodnota", -1, modulus.toInt() * n0inv)
         assertEquals(BigInteger.TWO.pow(4096).mod(modulus), BigInteger(1, ByteArray(256).also(data::get).reversedArray()))
         assertEquals(65537, data.getInt())
+    }
+
+    /** Ladění odpovídá, jen když ho aplikace zapnula. */
+    private fun restarted(code: String = "PORT 4321\n", known: Boolean = true) = object : PhoneDebugging by Phone(answer = code, known = known) {
+        override suspend fun connectionPort() = if (switch.isOn) 2222 else null
+    }
+    private fun prepareAuto() { store.save(DirectEndpoint(1, ByteArray(32))); auto.turnOn(); auto.connected("doma"); switch.allowed = true; running = true }
+    /** Dokud se pomocník nespustí znovu, neodpovídá. */
+    private fun afterRestart(phone: PhoneDebugging) = DirectSetup(
+        store, phone, notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch, ping = { running && it.port == 4321 && !(switch.needed && !switch.isOn) }, allow = { true },
+        scheduleCheckUp = { planned += it },
+    )
+
+    @Test
+    fun helperStartsAloneAndDebuggingIsTurnedOffAgain() = runTest {
+        prepareAuto()
+        val setup = afterRestart(restarted())
+        setup.startAlone()
+        assertEquals(DirectState.Running, setup.state.value)
+        assertEquals(listOf(true, false), switch.changes)
+        assertEquals("uživatele neruší", listOf("pryč"), events)
+    }
+
+    /** Ladění, které si zapnul uživatel, mu aplikace nevypne. */
+    @Test
+    fun debuggingTurnedOnByUserStaysOn() = runTest {
+        prepareAuto(); switch.isOn = true; switch.changes.clear()
+        afterRestart(restarted()).startAlone()
+        assertEquals(emptyList<Boolean>(), switch.changes)
+    }
+
+    @Test
+    fun strangeNetworkIsLeftAlone() = runTest {
+        prepareAuto(); switch.networks.value = "kavárna"
+        val setup = afterRestart(restarted())
+        val waiting = launch { setup.startAlone() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(emptyList<Boolean>(), switch.changes)
+        switch.networks.value = "doma"
+        waiting.join()
+        assertEquals(DirectState.Running, setup.state.value)
+    }
+
+    /** Zapomenuté párování samo nezmizí, další pokusy by jen zapínaly ladění. */
+    @Test
+    fun failureAlwaysTurnsDebuggingOff() = runTest {
+        prepareAuto()
+        val setup = afterRestart(restarted(known = false))
+        setup.startAlone()
+        assertTrue((setup.state.value as DirectState.Failed).needsPairing)
+        assertEquals(listOf(true, false), switch.changes)
+        assertEquals("a řekne se to jednou", listOf("chyba"), events)
+    }
+
+    @Test
+    fun withoutConsentNothingHappens() = runTest {
+        prepareAuto(); auto.turnOff()
+        afterRestart(restarted()).startAlone()
+        auto.turnOn(); auto.connected("doma"); switch.allowed = false
+        afterRestart(restarted()).startAlone()
+        assertEquals(emptyList<Boolean>(), switch.changes)
+    }
+
+    @Test
+    fun autoStartNeedsPermissionFromHelper() = runBlocking {
+        store.save(DirectEndpoint(1, ByteArray(32))); oldHelper = true
+        val setup = setup(Phone())
+        setup.setAutoStart(true).join()
+        assertEquals(AutoStart.NEEDS_RESTART, setup.autoStart.value)
+        oldHelper = false
+        setup.start(); setup.reach<DirectState.Running>()
+        assertEquals(AutoStart.ON, setup.autoStart.value)
+        assertTrue(auto.knows("doma"))
+        setup.turnOff(); setup.reach<DirectState.Off>()
+        assertEquals(AutoStart.OFF, setup.autoStart.value)
+        assertFalse(auto.knows("doma"))
+    }
+
+    /** Opakovaný pokus nesmí zapnout ladění v síti, kam se telefon mezitím přesunul. */
+    @Test
+    fun retryChecksNetworkAgain() = runTest {
+        prepareAuto()
+        val setup = afterRestart(restarted(code = ""))
+        val waiting = launch { setup.startAlone() }
+        testScheduler.advanceTimeBy(1_000)
+        switch.networks.value = "kavárna"
+        testScheduler.advanceTimeBy(3_600_000)
+        assertEquals(emptyList<Boolean>(), switch.changes)
+        assertFalse(auto.knows("kavárna"))
+        waiting.cancel()
+    }
+
+    @Test
+    fun hopelessAttemptsEndAndAreReported() = runTest {
+        prepareAuto()
+        val setup = afterRestart(restarted(code = ""))
+        setup.startAlone()
+        assertEquals("čtyři pokusy", 8, switch.changes.size)
+        assertEquals(listOf("chyba"), events)
+        switch.changes.clear(); switch.needed = true
+        afterRestart(restarted()).startAlone()
+        assertEquals("bez ladění USB stačí jeden", listOf(true, false), switch.changes)
+    }
+
+    /** Aplikace skončila dřív, než ladění vypnula. */
+    @Test
+    fun debuggingLeftOnByCrashIsTurnedOff() {
+        prepareAuto(); switch.isOn = true; switch.changes.clear()
+        afterRestart(restarted()).recover()
+        assertEquals("zapnul si ho uživatel", emptyList<Boolean>(), switch.changes)
+        auto.leftOn = true
+        afterRestart(restarted()).recover()
+        assertEquals(listOf(false), switch.changes)
+        assertFalse(auto.leftOn)
+    }
+
+    /** Spojení párování neprodlouží, ladění by se zapínalo zbytečně. */
+    @Test
+    fun runningHelperIsLeftAlone() = runTest {
+        prepareAuto(); store.save(DirectEndpoint(4321, ByteArray(32)))
+        auto.connected("doma"); File(tmp.root, "direct.networks").setLastModified(0)
+        afterRestart(restarted()).checkUp()
+        assertEquals(emptyList<Boolean>(), switch.changes)
+    }
+
+    @Test
+    fun checkUpStartsMissingHelper() = runTest {
+        prepareAuto()
+        val setup = afterRestart(restarted())
+        switch.networks.value = null
+        setup.checkUp()
+        assertEquals(emptyList<Boolean>(), switch.changes)
+        switch.networks.value = "doma"
+        setup.checkUp()
+        assertEquals(DirectState.Running, setup.state.value)
+    }
+
+    @Test
+    fun networkIsRecognizedByRouterToo() {
+        auto.connected("a/1"); auto.connected("b")
+        assertTrue(auto.knows("a/1")); assertTrue(auto.knows("b")); assertTrue(auto.knows("b/7"))
+        assertFalse("jiný router se stejnou adresou", auto.knows("a/2")); assertFalse("router ještě není známý", auto.knows("a"))
+    }
+
+    @Test
+    fun failedRestartKeepsRunningHelper() = runBlocking {
+        store.save(DirectEndpoint(1, ByteArray(32)))
+        val setup = setup(Phone(debugging = false))
+        setup.start().join()
+        assertEquals(DirectState.Running, setup.state.value)
+        assertEquals(listOf("chyba"), events)
     }
 }

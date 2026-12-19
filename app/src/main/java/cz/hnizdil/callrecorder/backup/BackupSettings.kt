@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -28,7 +29,18 @@ data class BackupSettings(
     val problem: String? = null,
     val needsSignIn: Boolean = false,
     val lastBackupAt: Long? = null,
+    /** Data pro obnovu už mají i hovory zálohované starší verzí. */
+    val dataSaved: Boolean = false,
+    /** Probíhá obnova z Disku; null = ne. */
+    val restore: RestoreStep? = null,
+    /** Kolik hovorů ještě zbývá obnovit. */
+    val restoreLeft: Int = 0,
+    /** Proč se poslední obnova nedokončila. */
+    val restoreProblem: String? = null,
 )
+
+/** Nejdřív se vrátí hovory s přepisy, pak se k nim stahují nahrávky. */
+enum class RestoreStep { CALLS, AUDIO }
 
 interface BackupSettingsStore {
     val settings: Flow<BackupSettings>
@@ -53,6 +65,10 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
             prefs[WIFI_ONLY] = next.wifiOnly
             prefs[INCLUDE_TEXT] = next.includeText
             prefs[NEEDS_SIGN_IN] = next.needsSignIn
+            prefs[DATA_SAVED] = next.dataSaved
+            prefs[RESTORE_LEFT] = next.restoreLeft
+            next.restoreProblem.let { if (it == null) prefs.remove(RESTORE_PROBLEM) else prefs[RESTORE_PROBLEM] = it }
+            next.restore.let { if (it == null) prefs.remove(RESTORE) else prefs[RESTORE] = it.name }
             next.problem.let { if (it == null) prefs.remove(PROBLEM) else prefs[PROBLEM] = it }
             next.lastBackupAt.let { if (it == null) prefs.remove(LAST_BACKUP) else prefs[LAST_BACKUP] = it }
         }
@@ -69,6 +85,10 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
             problem = this[PROBLEM],
             needsSignIn = this[NEEDS_SIGN_IN] ?: defaults.needsSignIn,
             lastBackupAt = this[LAST_BACKUP],
+            dataSaved = this[DATA_SAVED] ?: defaults.dataSaved,
+            restore = RestoreStep.entries.find { it.name == this[RESTORE] },
+            restoreLeft = this[RESTORE_LEFT] ?: defaults.restoreLeft,
+            restoreProblem = this[RESTORE_PROBLEM],
         )
     }
 
@@ -81,5 +101,9 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
         val PROBLEM = stringPreferencesKey("problem")
         val NEEDS_SIGN_IN = booleanPreferencesKey("needs_sign_in")
         val LAST_BACKUP = longPreferencesKey("last_backup_at")
+        val DATA_SAVED = booleanPreferencesKey("data_saved")
+        val RESTORE = stringPreferencesKey("restore")
+        val RESTORE_LEFT = intPreferencesKey("restore_left")
+        val RESTORE_PROBLEM = stringPreferencesKey("restore_problem")
     }
 }

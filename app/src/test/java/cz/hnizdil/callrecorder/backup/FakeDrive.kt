@@ -21,7 +21,12 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
     var intercept: (RecordedRequest) -> MockResponse? = { null }
     private val sessions = mutableMapOf<String, Pair<Item, Boolean>>()
 
-    fun files() = items.filter { it.mime != FOLDER }
+    /** Soubory pro uživatele; data pro obnovu leží zvlášť. */
+    fun files() = items.filter { it.mime != FOLDER && it.tags["kind"] != "data" }
+    fun data() = items.filter { it.tags["kind"] == "data" }
+    fun folders() = items.count { it.mime == FOLDER && it.tags["kind"] != "data-folder" }
+    /** Disk vrací dlouhé seznamy po částech. */
+    var pageSize = 2
     fun path(item: Item): String = (item.parent?.let { p -> path(items.first { it.id == p }) + "/" }.orEmpty()) + item.name
 
     private fun respond(body: String = "{}", code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
@@ -39,7 +44,7 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
         val path = request.url.encodedPath
         return when {
             path == "/drive/v3/about" -> respond("""{"user":{"emailAddress":"jan@example.com"}}""")
-            path == "/drive/v3/files" && request.method == "GET" -> find(request.url.queryParameter("q")!!)
+            path == "/drive/v3/files" && request.method == "GET" -> find(request.url.queryParameter("q")!!, request.url.queryParameter("pageSize")!!.toInt(), request.url.queryParameter("pageToken")?.toInt() ?: 0)
             path == "/drive/v3/files" -> respond("""{"id":"${item(request).also { items += it }.id}"}""")
             path.startsWith("/drive/v3/files/") -> item(path.substringAfterLast('/'), request)
             path == "/upload/drive/v3/files" -> session(item(request), true)
@@ -54,6 +59,7 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
 
     private fun item(id: String, request: RecordedRequest): MockResponse {
         val item = items.find { it.id == id } ?: return respond("""{"error":{"errors":[{"reason":"notFound"}]}}""", 404)
+        if (request.url.queryParameter("alt") == "media") return MockResponse.Builder().body(okio.Buffer().write(item.content)).build()
         if (request.method == "PATCH") {
             val old = request.url.queryParameter("removeParents").orEmpty()
             check(old == (item.parent ?: "root")) { "odebírá se $old" }
@@ -71,14 +77,18 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
         return MockResponse.Builder().addHeader("Location", server.url("/upload?session=$id")).build()
     }
 
-    private fun find(q: String): MockResponse {
+    private fun find(q: String, size: Int, from: Int): MockResponse {
         check("trashed = false" in q)
         val wanted = Regex("""appProperties has \{ key='([^']*)' and value='([^']*)' \}""").findAll(q).associate { it.groupValues[1] to it.groupValues[2] }
         check(wanted.isNotEmpty())
-        val found = items.filter { i -> wanted.all { (k, v) -> i.tags[k] == v } }.take(1).joinToString(",") {
-            """{"id":"${it.id}","size":"${it.content.size}","md5Checksum":"${md5(it.content)}"}"""
+        val all = items.filter { i -> wanted.all { (k, v) -> i.tags[k] == v } }
+        val to = from + minOf(size, pageSize)
+        val found = all.drop(from).take(to - from).joinToString(",") {
+            val tags = it.tags.entries.joinToString(",") { t -> "\"${t.key}\":\"${t.value}\"" }
+            """{"id":"${it.id}","size":"${it.content.size}","md5Checksum":"${md5(it.content)}","name":"${it.name}","mimeType":"${it.mime}","appProperties":{$tags}}"""
         }
-        return respond("""{"files":[$found]}""")
+        val next = if (size > 1 && to < all.size) ",\"nextPageToken\":\"$to\"" else ""
+        return respond("""{"files":[$found]$next}""")
     }
 
     private fun item(request: RecordedRequest): Item {

@@ -19,7 +19,8 @@ object DirectProtocol {
     private const val NONCE = 16
     private const val MAC = 32
 
-    enum class Command { PING, RECORD, QUIT }
+    /** Nové příkazy jen na konec; starší pomocník na neznámý neodpoví a zavře spojení. */
+    enum class Command { PING, RECORD, QUIT, ALLOW_DEBUGGING }
 
     /** Strana aplikace: ověří pomocníka a předá mu příkaz. */
     fun request(input: DataInputStream, output: DataOutputStream, key: ByteArray, command: Command) {

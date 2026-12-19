@@ -105,4 +105,11 @@ class ContactRulesTest {
         assertEquals(PrivacyRule.NO_RECORD, rules.ruleFor("222333444", null))
         assertTrue(calls.getById(id)!!.localOnly)
     }
+
+    /** Jméno souboru v záloze neobsahuje znaky, které vadí ve Windows. */
+    @Test
+    fun nameFromBackupFileIsRecognized() = runTest {
+        rules.set("Novák / práce", listOf("777"), PrivacyRule.LOCAL_ONLY)
+        assertEquals(PrivacyRule.LOCAL_ONLY, rules.ruleFor(null, "Novák - práce"))
+    }
 }

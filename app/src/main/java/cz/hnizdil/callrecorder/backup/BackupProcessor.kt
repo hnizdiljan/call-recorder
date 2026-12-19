@@ -133,7 +133,10 @@ class BackupProcessor(
     /** Naváže na frontu, které se ztratila naplánovaná úloha. */
     suspend fun recover() {
         val settings = store.current()
-        if (settings.enabled && backups.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty()) {
+        if (settings.enabled && !settings.dataSaved) {
+            requestAll()
+            store.update { it.copy(dataSaved = true) }
+        } else if (settings.enabled && backups.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty()) {
             scheduler.enqueue(BackupStart.KEEP, settings.wifiOnly)
         }
     }
@@ -181,13 +184,14 @@ class BackupProcessor(
     /** Vrací false, když má smysl počkat a zkusit to později. Stav se zapíše, jen když hovor mezitím nikdo nezařadil znovu. */
     private suspend fun backUp(call: CallEntity, settings: BackupSettings): Boolean {
         if (backups.markRunning(call.id) == 0) return true
-        val audio = call.audioPath?.let(::File)?.takeIf { it.exists() }
-        if (audio == null) {
+        // Bez cesty nahrávku uklidil uživatel, jinak zmizela.
+        val audio = call.audioPath?.let(::File)
+        if (audio?.exists() == false) {
             backups.finish(call.id, StepStatus.FAILED, "Nahrávka chybí")
             return true
         }
         try {
-            withToken(settings.account) { upload(it, call, audio, settings) }
+            auth.withToken(settings.account) { upload(it, call, audio, settings) }
             backups.finish(call.id, StepStatus.DONE, null)
             clearProblem()
             store.update { it.copy(lastBackupAt = clock()) }
@@ -221,42 +225,38 @@ class BackupProcessor(
         store.update { it.copy(problem = null, needsSignIn = false) }
     }
 
-    /** Vypršelý token jednou obnoví; celé [block] jde bezpečně opakovat. */
-    private suspend fun withToken(account: String, block: suspend (String) -> Unit) {
-        val token = auth.token(account) ?: throw ServiceException.SignedOut()
-        try {
-            block(token)
-        } catch (e: ServiceException.SignedOut) {
-            auth.clear(token)
-            block(auth.token(account) ?: throw e)
-        }
-    }
-
-    private suspend fun upload(token: String, call: CallEntity, audio: File, settings: BackupSettings) {
+    private suspend fun upload(token: String, call: CallEntity, audio: File?, settings: BackupSettings) {
         val zone = zone()
         val month = Instant.ofEpochMilli(call.startedAt).atZone(zone).format(MONTH)
         val name = backupName(call, zone)
         // Začátek hovoru zůstává stejný i po přeinstalaci, číslo řádku v databázi ne.
         fun tags(kind: String) = mapOf("kind" to kind, "call" to call.startedAt.toString())
-        val found = drive.find(token, tags("audio"))
-        if (found == null) {
-            drive.create(token, "$name.${audio.extension}", audioMimeType(audio), monthFolder(token, month), tags("audio"), audio.asRequestBody(audioMimeType(audio).toMediaType()))
-        } else if (found.size != audio.length()) {
-            drive.replaceContent(token, found.id, audio.asRequestBody(audioMimeType(audio).toMediaType()))
+        suspend fun save(kind: String, fileName: String, mime: String, text: String, folder: suspend () -> String) {
+            val bytes = text.toByteArray()
+            val body = bytes.toRequestBody("$mime; charset=utf-8".toMediaType())
+            val old = drive.find(token, tags(kind))
+            if (old == null) drive.create(token, fileName, mime, folder(), tags(kind), body)
+            else if (old.md5Checksum != md5(bytes)) drive.replaceContent(token, old.id, body)
         }
-        if (!settings.includeText) return
-        val phrases = transcripts.getPhrases(call.id)
-        if (phrases.isEmpty()) return
-        val text = backupText(
-            call, summaries.observeSummary(call.id).first(), summaries.observeTasks(call.id).first(), phrases, zone,
-        ).toByteArray()
-        val body = text.toRequestBody("text/plain; charset=utf-8".toMediaType())
-        val old = drive.find(token, tags("text"))
-        if (old == null) {
-            drive.create(token, "$name.txt", "text/plain", monthFolder(token, month), tags("text"), body)
-        } else if (old.md5Checksum != md5(text)) {
-            drive.replaceContent(token, old.id, body)
+        if (audio != null) {
+            val content = audio.asRequestBody(audioMimeType(audio).toMediaType())
+            val found = drive.find(token, tags(AUDIO))
+            if (found == null) drive.create(token, "$name.${audio.extension}", audioMimeType(audio), monthFolder(token, month), tags(AUDIO), content)
+            else if (found.size != audio.length()) drive.replaceContent(token, found.id, content)
         }
+        val phrases = if (settings.includeText) transcripts.getPhrases(call.id) else emptyList()
+        val summary = if (phrases.isEmpty()) null else summaries.observeSummary(call.id).first()
+        val tasks = if (phrases.isEmpty()) emptyList() else summaries.observeTasks(call.id).first()
+        // Po vypnutí přepisů v záloze se dřív uložená data nesmí přepsat prázdnými.
+        if (settings.includeText || drive.find(token, tags(DATA)) == null) {
+            save(DATA, "$name.json", "application/json", CallBackup.of(call, phrases, summary, tasks).toText()) { dataFolder(token) }
+        }
+        if (phrases.isNotEmpty()) save("text", "$name.txt", "text/plain", backupText(call, summary, tasks, phrases, zone)) { monthFolder(token, month) }
+    }
+
+    private suspend fun dataFolder(token: String): String {
+        val tags = mapOf("kind" to "data-folder")
+        return drive.find(token, tags)?.id ?: drive.createFolder(token, DATA_FOLDER_NAME, rootFolder(token), tags)
     }
 
     private suspend fun monthFolder(token: String, month: String): String {
@@ -276,6 +276,9 @@ class BackupProcessor(
 
     companion object {
         const val FOLDER_NAME = "Nahrávky hovorů"
+        private const val DATA_FOLDER_NAME = "Data pro obnovu"
+        const val AUDIO = "audio"
+        const val DATA = "data"
         /** Systém dá úloze 10 minut; rozdělaný hovor se musí stihnout dokončit. */
         private const val MAX_RUN_MS = 7 * 60_000L
         private val MONTH = DateTimeFormatter.ofPattern("yyyy-MM")

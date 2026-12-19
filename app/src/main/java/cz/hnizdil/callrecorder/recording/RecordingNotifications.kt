@@ -62,8 +62,15 @@ class RecordingNotifications(private val context: Context, private val service: 
         manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon))
     }
 
-    fun showDirectStopped() =
-        manager.notify(ID_DIRECT, alert("Přímý záznam neběží", "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.", openPage(SettingsPage.DIRECT)))
+    /** [startsAlone]: aplikace ho spustí, až bude telefon na známé Wi-Fi. */
+    fun showDirectStopped(startsAlone: Boolean) = manager.notify(
+        ID_DIRECT,
+        alert(
+            "Přímý záznam neběží",
+            if (startsAlone) "Hovory se zatím nahrávají mikrofonem. Spustí se sám na Wi-Fi, kde už běžel." else "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.",
+            openPage(SettingsPage.DIRECT),
+        ),
+    )
 
     override fun clearDirect() = manager.cancel(ID_DIRECT)
 

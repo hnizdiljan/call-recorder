@@ -13,6 +13,7 @@ import android.telephony.TelephonyManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.SafeCapture
 import java.time.LocalDate
@@ -22,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -43,6 +46,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     private var callback: TelephonyCallback? = null
     private lateinit var caller: LiveCaller
     private lateinit var card: CallerCard
+    /** Během hovoru se zjistilo, že pomocník neběží; spouští se až po něm. */
+    @Volatile private var directMissing = false
     private val numbers = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = onPhoneState(intent)
     }
@@ -63,7 +68,12 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
                     },
                 ),
                 container.directAudio, container.storage::directFor,
-                onDirectMissing = { if (container.direct.isSetUp) notifications.showDirectStopped() },
+                onDirectMissing = {
+                    if (container.direct.isSetUp) {
+                        directMissing = true
+                        showDirectStopped()
+                    }
+                },
             ),
             speaker = AndroidSpeakerphoneController(this, car::isConnected),
             notifier = notifications,
@@ -81,11 +91,30 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         scope.launch { controller.recoverOrphans() }
         scope.launch {
             // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
-            container.direct.refresh()
-            if (container.direct.isSetUp && container.direct.state.value == DirectState.Off) notifications.showDirectStopped()
+            runCatching { container.direct.recover() }
+            runCatching { startDirect() }
         }
         scope.launch { runCatching { container.recoverProcessing() } }
         refreshRegistration()
+    }
+
+    /** Když má přímý záznam běžet a neběží, zkusí ho spustit; upozorní, jen když se to samo brzy nepovede. */
+    private suspend fun startDirect() = coroutineScope {
+        val direct = (application as CallRecorderApp).container.direct
+        direct.refresh()
+        if (!direct.isSetUp || direct.state.value == DirectState.Running) return@coroutineScope
+        val warning = launch {
+            if (direct.autoStart.value == AutoStart.ON) delay(ALONE_MS)
+            if (direct.isSetUp && direct.state.value != DirectState.Running) showDirectStopped()
+        }
+        direct.startAlone()
+        // Samostatný start skončil: buď běží, nebo už neúspěch ohlásil sám.
+        if (direct.state.value == DirectState.Running || direct.state.value is DirectState.Failed) warning.cancel()
+    }
+
+    private fun showDirectStopped() = (application as CallRecorderApp).container.direct.let { direct ->
+        val hopeless = (direct.state.value as? DirectState.Failed)?.hopeless == true
+        notifications.showDirectStopped(startsAlone = direct.autoStart.value == AutoStart.ON && !hopeless)
     }
 
     /** Zaregistruje sledování hovorů, pokud už je k tomu oprávnění (volá i kontrola oprávnění po udělení). */
@@ -106,6 +135,10 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     private fun onPhoneState(intent: Intent) {
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
         if (state != TelephonyManager.EXTRA_STATE_RINGING) card.hide()
+        if (state == TelephonyManager.EXTRA_STATE_IDLE && directMissing) {
+            directMissing = false
+            scope.launch { runCatching { startDirect() } }
+        }
         val key = TelephonyManager.EXTRA_INCOMING_NUMBER
         val new = caller.onBroadcast(state == TelephonyManager.EXTRA_STATE_IDLE, intent.hasExtra(key), intent.getStringExtra(key))
         if (new && state == TelephonyManager.EXTRA_STATE_RINGING) scope.launch { runCatching { showCard() } }
@@ -199,6 +232,9 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     }
 
     companion object {
+        /** Samostatný start po restartu se za tu dobu na domácí Wi-Fi stihne. */
+        private const val ALONE_MS = 3 * 60_000L
+
         @Volatile var instance: CallRecorderAccessibilityService? = null
             private set
     }

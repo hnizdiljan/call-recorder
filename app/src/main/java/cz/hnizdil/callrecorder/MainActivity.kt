@@ -255,7 +255,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                 )
             }
             composable(SettingsPage.BACKUP.route) {
-                BackupPage(viewModel { BackupViewModel(container.backupStore, container.database.backupDao(), container.backup, container.driveAuth) }, ::back)
+                BackupPage(viewModel { BackupViewModel(container.backupStore, container.database.backupDao(), container.backup, container.restore, container.driveAuth) }, ::back)
             }
             composable(SettingsPage.NOTICES.route) { NoticesPage(container.appSettings, container.reminders, ::back) }
             composable(SettingsPage.PRIVACY.route) { PrivacyPage(container, ::back) }

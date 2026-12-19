@@ -4,6 +4,7 @@ import cz.hnizdil.callrecorder.processing.Service
 import cz.hnizdil.callrecorder.processing.ServiceAnswer
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
+import java.io.File
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -17,7 +18,10 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
 @Serializable
-data class DriveFile(val id: String, val size: Long? = null, val md5Checksum: String? = null)
+data class DriveFile(
+    val id: String, val size: Long? = null, val md5Checksum: String? = null,
+    val name: String = "", val mimeType: String = "", val appProperties: Map<String, String> = emptyMap(),
+)
 
 /** Složka vybraná uživatelem; [appProperties] má, jen když ji založila tato aplikace. */
 @Serializable
@@ -56,6 +60,32 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         }
         return page.files.firstOrNull()
     }
+
+    /** Všechny soubory druhu [kind] mimo koš, nejstarší první. */
+    suspend fun list(token: String, kind: String): List<DriveFile> {
+        val url = url("drive/v3/files") {
+            addQueryParameter("q", "appProperties has { key='kind' and value='${escape(kind)}' } and trashed = false")
+            addQueryParameter("orderBy", "createdTime")
+            addQueryParameter("pageSize", "1000")
+            addQueryParameter("fields", "nextPageToken,files(id,size,md5Checksum,name,mimeType,appProperties)")
+        }
+        val all = ArrayList<DriveFile>()
+        var next: String? = null
+        do {
+            val page = send(token, url.newBuilder().apply { next?.let { addQueryParameter("pageToken", it) } }.build()).read(FileList.serializer())
+            all += page.files
+            next = page.nextPageToken
+        } while (next != null)
+        return all
+    }
+
+    suspend fun readText(token: String, id: String): String = send(token, content(id)).text
+
+    suspend fun download(token: String, id: String, file: File) {
+        check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file))
+    }
+
+    private fun content(id: String) = url("drive/v3/files/$id") { addQueryParameter("alt", "media") }
 
     /** Založí složku a vrátí její id. */
     suspend fun createFolder(token: String, name: String, parent: String?, tags: Map<String, String>): String {
