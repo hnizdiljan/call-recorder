@@ -1,0 +1,370 @@
+package cz.hnizdil.callrecorder.processing
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.data.AppDatabase
+import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.TranscriptService
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+class FakeAzureSettingsStore(initial: AzureSettings = AzureSettings()) : AzureSettingsStore {
+    private val state = MutableStateFlow(initial)
+    override val settings: Flow<AzureSettings> = state
+    var failWith: Exception? = null
+    override suspend fun current(): AzureSettings { failWith?.let { throw it }; return state.value }
+    override suspend fun update(transform: (AzureSettings) -> AzureSettings) { state.value = transform(state.value) }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TranscriptionProcessorTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
+        .allowMainThreadQueries().build()
+    private val calls = db.callDao()
+    private val transcripts = db.transcriptDao()
+    private val azure = FakeAzureSettingsStore(AzureSettings("https://a.cognitiveservices.azure.com", "klic", vocabulary = listOf("Contoso")))
+    private val enqueued = mutableListOf<Pair<Long, Boolean>>()
+    private val failures = mutableListOf<String>()
+    private val summarized = mutableListOf<Long>()
+    private var summaryError: Exception? = null
+
+    private val sentFiles = mutableListOf<String>()
+    private val sentToGemini = mutableListOf<String>()
+    private var sentPhrases = emptyList<String>()
+    private var answer: suspend (File) -> List<TranscribedPhrase> =
+        { listOf(TranscribedPhrase(0, 0, 500, "Haló?"), TranscribedPhrase(1, 600, 500, "Dobrý den.")) }
+
+    private val processor by lazy {
+        TranscriptionProcessor(
+            calls, transcripts, CallStorage(tmp.root), azure,
+            transcriber = { audio, _, phrases -> sentFiles += audio.name; sentPhrases = phrases; answer(audio) },
+            gemini = { audio, _, _ -> sentToGemini += audio.name; answer(audio) },
+            scheduler = { id, restart -> enqueued += id to restart },
+            summaryScheduler = { id, _ -> summaryError?.let { throw it }; summarized += id },
+            notifier = { _, message -> failures += message },
+        )
+    }
+
+    @After fun close() = db.close()
+
+    private suspend fun insertCall(silent: Boolean = false, status: CallStatus = CallStatus.RECORDED, duration: Int? = null): Long {
+        val m4a = File(tmp.root, "a.m4a").apply { writeText("m4a") }
+        val flac = File(tmp.root, "a.flac").apply { writeText("flac") }
+        return calls.insert(
+            CallEntity(
+                startedAt = 1, audioPath = m4a.path, originalPath = flac.path, contactName = "Jan Novák",
+                direction = CallDirection.OUTGOING, silentWarning = silent, status = status, durationSec = duration,
+                audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
+            ),
+        )
+    }
+
+    private suspend fun call(id: Long) = calls.getById(id)!!
+    private suspend fun texts(id: Long) = transcripts.observePhrases(id).first().map { it.isMe to it.text }
+
+    @Test
+    fun successSavesPhrasesAndDeletesBackup() = runTest {
+        val id = insertCall()
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf(false to "Haló?", true to "Dobrý den."), texts(id))
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertEquals(listOf("a.m4a"), sentFiles)
+        assertEquals(listOf("Jan Novák", "Contoso"), sentPhrases)
+        assertEquals(listOf(id), summarized)
+        assertNull(call(id).originalPath)
+        assertFalse(File(tmp.root, "a.flac").exists())
+        assertTrue(File(tmp.root, "a.m4a").exists())
+    }
+
+    @Test
+    fun statusIsRunningWhileWaiting() = runTest {
+        val id = insertCall()
+        var seen: StepStatus? = null
+        answer = { seen = call(id).transcriptStatus; emptyList() }
+        processor.run(id)
+        assertEquals(StepStatus.RUNNING, seen)
+    }
+
+    /** Bez řeči je hotovo, ale záloha zůstane – přepis nemá čím ji nahradit. */
+    @Test
+    fun recordingWithoutSpeechIsDoneAndKeepsBackup() = runTest {
+        val id = insertCall()
+        answer = { emptyList() }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertTrue(File(tmp.root, "a.flac").exists())
+        assertTrue(failures.isEmpty())
+        assertTrue(summarized.isEmpty())
+    }
+
+    /** Hotový přepis nesmí zkazit to, že se nepodařilo naplánovat shrnutí. */
+    @Test
+    fun unscheduledSummaryDoesNotFailTranscript() = runTest {
+        val id = insertCall()
+        summaryError = IllegalStateException("workmanager")
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertEquals(StepStatus.QUEUED, call(id).summaryStatus)
+    }
+
+    @Test
+    fun rejectedM4aFallsBackToOriginal() = runTest {
+        val id = insertCall()
+        val ok = answer
+        answer = { if (it.extension == "m4a") throw ServiceException.BadAudio() else ok(it) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a", "a.flac"), sentFiles)
+        assertEquals(2, texts(id).size)
+    }
+
+    @Test
+    fun bothFormatsRejectedIsFailure() = runTest {
+        val id = insertCall()
+        answer = { throw ServiceException.BadAudio() }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals("Azure nepřečetl nahrávku", call(id).transcriptError)
+        assertTrue(File(tmp.root, "a.flac").exists())
+    }
+
+    @Test
+    fun temporaryProblemWaitsForRetryWithoutAlert() = runTest {
+        val id = insertCall()
+        answer = { throw ServiceException.Temporary("Spojení s Azure se přerušilo") }
+        assertEquals(Outcome.RETRY, processor.run(id))
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+        assertTrue(failures.isEmpty())
+        processor.giveUp(id)
+        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
+        assertEquals("Spojení s Azure se přerušilo", call(id).transcriptError)
+        assertEquals(listOf("Spojení s Azure se přerušilo"), failures)
+    }
+
+    @Test
+    fun rejectionFailsWithAlertAndKeepsOldTranscript() = runTest {
+        val id = insertCall()
+        processor.run(id)
+        answer = { throw ServiceException.Rejected("Klíč k Azure neplatí") }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
+        assertEquals(listOf("Klíč k Azure neplatí"), failures)
+        assertEquals(2, texts(id).size)
+    }
+
+    @Test
+    fun unexpectedErrorFailsInsteadOfHanging() = runTest {
+        val id = insertCall()
+        answer = { throw IllegalStateException("podrobnosti") }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals("Přepis selhal (IllegalStateException)", call(id).transcriptError)
+    }
+
+    @Test
+    fun cancellationIsNotAFailure() = runTest {
+        val id = insertCall()
+        answer = { throw CancellationException() }
+        assertTrue(runCatching { processor.run(id) }.exceptionOrNull() is CancellationException)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun callDeletedDuringTranscriptionLeavesNothing() = runTest {
+        val id = insertCall()
+        val ok = answer
+        answer = { calls.delete(call(id)); ok(it) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(texts(id).isEmpty())
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun missingRecordingOrSettingsIsFailure() = runTest {
+        val id = insertCall()
+        File(tmp.root, "a.m4a").delete()
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals("Nahrávka chybí", call(id).transcriptError)
+        azure.update { AzureSettings() }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals("Chybí připojení k Azure", call(id).transcriptError)
+        assertTrue(sentFiles.isEmpty())
+    }
+
+    @Test
+    fun newRecordingIsQueuedOnce() = runTest {
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        processor.startAfterRecording(id)
+        assertEquals(listOf(id to false), enqueued)
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+    }
+
+    @Test
+    fun newRecordingIsNotSentWhenItShouldNotBe() = runTest {
+        processor.startAfterRecording(insertCall(silent = true))
+        processor.startAfterRecording(insertCall(status = CallStatus.FAILED))
+        processor.startAfterRecording(99)
+        azure.update { it.copy(autoTranscribe = false) }
+        processor.startAfterRecording(insertCall())
+        azure.update { AzureSettings() }
+        processor.startAfterRecording(insertCall())
+        assertTrue(enqueued.isEmpty())
+    }
+
+    @Test
+    fun manualRequestRestartsFailedCall() = runTest {
+        val id = insertCall(silent = true)
+        transcripts.setStatus(id, StepStatus.FAILED, "chyba")
+        processor.request(id)
+        assertEquals(listOf(id to true), enqueued)
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+        assertNull(call(id).transcriptError)
+    }
+
+    @Test
+    fun recoveryResumesUnfinishedOnly() = runTest {
+        val queued = insertCall(); val running = insertCall(); val failed = insertCall()
+        transcripts.setStatus(queued, StepStatus.QUEUED, null)
+        transcripts.setStatus(running, StepStatus.RUNNING, null)
+        transcripts.setStatus(failed, StepStatus.FAILED, "x")
+        processor.recover()
+        assertEquals(listOf(queued to false, running to false), enqueued)
+    }
+
+    /** Špatné M4A nesmí zůstat jedinou kopií hovoru. */
+    @Test
+    fun backupStaysWhenM4aWasUnreadable() = runTest {
+        val id = insertCall()
+        val ok = answer
+        answer = { if (it.extension == "m4a") throw ServiceException.BadAudio() else ok(it) }
+        processor.run(id)
+        assertTrue(File(tmp.root, "a.flac").exists())
+        assertTrue(call(id).originalPath != null)
+    }
+
+    @Test
+    fun emptyResultDoesNotEraseExistingTranscript() = runTest {
+        val id = insertCall()
+        processor.run(id)
+        answer = { emptyList() }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(2, texts(id).size)
+        assertEquals("V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis", call(id).transcriptError)
+    }
+
+    /** Zastavený pokus (ztráta sítě, časový limit) nesmí navždy hlásit, že se přepisuje. */
+    @Test
+    fun interruptedRunGoesBackToQueue() = runTest {
+        val id = insertCall()
+        answer = { throw CancellationException() }
+        runCatching { processor.run(id) }
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+    }
+
+    @Test
+    fun unreadableSettingsAreReportedAtTheCall() = runTest {
+        val id = insertCall(); val recorded = insertCall()
+        azure.failWith = IllegalStateException("keystore")
+        assertEquals(Outcome.FAILED, processor.run(id))
+        processor.startAfterRecording(recorded)
+        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
+        assertEquals(StepStatus.FAILED, call(recorded).transcriptStatus)
+        assertEquals(2, failures.size)
+    }
+
+    @Test
+    fun headsetCall_onlyVoiceIsSavedAsMine() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(headsetWarning = true))
+        answer = { listOf(TranscribedPhrase(0, 0, 500, "Jsem v autě.")) }
+        processor.run(id)
+        assertEquals(listOf(true to "Jsem v autě."), texts(id))
+    }
+
+    @Test
+    fun requestMissing_queuesOnlyCallsWithoutTranscript() = runTest {
+        val missing = insertCall()
+        val failed = insertCall().also { transcripts.setStatus(it, StepStatus.FAILED, "x") }
+        insertCall(silent = true)
+        insertCall(status = CallStatus.RECORDING)
+        insertCall().also { transcripts.setStatus(it, StepStatus.DONE, null) }
+        insertCall().also { transcripts.setStatus(it, StepStatus.RUNNING, null) }
+        assertEquals(2, processor.requestMissing())
+        assertEquals(setOf(missing, failed), enqueued.map { it.first }.toSet())
+        assertEquals(StepStatus.QUEUED, call(missing).transcriptStatus)
+        assertEquals(0, processor.requestMissing())
+    }
+
+    private suspend fun chooseGemini(key: String = "gemini") =
+        azure.update { it.copy(transcriptService = TranscriptService.GEMINI, geminiKey = key) }
+
+    @Test
+    fun chosenGeminiGetsShortCalls() = runTest {
+        chooseGemini()
+        processor.run(insertCall(duration = 899))
+        assertEquals(listOf("a.m4a") to emptyList<String>(), sentToGemini to sentFiles)
+    }
+
+    /** Delší nahrávky Gemini nerozdělí na mluvčí; u neznámé délky to nejde vyloučit. */
+    @Test
+    fun longOrUnknownCallsGoToAzure() = runTest {
+        chooseGemini()
+        processor.run(insertCall(duration = 900))
+        processor.run(insertCall(duration = null))
+        assertEquals(emptyList<String>() to listOf("a.m4a", "a.m4a"), sentToGemini to sentFiles)
+    }
+
+    @Test
+    fun geminiIsUsedOnlyWhenChosenAndConnected() = runTest {
+        azure.update { it.copy(geminiKey = "gemini") }
+        processor.run(insertCall(duration = 60))
+        chooseGemini(key = "")
+        processor.run(insertCall(duration = 60))
+        assertEquals(emptyList<String>(), sentToGemini)
+    }
+
+    private val carMic = "vstup XX:XX:XX:XX:12:34; My Car XX:XX:XX:XX:12:34 kanály [0:1, 1:1]"
+
+    /** V autě nahrává mikrofon auta jen uživatele; rozpoznávání přesto někdy slyší dva mluvčí. */
+    @Test
+    fun everyVoiceFromCarMicrophoneIsTheUser() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(micDetail = carMic))
+        processor.run(id)
+        assertTrue(texts(id).isNotEmpty() && texts(id).all { it.first })
+    }
+
+    @Test
+    fun onlyBluetoothInputMeansOnlyMyVoice() = runTest {
+        val call = call(insertCall())
+        assertTrue(call.copy(micDetail = carMic).onlyMyVoice)
+        assertTrue(call.copy(micDetail = "vstup 0A:1B:2C:3D:4E:5F; ").onlyMyVoice)
+        for (detail in listOf(null, "vstup bottom; builtin_mic_1 bottom kanály [0:2, 1:2]", "vstup null; ")) assertEquals(false, call.copy(micDetail = detail).onlyMyVoice)
+    }
+}

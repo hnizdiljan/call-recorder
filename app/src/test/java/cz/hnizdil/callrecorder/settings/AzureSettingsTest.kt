@@ -1,0 +1,152 @@
+package cz.hnizdil.callrecorder.settings
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.test.core.app.ApplicationProvider
+import java.util.UUID
+import javax.crypto.KeyGenerator
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AzureSettingsTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val aesKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private val cipher = AesGcmCipher { aesKey }
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private fun newStore(cipher: SecretCipher = this.cipher) = DataStoreAzureSettingsStore(context, cipher, "azure-" + UUID.randomUUID())
+    private val endpoint = "https://aif-test.cognitiveservices.azure.com"
+
+    @Test
+    fun endpointIsReducedToHost() {
+        assertEquals(endpoint, normalizeEndpoint(" https://AIF-test.cognitiveservices.azure.com/speechtotext?x=1 "))
+        assertEquals(endpoint, normalizeEndpoint("aif-test.cognitiveservices.azure.com"))
+        assertEquals("https://a.services.ai.azure.com", normalizeEndpoint("https://a.services.ai.azure.com/api/projects/p"))
+        assertEquals("https://a.openai.azure.com", normalizeEndpoint("https://a.openai.azure.com/"))
+    }
+
+    /** Nahrávky nesmí odejít jinam než do Azure. */
+    @Test
+    fun foreignEndpointIsRejected() {
+        listOf(
+            "", "http://a.cognitiveservices.azure.com", "https://evil.com/.cognitiveservices.azure.com",
+            "https://evil.com#.cognitiveservices.azure.com", "https://a.cognitiveservices.azure.com@evil.com",
+            "https://a.cognitiveservices.azure.com.evil.com", "https://cognitiveservices.azure.com",
+            "https://a.cognitiveservices.azure.com:8443", "nesmysl s mezerou", "ftp://a.cognitiveservices.azure.com",
+        ).forEach { assertNull(it, normalizeEndpoint(it)) }
+    }
+
+    @Test
+    fun savedSettingsAreReadBack() = runTest {
+        val store = newStore()
+        assertEquals(AzureSettings(), store.current())
+        assertFalse(store.current().isConfigured)
+        val expected = AzureSettings(endpoint, "tajny-klic", "model", autoTranscribe = false, vocabulary = listOf("Contoso", "Dallmayr"), userName = "Jan")
+        store.update { expected }
+        assertEquals(expected, store.current())
+        assertEquals(expected, store.settings.first())
+        assertTrue(store.current().isConfigured)
+    }
+
+    @Test
+    fun keyIsNotStoredInPlainText() = runTest {
+        val store = newStore()
+        store.update { it.copy(endpoint = endpoint, key = "tajny-klic") }
+        val raw = store.dataStore.data.first().asMap().values.joinToString()
+        assertTrue(raw.contains(endpoint))
+        assertFalse(raw.contains("tajny-klic"))
+    }
+
+    @Test
+    fun unreadableKeyMeansNotConfigured() = runTest {
+        val store = newStore()
+        store.update { it.copy(endpoint = endpoint, key = "tajny-klic") }
+        store.dataStore.edit { it[stringPreferencesKey("key")] = "poškozeno" }
+        assertEquals("", store.current().key)
+        assertFalse(store.current().isConfigured)
+    }
+
+    @Test
+    fun sameKeyEncryptsDifferentlyEachTime() {
+        val a = cipher.encrypt("x"); val b = cipher.encrypt("x")
+        assertFalse(a == b)
+        assertEquals("x", cipher.decrypt(a))
+    }
+
+    @Test
+    fun textFormHidesKey() = assertFalse(AzureSettings(endpoint, "tajny-klic").toString().contains("tajny-klic"))
+
+    @Test
+    fun importSavesSettingsAndDeletesFile() = runTest {
+        val store = newStore()
+        store.update { it.copy(vocabulary = listOf("pojem")) }
+        val file = tmp.newFile("azure.json")
+        file.writeText("""{"endpoint":"$endpoint/","key":"tajny-klic","deployment":"gpt-6.2-sol"}""")
+        assertEquals(true, importAzureSettings(file, store))
+        assertEquals(AzureSettings(endpoint, "tajny-klic", vocabulary = listOf("pojem")), store.current())
+        assertFalse(file.exists())
+    }
+
+    /** PowerShell posílá na začátku neviditelnou značku UTF-8 (BOM). */
+    @Test
+    fun importAcceptsByteOrderMark() = runTest {
+        val store = newStore()
+        val file = tmp.newFile("bom.json")
+        file.writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + """{"endpoint":"$endpoint","key":"k"}""".toByteArray() + "\r\n".toByteArray())
+        assertEquals(true, importAzureSettings(file, store))
+        assertEquals("k", store.current().key)
+    }
+
+    @Test
+    fun brokenOrForeignImportIsDeletedAndIgnored() = runTest {
+        val store = newStore()
+        listOf("{", """{"endpoint":"https://evil.com","key":"k"}""", """{"endpoint":"$endpoint","key":""}""").forEach {
+            val file = tmp.newFile().apply { writeText(it) }
+            assertEquals(false, importAzureSettings(file, store))
+            assertFalse(file.exists())
+        }
+        assertEquals(AzureSettings(), store.current())
+        assertNull(importAzureSettings(java.io.File(tmp.root, "neni.json"), store))
+    }
+
+    @Test
+    fun keyMustBePlainAscii() {
+        assertEquals("abc123", cleanKey("  abc123\n"))
+        assertEquals(null, cleanKey("abc\u200B123"))
+        assertEquals(null, cleanKey("klíč"))
+        assertEquals(null, cleanKey("a b"))
+        assertEquals(null, cleanKey(" "))
+    }
+
+    @Test
+    fun brokenKeystoreMeansNoKeyInsteadOfCrash() = runTest {
+        val broken = AesGcmCipher { throw java.security.ProviderException("keystore") }
+        assertNull(broken.decrypt(cipher.encrypt("x")))
+        val file = tmp.newFile("k.json").apply { writeText("""{"endpoint":"$endpoint","key":"k"}""") }
+        assertEquals(false, importAzureSettings(file, newStore(broken)))
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun geminiChoiceIsSavedWithEncryptedKey() = runTest {
+        val store = newStore()
+        assertEquals(TranscriptService.AZURE, store.current().transcriptService)
+        store.update { it.copy(geminiKey = "tajny-gemini", transcriptService = TranscriptService.GEMINI) }
+        assertEquals("tajny-gemini" to TranscriptService.GEMINI, store.current().let { it.geminiKey to it.transcriptService })
+        assertFalse(store.dataStore.data.first().asMap().values.any { "tajny-gemini" in it.toString() })
+        assertFalse(AzureSettings(geminiKey = "tajny-gemini").toString().contains("tajny-gemini"))
+    }
+}

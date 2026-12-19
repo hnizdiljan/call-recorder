@@ -1,0 +1,54 @@
+package cz.hnizdil.callrecorder.ui.settings
+
+import cz.hnizdil.callrecorder.backup.BackupSettings
+import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.RecordingSettings
+import cz.hnizdil.callrecorder.settings.TranscriptService
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SettingsOverviewTest {
+    private val azure = AzureSettings("https://a.cognitiveservices.azure.com", "klic")
+    private fun problems(
+        missing: Int = 0, recording: RecordingSettings = RecordingSettings(), azure: AzureSettings = this.azure, backup: BackupSettings = BackupSettings(), failed: Int = 0,
+    ) = settingsProblems(missing, recording, azure, backup, failed).map { it.page to it.text }
+
+    @Test
+    fun workingAppHasNoProblems() {
+        assertEquals(emptyList<Any>(), problems())
+        assertEquals(emptyList<Any>(), problems(azure = AzureSettings(autoTranscribe = false)))
+        assertEquals("vypnutá záloha nic nehlásí", emptyList<Any>(), problems(backup = BackupSettings(enabled = false, problem = "x")))
+    }
+
+    @Test
+    fun mostSeriousProblemIsFirst() = assertEquals(
+        listOf(
+            SettingsPage.PHONE to "Telefon není plně nastavený",
+            SettingsPage.RECORDING to "Nahrávání je vypnuté",
+            SettingsPage.AZURE to "Přepis nemá připojení k Azure",
+            SettingsPage.BACKUP to "Přihlaste se znovu ke Google Disku",
+        ),
+        problems(2, RecordingSettings(enabled = false), AzureSettings(), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
+    )
+
+    @Test
+    fun callsWithoutBackupAreReported() {
+        val on = BackupSettings(enabled = true)
+        assertEquals(listOf(SettingsPage.BACKUP to "Některé hovory nemají zálohu (2)"), problems(backup = on, failed = 2))
+        assertEquals("příčina je důležitější než počet", listOf(SettingsPage.BACKUP to "x"), problems(backup = on.copy(problem = "x"), failed = 2))
+        assertEquals(emptyList<Any>(), problems(failed = 2))
+    }
+
+    @Test
+    fun rowsDescribeCurrentChoice() {
+        assertEquals("Azure, hned po hovoru", processingLine(azure))
+        assertEquals("Gemini, hned po hovoru", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k")))
+        assertEquals("Azure, jen na požádání", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, autoTranscribe = false)))
+        assertEquals("Nepřipojeno", processingLine(AzureSettings()))
+        assertEquals("Vypnutá", backupLine(BackupSettings(), null))
+        assertEquals("Google Disk, naposledy dnes 13:31", backupLine(BackupSettings(enabled = true), "dnes 13:31"))
+        assertEquals("Google Disk, čeká na první hovor", backupLine(BackupSettings(enabled = true), null))
+        assertEquals("Jan, 2 pojmy ve slovníku", profileLine(azure.copy(userName = "Jan", vocabulary = listOf("a", "b"))))
+        assertEquals("Nevyplněno", profileLine(azure))
+    }
+}

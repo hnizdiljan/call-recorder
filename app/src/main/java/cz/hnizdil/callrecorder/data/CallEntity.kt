@@ -1,0 +1,60 @@
+package cz.hnizdil.callrecorder.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+
+enum class CallStatus { RECORDING, FINALIZING, RECORDED, FAILED }
+
+enum class CallDirection { INCOMING, OUTGOING, UNKNOWN }
+
+@Entity(tableName = "calls")
+data class CallEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val durationSec: Int? = null,
+    val phoneNumber: String? = null,
+    val contactName: String? = null,
+    val direction: CallDirection = CallDirection.UNKNOWN,
+    val wavPath: String? = null,
+    val audioPath: String? = null,
+    val audioSource: AudioSourceOption,
+    val speakerMethod: SpeakerMethod,
+    val speakerApplied: Boolean = false,
+    val status: CallStatus,
+    val errorMessage: String? = null,
+    val silentWarning: Boolean = false,
+    /** Hlasitost v dBFS po sekundách, oddělená čárkami. */
+    val levelsCsv: String? = null,
+    /** Bezztrátová záloha původního zvuku (FLAC, výjimečně WAV). */
+    val originalPath: String? = null,
+    /** Skutečně použitý mikrofon; u hovorů ze starší verze chybí. */
+    val micMode: MicMode? = null,
+    /** Vstup, mikrofony a kanály, které při hovoru hlásil systém; podle vstupu se pozná [onlyMyVoice]. */
+    val micDetail: String? = null,
+    /** Hovor šel do sluchátek, druhá strana v nahrávce nejspíš chybí. */
+    @ColumnInfo(defaultValue = "0") val headsetWarning: Boolean = false,
+    @ColumnInfo(defaultValue = "NONE") val transcriptStatus: StepStatus = StepStatus.NONE,
+    val transcriptError: String? = null,
+    @ColumnInfo(defaultValue = "NONE") val summaryStatus: StepStatus = StepStatus.NONE,
+    val summaryError: String? = null,
+    /** Záloha do cloudu. */
+    @ColumnInfo(defaultValue = "NONE") val backupStatus: StepStatus = StepStatus.NONE,
+    val backupError: String? = null,
+)
+
+/**
+ * Hovor nahrál mikrofon auta nebo sluchátek (vstup má místo jména bluetoothovou adresu). Druhou stranu z něj
+ * telefon odečítá jako ozvěnu, takže každý hlas v nahrávce patří uživateli.
+ */
+val CallEntity.onlyMyVoice: Boolean get() = micDetail?.let(BLUETOOTH_INPUT::containsMatchIn) ?: false
+
+/** Začátek [CallEntity.micDetail], za kterým je adresa vstupu. Uložené hovory ho mají v sobě, proto se nesmí měnit. */
+const val MIC_INPUT_PREFIX = "vstup "
+
+/** Android část adresy skrývá za X. */
+private val BLUETOOTH_INPUT = Regex("^$MIC_INPUT_PREFIX(?:[0-9A-FX]{2}:){5}[0-9A-FX]{2};")

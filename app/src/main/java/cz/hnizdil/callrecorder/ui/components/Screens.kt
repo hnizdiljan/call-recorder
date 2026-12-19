@@ -1,0 +1,181 @@
+package cz.hnizdil.callrecorder.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** Horní lišta; s [onBack] má šipku zpět. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    navigationIcon = { if (onBack != null) BackButton(onBack) },
+    actions = actions,
+)
+
+@Composable
+fun BackButton(onBack: () -> Unit) = IconButton(onBack) { Icon(AppIcons.ArrowLeft, "Zpět") }
+
+/** Stránka nastavení: lišta a posouvací obsah. */
+@Composable
+fun FormPage(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+    Scaffold(topBar = { AppBar(title, onBack) }) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            content = content,
+        )
+    }
+}
+
+/** Nadpis skupiny: tichý popisek, nebo se [strong] výrazný nadpis části stránky. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, strong: Boolean = false) = Text(
+    text, modifier.padding(start = EDGE, end = EDGE, top = 18.dp, bottom = 4.dp).semantics { heading() },
+    style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+    color = if (strong) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/** Okraj obsahu od kraje displeje. */
+val EDGE = 16.dp
+
+/** Šedá karta; [selected] ji orámuje. */
+@Composable
+fun Panel(modifier: Modifier = Modifier, selected: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Surface(
+    modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp), shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface,
+    border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+) { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), content = content) }
+
+/** Zaoblený přepínací štítek nad seznamem. */
+@Composable
+fun Pill(text: String, checked: Boolean, alert: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        checked = checked, onCheckedChange = { onClick() }, shape = CircleShape,
+        color = when { alert -> scheme.errorContainer; checked -> scheme.primaryContainer; else -> scheme.surfaceContainer },
+        contentColor = when { alert -> scheme.onErrorContainer; checked -> scheme.onPrimaryContainer; else -> scheme.onSurfaceVariant },
+    ) { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** Stav v zaobleném štítku. */
+@Composable
+fun Badge(text: String) = Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+    Text(text, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.bodyMedium)
+}
+
+/** Akce jako modrý text zarovnaný ke kraji. */
+@Composable
+fun ActionText(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Text(
+    text, modifier.clip(MaterialTheme.shapes.small).clickable(enabled, role = Role.Button, onClick = onClick).minimumInteractiveComponentSize().wrapContentWidth(Alignment.End),
+    style = MaterialTheme.typography.bodyMedium, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+)
+
+/** Vysvětlení k volbě nebo části stránky. */
+@Composable
+fun Explanation(text: String, modifier: Modifier = Modifier) = Text(
+    text, modifier.padding(horizontal = EDGE, vertical = 4.dp),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/** Řádek nastavení: co to je a jak je to teď nastavené. */
+@Composable
+fun SettingRow(
+    title: String, value: String?, modifier: Modifier = Modifier, icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .heightIn(min = 60.dp).padding(horizontal = EDGE, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null)
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
+        } else if (onClick != null && icon == null) {
+            Icon(AppIcons.Chevron, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Volba ano/ne; přepíná se klepnutím na celý řádek. */
+@Composable
+fun SwitchRow(title: String, explanation: String?, checked: Boolean, onChange: (Boolean) -> Unit) = SettingRow(
+    title, explanation, Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+    trailing = { Switch(checked, onCheckedChange = null) },
+)
+
+/** Problém s jednou nabídnutou akcí. */
+@Composable
+fun ProblemCard(text: String, action: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick, modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 5.dp),
+        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer,
+    ) {
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(AppIcons.Warning, null)
+            Text(text, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
+            Text(action, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Prázdná obrazovka: co tu bude a jak se to sem dostane. */
+@Composable
+fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}

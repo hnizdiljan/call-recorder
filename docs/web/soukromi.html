@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zásady ochrany soukromí – Call Recorder</title>
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<main>
+<p><a href="index.html">Call Recorder</a></p>
+<h1>Zásady ochrany soukromí</h1>
+<p class="tlumeny">Platí od <mark>DOPLNIT datum</mark>. <a href="#english">English version</a></p>
+<p>Nahrávky, přepisy a shrnutí jsou uložené ve vašem telefonu. Provozovatel aplikace nemá vlastní server a k vašim hovorům nemá přístup. Aplikace neobsahuje reklamu ani nástroje pro sledování.</p>
+
+<h2>S čím aplikace pracuje</h2>
+<ul>
+<li><strong>Zvuk hovoru</strong> z mikrofonu telefonu.</li>
+<li><strong>Údaje o hovoru:</strong> číslo, jméno z kontaktů, čas, délka a směr. Díky nim poznáte, s kým hovor byl.</li>
+<li><strong>Přepis, shrnutí a úkoly</strong>, které z hovoru vzniknou.</li>
+<li><strong>Co zadáte v nastavení:</strong> vaše jméno, slovník a klíče ke službám. Klíče jsou v telefonu zašifrované.</li>
+<li><strong>Služba usnadnění</strong> je potřeba k nahrávání. Během hovoru pracuje jen s aplikací Telefon od Googlu a slouží k zapnutí hlasitého odposlechu, pokud si ho nastavíte.</li>
+</ul>
+
+<h2>Komu se data posílají</h2>
+<p>Jen službám, které sami připojíte:</p>
+<ul>
+<li><strong>Microsoft Azure</strong> (váš vlastní účet): nahrávka, slovník a jméno volajícího kvůli přepisu; přepis, jméno nebo číslo druhé strany, vaše jméno, čas a směr hovoru kvůli shrnutí.</li>
+<li><strong>Google Gemini</strong> (váš vlastní klíč), jen pokud ho vyberete pro přepis: nahrávka, slovník a jméno volajícího. Aplikace žádá Google, aby nahrávku neukládal.</li>
+<li><strong>Google Disk</strong> (váš účet), jen pokud zapnete zálohu: nahrávky a textové soubory se shrnutím, úkoly a přepisem.</li>
+</ul>
+<p>Tyto služby data zpracovávají podle vašich smluv s nimi. Nahrávku nebo text můžete také sami sdílet do jiné aplikace.</p>
+
+<h2>Data z účtu Google</h2>
+<ul>
+<li><strong>Přístup:</strong> aplikace žádá jen o oprávnění <code>drive.file</code>. Vidí na Disku pouze soubory a složky, které sama vytvořila, a složku, kterou jí pro zálohu vyberete.</li>
+<li><strong>Použití:</strong> vytvoření složky „Nahrávky hovorů“, ukládání a aktualizace zálohy a kontrola, co už zálohované je.</li>
+<li><strong>Uložení:</strong> v telefonu zůstává jen e-mail připojeného účtu, aby bylo vidět, kam se zálohuje. Přihlášení spravují služby Google Play, heslo aplikace nezná.</li>
+<li><strong>Sdílení:</strong> data z Disku aplikace nikomu nepředává, neprodává ani nepoužívá k reklamě nebo k trénování umělé inteligence.</li>
+</ul>
+<p>Používání a předávání informací získaných z rozhraní Google se řídí dokumentem <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a> včetně požadavků Limited Use.</p>
+
+<h2>Jak data smazat a přístup zrušit</h2>
+<ul>
+<li>Smazáním hovoru v aplikaci zmizí jeho nahrávka, přepis, shrnutí i úkoly z telefonu. Odinstalováním zmizí všechno, co je v aplikaci.</li>
+<li>Záloha na Disku zůstává, dokud ji tam nesmažete sami.</li>
+<li>Zálohu vypnete v Nastavení, Záloha, Odpojit účet. Oprávnění zrušíte na <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+</ul>
+
+<h2>Nahrávání druhé strany</h2>
+<p>Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy. Pravidla se v jednotlivých zemích liší a často je potřeba druhou stranu informovat nebo mít její souhlas.</p>
+
+<h2>Kontakt a změny</h2>
+<p>Provozovatel: <mark>DOPLNIT jméno</mark>, <mark>DOPLNIT e-mail</mark>. Změny těchto zásad se objeví na této stránce s novým datem.</p>
+
+<section id="english" lang="en">
+<h1>Privacy policy</h1>
+<p>Recordings, transcripts and summaries are stored on your phone. The operator of Call Recorder runs no server and has no access to your calls. The app contains no advertising or tracking.</p>
+<h2>Data the app uses</h2>
+<p>Call audio from the microphone; call number, contact name, time, length and direction; the resulting transcript, summary and tasks; and your settings (your name, vocabulary and service keys, with keys stored encrypted). The accessibility service is needed for recording. During a call it works only with the Google Phone app, to turn on the speaker if you choose that option.</p>
+<h2>Who receives data</h2>
+<p>Only services you connect yourself: Microsoft Azure (your own account) for transcription and summaries, Google Gemini (your own key) if you select it for transcription, and Google Drive if you turn on backup. Azure receives the recording, your vocabulary, the other party's name or number, your name, the call time and direction, and the transcript. Gemini receives the recording, your vocabulary and the contact name. You can also share a recording or text to another app yourself.</p>
+<h2>Google user data</h2>
+<ul>
+<li><strong>Access:</strong> the app requests only the <code>drive.file</code> scope. It can see only files and folders it created and the folder you pick for the backup.</li>
+<li><strong>Use:</strong> to create the backup folder, upload and update backups, and check what is already backed up.</li>
+<li><strong>Storage:</strong> only the email address of the connected account is kept on your phone. Google Play services manages sign-in.</li>
+<li><strong>Sharing:</strong> data from Drive is not shared, sold, or used for advertising or for training AI models.</li>
+</ul>
+<p>Call Recorder's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<h2>Deleting data and revoking access</h2>
+<p>Deleting a call removes its recording, transcript, summary and tasks from the phone. Backups in Drive stay until you delete them there. Disconnect the account in the app under Nastavení, Záloha, Odpojit účet, and revoke access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+<h2>Contact</h2>
+<p><mark>DOPLNIT jméno</mark>, <mark>DOPLNIT e-mail</mark></p>
+</section>
+</main>
+</body>
+</html>

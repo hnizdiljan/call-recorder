@@ -1,0 +1,150 @@
+package cz.hnizdil.callrecorder.recording
+
+import android.annotation.SuppressLint
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.os.Process
+import cz.hnizdil.callrecorder.data.MIC_INPUT_PREFIX
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.MicMode
+import java.io.File
+import kotlin.math.max
+
+class CaptureException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** [micDetail] popisuje mikrofony, které systém při záznamu opravdu použil. */
+data class CaptureResult(val levels: List<Int>, val error: String? = null, val micDetail: String? = null)
+
+interface AudioCapture {
+    /**
+     * Spustí záznam do [wav] oběma mikrofony; když to nejde, jen výchozím. Vrací, co se opravdu
+     * použilo. Hází [CaptureException], když nejde spustit ani výchozí mikrofon.
+     */
+    fun start(wav: File): MicMode
+
+    /** Zastaví záznam a zavře WAV. Idempotentní. */
+    fun stop(): CaptureResult
+
+}
+
+/** Záznam přes AudioRecord ve vlastním vlákně; ve smyčce bez alokací. */
+class AudioRecordCapture(
+    private val sampleRate: Int = 16_000,
+    /** Mikrofon, který se má použít místo toho, co vybere systém; null = nechat na systému. */
+    private val preferredMic: () -> AudioDeviceInfo? = { null },
+) : AudioCapture {
+    @Volatile private var running = false
+    @Volatile private var error: String? = null
+    private var record: AudioRecord? = null
+    private var thread: Thread? = null
+    private var writer: WavWriter? = null
+    private var meter: LevelMeter? = null
+
+    override fun start(wav: File): MicMode {
+        if (running) return MicMode.STEREO
+        return try {
+            startWith(channels = 2, wav)
+            MicMode.STEREO
+        } catch (e: CaptureException) {
+            startWith(channels = 1, wav)
+            MicMode.DEFAULT
+        }
+    }
+
+    private fun startWith(channels: Int, wav: File) {
+        val rec = open(channels)
+        val w = try {
+            WavWriter(wav, sampleRate, channels)
+        } catch (e: Exception) {
+            rec.release()
+            throw CaptureException("Nahrávku nelze uložit: ${e.message}", e)
+        }
+        try {
+            rec.startRecording()
+            check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        } catch (e: Exception) {
+            rec.release(); w.close()
+            throw CaptureException(START_FAILED, e)
+        }
+        val m = LevelMeter(sampleRate * channels)
+        error = null
+        record = rec; writer = w; meter = m
+        running = true
+        thread = Thread({ loop(rec, w, m, channels) }, "call-capture").apply { start() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun open(channels: Int): AudioRecord {
+        val mask = if (channels == 2) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
+        val minBuf = AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuf <= 0) throw CaptureException(START_FAILED)
+        val bufferBytes = max(minBuf * 2, sampleRate * channels * 2 / 5)
+        val rec = try {
+            AudioRecord(AudioSourceOption.VOICE_RECOGNITION.androidSource, sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
+        } catch (e: Exception) {
+            throw CaptureException(START_FAILED, e)
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            throw CaptureException(START_FAILED)
+        }
+        preferredMic()?.let { rec.preferredDevice = it }
+        return rec
+    }
+
+    private fun loop(rec: AudioRecord, w: WavWriter, m: LevelMeter, channels: Int) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val buf = ShortArray(sampleRate / 10 * channels)
+        try {
+            while (running) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n < 0) {
+                    error = "mikrofon přestal dodávat zvuk (kód $n)"
+                    break
+                }
+                if (n > 0) {
+                    w.write(buf, n)
+                    m.add(buf, n)
+                }
+            }
+        } catch (e: Throwable) {
+            // Chyba zápisu (např. plné úložiště) nesmí shodit aplikaci uprostřed hovoru.
+            error = "zápis nahrávky selhal: ${e.message}"
+        } finally {
+            running = false
+        }
+    }
+
+    override fun stop(): CaptureResult {
+        val rec = record ?: return CaptureResult(emptyList())
+        val micDetail = runCatching { describeMicrophones(rec) }.getOrNull()
+        running = false
+        runCatching { rec.stop() }
+        thread?.join(2_000)
+        rec.release()
+        runCatching { writer?.close() }
+        val levels = meter?.levels().orEmpty()
+        record = null; thread = null; writer = null; meter = null
+        return CaptureResult(levels, error, micDetail)
+    }
+
+    private fun describeMicrophones(rec: AudioRecord): String =
+        "$MIC_INPUT_PREFIX${rec.routedDevice?.address}; " + rec.activeMicrophones.joinToString {
+            "${it.description} ${it.address} kanály ${it.channelMapping.map { c -> "${c.first}:${c.second}" }}"
+        }
+
+    companion object {
+        /**
+         * V autě systém při hovoru nahrává z mikrofonu auta, ze kterého je druhá strana odečtená
+         * jako ozvěna. Mikrofon telefonu slyší uživatele i reproduktory auta.
+         */
+        fun phoneMic(audio: AudioManager): AudioDeviceInfo? {
+            val mics = audio.getDevices(AudioManager.GET_DEVICES_INPUTS).filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            return mics.firstOrNull { it.address == "bottom" } ?: mics.firstOrNull()
+        }
+
+        private const val START_FAILED = "Mikrofon se nepodařilo spustit"
+    }
+}

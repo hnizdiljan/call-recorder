@@ -1,0 +1,175 @@
+package cz.hnizdil.callrecorder.recording
+
+import cz.hnizdil.callrecorder.data.CallDao
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.SettingsStore
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+interface RecordingNotifier {
+    /** V produkci startForeground(type MICROPHONE) – volá se PŘED spuštěním záznamu. */
+    fun showRecording(callId: Long)
+    fun hideRecording()
+    fun showFailure(message: String)
+    fun showSilent(callId: Long)
+    fun showHeadset()
+}
+
+fun interface FinalizeScheduler {
+    fun enqueue(callId: Long)
+}
+
+fun interface SpeakerphoneController {
+    suspend fun apply(method: SpeakerMethod): Boolean
+}
+
+/** Stavový automat jednoho nahrávaného hovoru, řízený stavem telefonu. */
+class CallSessionController(
+    private val settings: SettingsStore,
+    private val dao: CallDao,
+    private val storage: CallStorage,
+    private val capture: AudioCapture,
+    private val speaker: SpeakerphoneController,
+    private val notifier: RecordingNotifier,
+    private val finalizer: FinalizeScheduler,
+    private val inCallAudio: InCallAudio,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+
+    /** Zapínání reproduktoru; trvá až několik sekund, proto běží mimo zámek. */
+    private var speakerJob: Job? = null
+
+    @Volatile private var headsetUsed = false
+
+    @Volatile var currentCallId: Long? = null
+        private set
+
+    /** Nikdy nehází: neočekávaná chyba se uklidí, nahlásí a audio se pošle k dokončení. */
+    suspend fun onCallState(state: Int) = mutex.withLock {
+        try {
+            when (state) {
+                STATE_OFFHOOK -> if (currentCallId == null) startRecording()
+                STATE_IDLE -> if (currentCallId != null) stopRecording()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recoverFromError(e)
+        }
+    }
+
+    private fun recoverFromError(e: Exception) {
+        val id = currentCallId
+        speakerJob?.cancel()
+        runCatching { capture.stop() }
+        runCatching { inCallAudio.stop() }
+        currentCallId = null
+        notifier.hideRecording()
+        // Řádek zůstal RECORDING/FINALIZING – finalizace zachrání, co se nahrálo.
+        if (id != null) runCatching { finalizer.enqueue(id) }
+        notifier.showFailure("Chyba při nahrávání: ${e.message}")
+    }
+
+    suspend fun discardCurrent() = mutex.withLock {
+        val id = currentCallId ?: return@withLock
+        speakerJob?.cancel()
+        capture.stop()
+        runCatching { inCallAudio.stop() }
+        dao.getById(id)?.let { storage.deleteFiles(it); dao.delete(it) }
+        currentCallId = null
+        notifier.hideRecording()
+    }
+
+    suspend fun recoverOrphans() = mutex.withLock {
+        runCatching { inCallAudio.restoreLeftoverVolume() }
+        dao.findByStatus(CallStatus.RECORDING, CallStatus.FINALIZING)
+            .filter { it.id != currentCallId }
+            .forEach { finalizer.enqueue(it.id) }
+    }
+
+    private suspend fun startRecording() {
+        val s = settings.current()
+        if (!s.enabled) return
+        val method = s.speakerMethod
+        val startedAt = clock()
+        val wav = storage.newWavFile(startedAt)
+        val row = CallEntity(
+            startedAt = startedAt, wavPath = wav.path, audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = method,
+            status = CallStatus.RECORDING,
+        )
+        val id = dao.insert(row)
+        notifier.showRecording(id)
+        val usedMic = try {
+            capture.start(wav)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val message = (e as? CaptureException)?.message ?: "Nahrávání se nepodařilo spustit: ${e.message}"
+            wav.delete()
+            dao.update(row.copy(id = id, wavPath = null, status = CallStatus.FAILED, errorMessage = message))
+            notifier.hideRecording()
+            notifier.showFailure(message)
+            return
+        }
+        currentCallId = id
+        dao.update(row.copy(id = id, micMode = usedMic))
+        headsetUsed = false
+        // Hlasitost a upozornění na sluchátka jsou navíc; jejich chyba nesmí ukončit nahrávání.
+        runCatching {
+            inCallAudio.start(s.maxCallVolume) {
+                headsetUsed = true
+                notifier.showHeadset()
+            }
+        }
+        if (method != SpeakerMethod.OFF) {
+            speakerJob = scope.launch {
+                val applied = runCatching { speaker.apply(method) }.getOrDefault(false)
+                mutex.withLock {
+                    if (currentCallId == id) dao.getById(id)?.let { dao.update(it.copy(speakerApplied = applied)) }
+                }
+            }
+        }
+    }
+
+    private suspend fun stopRecording() {
+        val id = currentCallId ?: return
+        speakerJob?.cancel()
+        val result = capture.stop()
+        runCatching { inCallAudio.stop() }
+        val endedAt = clock()
+        val interruption = result.error?.let { "Nahrávání se přerušilo: $it" }
+        dao.getById(id)?.let {
+            dao.update(
+                it.copy(
+                    endedAt = endedAt,
+                    durationSec = ((endedAt - it.startedAt) / 1000).toInt(),
+                    levelsCsv = result.levels.toLevelsCsv(),
+                    status = CallStatus.FINALIZING,
+                    errorMessage = interruption,
+                    micDetail = result.micDetail,
+                    headsetWarning = headsetUsed,
+                ),
+            )
+        }
+        currentCallId = null
+        notifier.hideRecording()
+        interruption?.let(notifier::showFailure)
+        finalizer.enqueue(id)
+    }
+
+    companion object {
+        const val STATE_IDLE = 0
+        const val STATE_OFFHOOK = 2
+    }
+}
+

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bez toho by se aplikace v tmavém režimu otevírala bílým bliknutím. -->
+    <style name="AppWindow" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#171818</item>
+    </style>
+</resources>

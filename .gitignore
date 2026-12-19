@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.keystore
+*.jks
+.superpowers/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+# Interní plány a poznámky
+docs/superpowers/

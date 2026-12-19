@@ -1,0 +1,258 @@
+package cz.hnizdil.callrecorder.recording
+
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.RecordingSettings
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val IDLE = 0
+private const val RINGING = 1
+private const val OFFHOOK = 2
+
+class CallSessionControllerTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val events = mutableListOf<String>()
+    private val dao = FakeCallDao()
+    private val capture = FakeCapture(events)
+    private val speaker = FakeSpeaker()
+    private val notifier = FakeNotifier(events)
+    private val finalizer = FakeFinalizer()
+    private val inCallAudio = FakeInCallAudio()
+    private var now = 1_000L
+
+    private fun controller(settings: RecordingSettings = RecordingSettings()) =
+        FakeSettingsStore(settings).let { store ->
+            store to CallSessionController(
+                store, dao, CallStorage(tmp.root), capture, speaker, notifier, finalizer,
+                inCallAudio, CoroutineScope(Dispatchers.Unconfined), clock = { now },
+            )
+        }
+
+    @Test
+    fun offhookThenIdle_createsFinalizingRowAndEnqueues() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        now = 61_000L
+        c.onCallState(IDLE)
+        val row = dao.rows.values.single()
+        assertEquals(CallStatus.FINALIZING, row.status)
+        assertEquals(1_000L, row.startedAt)
+        assertEquals(61_000L, row.endedAt)
+        assertEquals(60, row.durationSec)
+        assertEquals("-40,-35", row.levelsCsv)
+        assertEquals(listOf(row.id), finalizer.enqueued)
+        assertEquals(listOf("notifier.showRecording", "capture.start", "capture.stop"), events)
+        assertEquals(1, notifier.hideCount)
+        assertNull(c.currentCallId)
+    }
+
+    @Test
+    fun secondOffhookWhileRecording_isIgnored() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK); c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        assertEquals(1, dao.rows.size)
+        assertEquals(1, capture.startCount)
+    }
+
+    @Test
+    fun ringingThenIdle_createsNothing() = runTest {
+        val (_, c) = controller()
+        c.onCallState(RINGING); c.onCallState(IDLE)
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(tmp.root.listFiles().isNullOrEmpty())
+        assertTrue(finalizer.enqueued.isEmpty())
+    }
+
+    @Test
+    fun disabled_createsNothing() = runTest {
+        val (_, c) = controller(RecordingSettings(enabled = false))
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        assertTrue(dao.rows.isEmpty())
+        assertEquals(0, capture.startCount)
+    }
+
+    @Test
+    fun captureFails_marksFailedAndNotifies() = runTest {
+        capture.failWith = CaptureException("Mikrofon se nepodařilo spustit")
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        val row = dao.rows.values.single()
+        assertEquals(CallStatus.FAILED, row.status)
+        assertEquals("Mikrofon se nepodařilo spustit", row.errorMessage)
+        assertEquals(listOf("Mikrofon se nepodařilo spustit"), notifier.failures)
+        assertEquals(1, notifier.hideCount)
+        assertNull(c.currentCallId)
+        assertTrue(tmp.root.listFiles().isNullOrEmpty())
+        c.onCallState(IDLE)
+        assertTrue(finalizer.enqueued.isEmpty())
+    }
+
+    @Test
+    fun speakerMethod_appliedAndStored() = runTest {
+        val (_, c) = controller(RecordingSettings(speakerMethod = SpeakerMethod.DIALER_CLICK))
+        c.onCallState(OFFHOOK)
+        assertTrue(dao.rows.values.single().speakerApplied)
+        assertEquals(listOf(SpeakerMethod.DIALER_CLICK), speaker.applied)
+        c.onCallState(IDLE)
+        assertEquals(1, inCallAudio.stopCount)
+    }
+
+    @Test
+    fun storesReallyUsedMicrophones() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        capture.usedMode = MicMode.DEFAULT
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        assertEquals(listOf(MicMode.STEREO, MicMode.DEFAULT), dao.rows.values.map { it.micMode })
+        assertTrue(dao.rows.values.all { it.audioSource == AudioSourceOption.VOICE_RECOGNITION })
+        assertEquals("vstup bottom", dao.rows.values.first().micDetail)
+    }
+
+    @Test
+    fun callAudioFailure_doesNotStopRecording() = runTest {
+        inCallAudio.failWith = IllegalStateException("audio")
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        assertTrue(capture.isActive)
+        c.onCallState(IDLE)
+        assertEquals(CallStatus.FINALIZING, dao.rows.values.single().status)
+        assertTrue(notifier.failures.isEmpty())
+    }
+
+    @Test
+    fun recoverOrphans_restoresVolumeLeftByKilledApp() = runTest {
+        val (_, c) = controller()
+        c.recoverOrphans()
+        assertEquals(1, inCallAudio.restoreCount)
+    }
+
+    @Test
+    fun headset_warnsAndMarksOnlyThatCall() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        inCallAudio.onHeadset()
+        c.onCallState(IDLE)
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        assertEquals(listOf(true, false), dao.rows.values.map { it.headsetWarning })
+        assertEquals(1, notifier.headsetCount)
+    }
+
+    @Test
+    fun volumeSettingIsPassedOnAndAudioStopsAlsoAfterDiscard() = runTest {
+        val (_, c) = controller(RecordingSettings(maxCallVolume = false))
+        c.onCallState(OFFHOOK)
+        assertEquals(false, inCallAudio.raise)
+        c.discardCurrent()
+        assertEquals(1, inCallAudio.stopCount)
+    }
+
+    @Test
+    fun speakerOff_isNotApplied() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        assertTrue(speaker.applied.isEmpty())
+        assertFalse(dao.rows.values.single().speakerApplied)
+    }
+
+    @Test
+    fun discard_removesRowAndFiles() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        val wav = File(dao.rows.values.single().wavPath!!)
+        c.discardCurrent()
+        assertTrue(dao.rows.isEmpty())
+        assertFalse(wav.exists())
+        assertEquals(1, notifier.hideCount)
+        assertNull(c.currentCallId)
+        c.onCallState(IDLE)
+        assertTrue(finalizer.enqueued.isEmpty())
+    }
+
+    @Test
+    fun captureStartThrowsUnexpected_marksFailed() = runTest {
+        capture.failWith = IllegalStateException("storage")
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        val row = dao.rows.values.single()
+        assertEquals(CallStatus.FAILED, row.status)
+        assertEquals(1, notifier.failures.size)
+        assertEquals(1, notifier.hideCount)
+        assertNull(c.currentCallId)
+    }
+
+    @Test
+    fun captureEndedEarly_storesWarningAndNotifies() = runTest {
+        capture.error = "mikrofon odpojen"
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        val row = dao.rows.values.single()
+        assertEquals(CallStatus.FINALIZING, row.status)
+        assertEquals("Nahrávání se přerušilo: mikrofon odpojen", row.errorMessage)
+        assertEquals(listOf("Nahrávání se přerušilo: mikrofon odpojen"), notifier.failures)
+        assertEquals(listOf(row.id), finalizer.enqueued)
+    }
+
+    @Test
+    fun unexpectedErrorWhileStopping_doesNotThrowAndCleansUp() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        dao.failUpdates = true
+        c.onCallState(IDLE)
+        assertEquals(1, notifier.hideCount)
+        assertEquals(1, notifier.failures.size)
+        assertNull(c.currentCallId)
+        assertEquals(false, capture.isActive)
+    }
+
+    @Test
+    fun recoverOrphans_enqueuesStaleRows() = runTest {
+        fun row(status: CallStatus) = CallEntity(
+            startedAt = 1, audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = status,
+        )
+        val a = dao.insert(row(CallStatus.RECORDING))
+        val b = dao.insert(row(CallStatus.FINALIZING))
+        dao.insert(row(CallStatus.RECORDED))
+        val (_, c) = controller()
+        c.recoverOrphans()
+        assertEquals(setOf(a, b), finalizer.enqueued.toSet())
+    }
+
+    /** Hledání tlačítka reproduktoru trvá až 10 s; konec hovoru ani zahození na něj nesmí čekat. */
+    @Test
+    fun searchingForSpeakerButtonDoesNotBlockTheCall() = runTest {
+        var cancelled = 0
+        speaker.onApply = { try { awaitCancellation() } finally { cancelled++ } }
+        val (_, c) = controller(RecordingSettings(speakerMethod = SpeakerMethod.DIALER_CLICK))
+        withTimeout(1_000) { c.onCallState(OFFHOOK); c.onCallState(IDLE) }
+        assertEquals(CallStatus.FINALIZING, dao.rows.values.single().status)
+        withTimeout(1_000) { c.onCallState(OFFHOOK); c.discardCurrent() }
+        assertEquals(1, dao.rows.size)
+        assertEquals(2, cancelled)
+    }
+
+    /** Bez zvuku není co zkoušet znovu. */
+    @Test
+    fun failedStartLeavesNoRecordingToRetry() = runTest {
+        capture.failWith = CaptureException("Mikrofon se nepodařilo spustit")
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        assertNull(dao.rows.values.single().wavPath)
+    }
+}

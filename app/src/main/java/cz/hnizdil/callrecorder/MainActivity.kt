@@ -1,0 +1,214 @@
+package cz.hnizdil.callrecorder
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import cz.hnizdil.callrecorder.processing.checkConnection
+import cz.hnizdil.callrecorder.processing.checkTranscriber
+import cz.hnizdil.callrecorder.ui.AppTheme
+import cz.hnizdil.callrecorder.ui.calls.CallListScreen
+import cz.hnizdil.callrecorder.ui.calls.CallListViewModel
+import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.detail.CallDetailScreen
+import cz.hnizdil.callrecorder.ui.detail.CallDetailViewModel
+import cz.hnizdil.callrecorder.ui.settings.AboutPage
+import cz.hnizdil.callrecorder.ui.settings.AzurePage
+import cz.hnizdil.callrecorder.ui.settings.BackupPage
+import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
+import cz.hnizdil.callrecorder.ui.settings.GeminiPage
+import cz.hnizdil.callrecorder.ui.settings.ProcessingPage
+import cz.hnizdil.callrecorder.ui.settings.ProfilePage
+import cz.hnizdil.callrecorder.ui.settings.RecordingPage
+import cz.hnizdil.callrecorder.ui.settings.SettingsPage
+import cz.hnizdil.callrecorder.ui.settings.SettingsScreen
+import cz.hnizdil.callrecorder.ui.setup.SetupScreen
+import cz.hnizdil.callrecorder.ui.tasks.TasksScreen
+import cz.hnizdil.callrecorder.ui.tasks.TasksViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    /** Obrazovka, kterou má otevřít klepnutí na upozornění. */
+    private val pendingRoute = mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Aplikace nemá žádné přihlašování; správce hesel by jen nabízel uložení klíčů ke službám.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        val container = (application as CallRecorderApp).container
+        if (savedInstanceState == null) {
+            // Po otočení displeje zůstává otevřená stejná obrazovka, hovor z upozornění se znovu neotvírá.
+            pendingRoute.value = intent.route()
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { container.recoverProcessing() } }
+        }
+        setContent {
+            AppTheme { App(container, pendingRoute) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Přenos připojení z počítače (infra/pair-phone.ps1) jde jen do ladicí verze.
+        if (!BuildConfig.DEBUG) return
+        val container = (application as CallRecorderApp).container
+        lifecycleScope.launch {
+            val imported = withContext(Dispatchers.IO) { container.importAzureSettings() } ?: return@launch
+            val message = if (imported) "Připojení k Azure je uložené" else "Připojení k Azure se nepodařilo převzít"
+            Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.route()?.let { pendingRoute.value = it }
+    }
+
+    private fun Intent.route(): String? = when {
+        getBooleanExtra(EXTRA_OPEN_BACKUP, false) -> SettingsPage.BACKUP.route
+        else -> getLongExtra(EXTRA_CALL_ID, -1).takeIf { it >= 0 }?.let { "call/$it" }
+    }
+
+    companion object {
+        const val EXTRA_CALL_ID = "callId"
+        const val EXTRA_OPEN_BACKUP = "openBackup"
+    }
+}
+
+private enum class TopLevel(val route: String, val label: String, val icon: ImageVector) {
+    CALLS("calls", "Hovory", AppIcons.Phone),
+    TASKS("tasks", "Úkoly", AppIcons.Tasks),
+    SETTINGS("settings", "Nastavení", AppIcons.Settings),
+}
+
+@Composable
+private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
+    val nav = rememberNavController()
+    val pending by pendingRoute
+    LaunchedEffect(pending) {
+        pending?.let { nav.navigate(it) { launchSingleTop = true }; pendingRoute.value = null }
+    }
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    fun open(page: SettingsPage) = nav.navigate(page.route) { launchSingleTop = true }
+    // Druhé klepnutí během přechodu by zavřelo i obrazovku pod tím.
+    fun back() { if (nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) nav.popBackStack() }
+    Scaffold(
+        // Vložené obrazovky mají vlastní lištu, okraje řeší ony.
+        contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            if (route == null || TopLevel.entries.any { it.route == route }) Column {
+                val scheme = MaterialTheme.colorScheme
+                HorizontalDivider(color = scheme.outlineVariant)
+                NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
+                    TopLevel.entries.forEach { item ->
+                        NavigationBarItem(
+                            selected = route == item.route, onClick = { nav.goTop(item.route) },
+                            icon = { Icon(item.icon, null) }, label = { Text(item.label, style = MaterialTheme.typography.bodySmall) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = scheme.primary, selectedTextColor = scheme.primary, indicatorColor = scheme.surface,
+                                unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            nav, startDestination = TopLevel.CALLS.route, modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            enterTransition = { fadeIn(tween(180)) }, exitTransition = { fadeOut(tween(120)) },
+        ) {
+            composable(TopLevel.CALLS.route) {
+                val vm = viewModel {
+                    CallListViewModel(
+                        container.callDao, container.database.transcriptDao(), container.database.summaryDao(),
+                        container.settingsStore, container.azureStore, container.backupStore, container.database.backupDao(),
+                        container.transcription::request, container.summaries::request, container.finalizeScheduler,
+                    )
+                }
+                CallListScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onFix = ::open)
+            }
+            composable("call/{id}") { entry ->
+                val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
+                val vm = viewModel(key = "call-$id") {
+                    CallDetailViewModel(
+                        id, container.callDao, container.storage, container.finalizeScheduler,
+                        container.database.transcriptDao(), container.database.summaryDao(),
+                        container.transcription::request, container.summaries::request, container.notifications::clearAll,
+                    )
+                }
+                // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
+                key(id) { CallDetailScreen(vm, onBack = ::back) }
+            }
+            composable(TopLevel.TASKS.route) {
+                TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, onOpenCall = { nav.navigate("call/$it") })
+            }
+            composable(TopLevel.SETTINGS.route) { SettingsScreen(container, ::open) }
+            composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, ::back) }
+            composable(SettingsPage.PROCESSING.route) { ProcessingPage(container, ::open, ::back) }
+            composable(SettingsPage.AZURE.route) {
+                AzurePage(
+                    container.azureStore,
+                    check = { withContext(Dispatchers.IO) { checkConnection(container.transcriber, container.summarizer, it, container.context.cacheDir) } },
+                    ::back,
+                )
+            }
+            composable(SettingsPage.GEMINI.route) {
+                GeminiPage(
+                    container.azureStore,
+                    check = { withContext(Dispatchers.IO) { checkTranscriber(container.gemini, it, container.context.cacheDir) } },
+                    ::back,
+                )
+            }
+            composable(SettingsPage.BACKUP.route) {
+                BackupPage(viewModel { BackupViewModel(container.backupStore, container.database.backupDao(), container.backup, container.driveAuth) }, ::back)
+            }
+            composable(SettingsPage.PROFILE.route) { ProfilePage(container.azureStore, ::back) }
+            composable(SettingsPage.PHONE.route) { SetupScreen(::back) }
+            composable(SettingsPage.ABOUT.route) { AboutPage(::back) }
+        }
+    }
+}
+
+private fun NavHostController.goTop(route: String) = navigate(route) {
+    popUpTo(graph.startDestinationId) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}

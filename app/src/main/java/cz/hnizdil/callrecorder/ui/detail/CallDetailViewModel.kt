@@ -1,0 +1,81 @@
+package cz.hnizdil.callrecorder.ui.detail
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import cz.hnizdil.callrecorder.data.CallDao
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.PhraseEntity
+import cz.hnizdil.callrecorder.data.SummaryDao
+import cz.hnizdil.callrecorder.data.SummaryEntity
+import cz.hnizdil.callrecorder.data.TaskEntity
+import cz.hnizdil.callrecorder.data.TranscriptDao
+import cz.hnizdil.callrecorder.recording.FinalizeScheduler
+import java.io.File
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** Soubor k přehrání/sdílení: hotové M4A, jinak ještě existující WAV (např. když převod selhal). */
+fun playableFile(call: CallEntity): File? =
+    call.audioPath?.let(::File)?.takeIf { it.exists() } ?: call.wavPath?.let(::File)?.takeIf { it.exists() }
+
+/** Původní neupravený zvuk, pokud je vedle upraveného uložený. */
+fun originalFile(call: CallEntity): File? =
+    call.originalPath?.takeIf { it != call.audioPath }?.let(::File)?.takeIf { it.exists() }
+
+class CallDetailViewModel(
+    private val callId: Long,
+    private val dao: CallDao,
+    private val storage: CallStorage,
+    private val finalizer: FinalizeScheduler,
+    private val transcripts: TranscriptDao,
+    private val summaries: SummaryDao,
+    private val requestTranscript: suspend (Long) -> Unit,
+    private val requestSummary: suspend (Long) -> Unit,
+    private val clearNotifications: (Long) -> Unit,
+) : ViewModel() {
+    val call: StateFlow<CallEntity?> = dao.observeById(callId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Hovor už neexistuje (na rozdíl od ještě nenačteného). */
+    val missing: StateFlow<Boolean> = dao.observeById(callId).map { it == null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val phrases: StateFlow<List<PhraseEntity>> = transcripts.observePhrases(callId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val summary: StateFlow<SummaryEntity?> = summaries.observeSummary(callId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val tasks: StateFlow<List<TaskEntity>> = summaries.observeTasks(callId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Uživatel hovor vidí, oznámení o něm už nepotřebuje. */
+    fun opened() = clearNotifications(callId)
+
+    fun transcribe() { viewModelScope.launch { requestTranscript(callId) } }
+
+    fun summarize() { viewModelScope.launch { requestSummary(callId) } }
+
+    fun setTaskDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
+
+    /** Když rozlišení mluvčích dopadlo obráceně; shrnutí se musí přepočítat. */
+    fun swapSpeakers() = viewModelScope.launch {
+        transcripts.swapSpeakers(callId)
+        requestSummary(callId)
+    }
+
+    /** Znovu spustí dokončení nahrávky (např. po chybě převodu). */
+    fun retry() = finalizer.enqueue(callId)
+
+    fun delete(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            dao.getById(callId)?.let { storage.deleteFiles(it); dao.delete(it) }
+            clearNotifications(callId)
+            onDeleted()
+        }
+    }
+}

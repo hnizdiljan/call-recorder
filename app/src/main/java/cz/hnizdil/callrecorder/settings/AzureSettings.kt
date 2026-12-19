@@ -1,0 +1,118 @@
+package cz.hnizdil.callrecorder.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import java.net.URI
+import java.net.URISyntaxException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+
+/** Kdo přepisuje hovory. */
+enum class TranscriptService { AZURE, GEMINI }
+
+/** Připojení ke službám, které hovory zpracovávají. Shrnutí dělá vždy Azure. */
+data class AzureSettings(
+    val endpoint: String = "",
+    val key: String = "",
+    val deployment: String = "gpt-6.2-sol",
+    val autoTranscribe: Boolean = true,
+    /** Jména a pojmy, které má přepis poznat. */
+    val vocabulary: List<String> = emptyList(),
+    /** Jméno uživatele, ať shrnutí ví, o kom se mluví. */
+    val userName: String = "",
+    val transcriptService: TranscriptService = TranscriptService.AZURE,
+    val geminiKey: String = "",
+) {
+    /** Bez Azure to nejde ani s Gemini: shrnuje a přepisuje dlouhé hovory. */
+    val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
+
+    /** Klíč se nesmí dostat do logu ani chybové hlášky. */
+    override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
+}
+
+private val AZURE_HOST = Regex("""[a-z0-9-]+\.(cognitiveservices\.azure\.com|services\.ai\.azure\.com|openai\.azure\.com)""")
+
+/** Adresa zkrácená na `https://server`; null, když nejde o Azure – nahrávka nesmí odejít jinam. */
+fun normalizeEndpoint(input: String): String? {
+    val text = input.trim()
+    val uri = try { URI(if ("://" in text) text else "https://$text") } catch (e: URISyntaxException) { return null }
+    val host = uri.host?.lowercase() ?: return null
+    if (uri.scheme != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443) || !AZURE_HOST.matches(host)) return null
+    return "https://$host"
+}
+
+/** Klíč bez okolních mezer; null, když obsahuje znaky, které v klíči být nemohou (třeba z nepovedeného kopírování). */
+fun cleanKey(input: String): String? = input.trim().takeIf { key -> key.isNotEmpty() && key.all { it in '!'..'~' } }
+
+interface AzureSettingsStore {
+    val settings: Flow<AzureSettings>
+    suspend fun current(): AzureSettings
+    suspend fun update(transform: (AzureSettings) -> AzureSettings)
+}
+
+class DataStoreAzureSettingsStore(
+    context: Context,
+    private val cipher: SecretCipher,
+    name: String = "azure",
+) : AzureSettingsStore {
+    internal val dataStore: DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        ) { context.preferencesDataStoreFile(name) }
+
+    /** Klíče dešifruje Keystore, to na hlavní vlákno nepatří. */
+    override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.Default)
+
+    override suspend fun current(): AzureSettings = settings.first()
+
+    override suspend fun update(transform: (AzureSettings) -> AzureSettings) {
+        dataStore.edit { prefs ->
+            val old = prefs.toSettings()
+            val next = transform(old)
+            prefs[ENDPOINT] = next.endpoint
+            if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key)
+            if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey)
+            prefs[SERVICE] = next.transcriptService.name
+            prefs[DEPLOYMENT] = next.deployment
+            prefs[AUTO] = next.autoTranscribe
+            prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
+            prefs[USER_NAME] = next.userName
+        }
+    }
+
+    private fun Preferences.toSettings(): AzureSettings {
+        val defaults = AzureSettings()
+        return AzureSettings(
+            endpoint = this[ENDPOINT] ?: defaults.endpoint,
+            key = this[KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.key,
+            geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.geminiKey,
+            transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
+            deployment = this[DEPLOYMENT] ?: defaults.deployment,
+            autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
+            userName = this[USER_NAME] ?: defaults.userName,
+            vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
+        )
+    }
+
+    private companion object {
+        val ENDPOINT = stringPreferencesKey("endpoint")
+        val KEY = stringPreferencesKey("key")
+        val GEMINI_KEY = stringPreferencesKey("gemini_key")
+        val SERVICE = stringPreferencesKey("transcript_service")
+        val DEPLOYMENT = stringPreferencesKey("deployment")
+        val AUTO = booleanPreferencesKey("auto_transcribe")
+        val USER_NAME = stringPreferencesKey("user_name")
+        val VOCABULARY = stringPreferencesKey("vocabulary")
+    }
+}

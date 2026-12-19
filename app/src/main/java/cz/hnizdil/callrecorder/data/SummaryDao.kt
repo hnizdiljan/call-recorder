@@ -1,0 +1,118 @@
+package cz.hnizdil.callrecorder.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+/** Shrnutí, úkoly a jejich stav. */
+@Dao
+interface SummaryDao {
+    @Query("SELECT * FROM summaries WHERE callId = :callId")
+    fun observeSummary(callId: Long): Flow<SummaryEntity?>
+
+    @Query("SELECT * FROM tasks WHERE callId = :callId ORDER BY id")
+    fun observeTasks(callId: Long): Flow<List<TaskEntity>>
+
+    @Query("SELECT callId, title FROM summaries")
+    fun observeTitles(): Flow<List<CallTitle>>
+
+    /** Nejbližší termíny první, úkoly bez termínu na konci od nejnovějšího hovoru. */
+    @Query(
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle " +
+            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
+            "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
+    )
+    fun observeOpenTasks(): Flow<List<OpenTask>>
+
+    @Query(
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle " +
+            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
+            "WHERE tasks.done ORDER BY calls.startedAt DESC, tasks.id",
+    )
+    fun observeDoneTasks(): Flow<List<OpenTask>>
+
+    @Query("SELECT callId, COUNT(*) AS count FROM tasks WHERE NOT done GROUP BY callId")
+    fun observeOpenTaskCounts(): Flow<List<OpenTaskCount>>
+
+    @Query("SELECT callId, title || ' ' || summary || ' ' || keyPoints AS text FROM summaries")
+    suspend fun searchTexts(): List<CallText>
+
+    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí. */
+    @Query(
+        "SELECT COUNT(*) FROM calls WHERE " +
+            "(transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
+            "(summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id))",
+    )
+    fun observeMissingCount(): Flow<Int>
+
+    @Query("UPDATE tasks SET done = :done WHERE id = :taskId")
+    suspend fun setTaskDone(taskId: Long, done: Boolean)
+
+    /** Vrací 0, když hovor mezitím někdo smazal. */
+    @Query("UPDATE calls SET summaryStatus = :status, summaryError = :error WHERE id = :callId")
+    suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
+
+    /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
+    @Query("UPDATE calls SET summaryStatus = 'QUEUED' WHERE id = :callId AND summaryStatus = 'RUNNING'")
+    suspend fun requeue(callId: Long)
+
+    @Query("SELECT id FROM calls WHERE summaryStatus IN (:status)")
+    suspend fun findCallIds(vararg status: StepStatus): List<Long>
+
+    @Query(
+        "SELECT id FROM calls WHERE summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) ORDER BY startedAt DESC",
+    )
+    suspend fun findMissing(): List<Long>
+
+    @Query("SELECT EXISTS (SELECT 1 FROM summaries WHERE callId = :callId)")
+    suspend fun hasSummary(callId: Long): Boolean
+
+    @Query("SELECT * FROM phrases WHERE callId = :callId ORDER BY startMs, id")
+    suspend fun phrases(callId: Long): List<PhraseEntity>
+
+    @Query("SELECT * FROM tasks WHERE callId = :callId AND done ORDER BY id")
+    suspend fun doneTasks(callId: Long): List<TaskEntity>
+
+    @Query("DELETE FROM tasks WHERE callId = :callId")
+    suspend fun deleteTasks(callId: Long)
+
+    @Query("UPDATE phrases SET correctedText = NULL, uncertain = 0 WHERE callId = :callId")
+    suspend fun clearCorrections(callId: Long)
+
+    @Query("UPDATE phrases SET correctedText = :text, uncertain = :uncertain WHERE id = :phraseId")
+    suspend fun correct(phraseId: Long, text: String?, uncertain: Boolean)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSummary(summary: SummaryEntity)
+    @Insert suspend fun insertTasks(tasks: List<TaskEntity>)
+
+    /**
+     * Uloží shrnutí místo předchozího; splněné úkoly zůstanou splněné, i když je model napodruhé
+     * nevrátí. Vrací false a nic nezmění, když hovor zmizel nebo jeho věty či mluvčí už nejsou
+     * ty ze [source], ze kterých shrnutí vzniklo.
+     */
+    @Transaction
+    suspend fun replace(
+        callId: Long, source: List<PhraseEntity>, summary: SummaryEntity, tasks: List<TaskEntity>, corrections: List<PhraseCorrection>,
+    ): Boolean {
+        if (source.isEmpty() || phrases(callId).map { it.id to it.isMe } != source.map { it.id to it.isMe }) return false
+        if (setStatus(callId, StepStatus.DONE, null) == 0) return false
+        val done = doneTasks(callId).toMutableList()
+        val merged = tasks.map { task ->
+            val match = done.firstOrNull { it.owner == task.owner && taskKey(it.text) == taskKey(task.text) }
+            task.copy(done = match != null && done.remove(match))
+        }
+        deleteTasks(callId)
+        insertSummary(summary)
+        insertTasks(merged + done.map { it.copy(id = 0) })
+        clearCorrections(callId)
+        corrections.forEach { correct(it.phraseId, it.text, it.uncertain) }
+        return true
+    }
+}
+
+private fun taskKey(text: String) = text.trim().trimEnd('.').lowercase()

@@ -1,0 +1,92 @@
+package cz.hnizdil.callrecorder.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import java.io.File
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MigrationTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    /** Založí databázi starší verze podle uloženého schématu a vrátí hovor 3 po převodu. */
+    private suspend fun upgradeFrom(version: Int, extra: List<String> = emptyList(), check: suspend (AppDatabase) -> Unit = {}): CallEntity {
+        val file = context.getDatabasePath("migration.db").apply { parentFile!!.mkdirs(); delete() }
+        val schema = JSONObject(File("schemas/cz.hnizdil.callrecorder.data.AppDatabase/$version.json").readText()).getJSONObject("database")
+        val tables = schema.getJSONArray("entities").let { all ->
+            (0 until all.length()).map(all::getJSONObject)
+        }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            for (table in tables) {
+                val name = table.getString("tableName")
+                db.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", name))
+                val indices = table.optJSONArray("indices") ?: continue
+                for (i in 0 until indices.length()) {
+                    db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", name))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL(
+                "INSERT INTO calls (id, startedAt, direction, audioPath, audioSource, speakerMethod, speakerApplied, status, silentWarning) " +
+                    "VALUES (3, 1000, 'OUTGOING', '/a.m4a', 'CAMCORDER', 'AUDIO_MANAGER', 0, 'RECORDED', 1)",
+            )
+            extra.forEach(db::execSQL)
+            db.version = version
+        }
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "migration.db").build()
+        check(database)
+        return database.callDao().getById(3)!!.also { database.close() }
+    }
+
+    @Test
+    fun version1CallsSurviveUpgrade() = runTest {
+        val call = upgradeFrom(1)
+        assertEquals("/a.m4a", call.audioPath)
+        assertEquals(AudioSourceOption.CAMCORDER, call.audioSource)
+        assertEquals(SpeakerMethod.AUDIO_MANAGER, call.speakerMethod)
+        assertNull(call.originalPath)
+        assertNull(call.micMode)
+        assertFalse(call.headsetWarning)
+    }
+
+    @Test
+    fun version2CallsHaveNoTranscript() = runTest {
+        val call = upgradeFrom(2)
+        assertEquals("/a.m4a", call.audioPath)
+        assertEquals(StepStatus.NONE, call.transcriptStatus)
+        assertNull(call.transcriptError)
+    }
+
+    @Test
+    fun version3CallsHaveNoSummary() = runTest {
+        val call = upgradeFrom(3)
+        assertEquals(StepStatus.NONE, call.summaryStatus)
+        assertNull(call.summaryError)
+    }
+
+    /** Přepisy z doby před hledáním se do něj musí doplnit při převodu. */
+    @Test
+    fun version4TranscriptsAreSearchable() = runTest {
+        val phrase = "INSERT INTO phrases (callId, isMe, startMs, durationMs, text, correctedText, uncertain) VALUES (3, 1, 0, 900, 'Pošlu nabídku.', NULL, 0)"
+        val call = upgradeFrom(4, listOf(phrase)) { db ->
+            assertEquals(listOf(3L), db.transcriptDao().searchCalls(ftsQuery("nabidku")!!))
+            assertEquals("Pošlu nabídku.", db.transcriptDao().getPhrases(3).single().text)
+        }
+        assertEquals(StepStatus.NONE, call.backupStatus)
+        assertNull(call.backupError)
+    }
+}

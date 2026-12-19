@@ -1,0 +1,19 @@
+:root { --ja: #495d92; --druhy: #775377; --text: #1a1b21; --tlumeny: #5a5d68; --linka: #c5c6d0; --plocha: #faf8ff; }
+@media (prefers-color-scheme: dark) {
+  :root { --ja: #b2c5ff; --druhy: #e5bae2; --text: #e3e1e9; --tlumeny: #b0b2bd; --linka: #44464f; --plocha: #121318; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--plocha); color: var(--text); font: 1.0625rem/1.6 "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; }
+main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.15; font-weight: 600; letter-spacing: -.01em; margin: 0 0 1rem; }
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.5rem 0 .5rem; }
+p, ul { margin: 0 0 1rem; }
+ul { padding-left: 1.2rem; }
+li + li { margin-top: .35rem; }
+a { color: var(--ja); }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
+.rozhovor { display: block; width: 100%; height: 3rem; margin: 2rem 0; }
+.ja { stroke: var(--ja); } .druhy { stroke: var(--druhy); } .osa { stroke: var(--linka); }
+.tlumeny, footer { color: var(--tlumeny); }
+footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--linka); font-size: .95rem; }
+mark { background: #ffe08a; color: #221b00; padding: 0 .25em; }

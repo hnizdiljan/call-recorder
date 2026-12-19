@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Call Recorder</string>
+    <string name="accessibility_description">Umožňuje aplikaci Call Recorder nahrávat hovory z mikrofonu a zapnout hlasitý odposlech.</string>
+    <string name="accessibility_label">Call Recorder – nahrávání hovorů</string>
+</resources>

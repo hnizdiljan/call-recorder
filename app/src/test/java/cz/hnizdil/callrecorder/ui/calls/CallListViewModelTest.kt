@@ -1,0 +1,150 @@
+package cz.hnizdil.callrecorder.ui.calls
+
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CallListViewModelTest {
+    private val zone = ZoneId.of("Europe/Prague")
+    private val today = LocalDate.of(2026, 12, 17)
+    private fun at(day: LocalDate, hour: Int) = day.atTime(hour, 5).atZone(zone).toInstant().toEpochMilli()
+
+    private fun call(
+        startedAt: Long, name: String? = null, number: String? = null, duration: Int? = 65,
+        status: CallStatus = CallStatus.RECORDED, silent: Boolean = false, error: String? = null,
+    ) = CallEntity(
+        startedAt = startedAt, contactName = name, phoneNumber = number, durationSec = duration,
+        audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = status,
+        silentWarning = silent, errorMessage = error,
+    )
+
+    @Test
+    fun groupsByDay() {
+        val sections = groupCalls(
+            listOf(call(at(today, 14), "A"), call(at(today, 9), "B"), call(at(today.minusDays(1), 16), "C")),
+            today, zone,
+        )
+        assertEquals(listOf("Dnes", "Včera"), sections.map { it.dayLabel })
+        assertEquals(listOf(2, 1), sections.map { it.items.size })
+        assertEquals("14:05", sections[0].items[0].time)
+    }
+
+    @Test
+    fun olderDayUsesDate() {
+        val sections = groupCalls(listOf(call(at(LocalDate.of(2026, 3, 5), 10), "A")), today, zone)
+        assertEquals("5. 3. 2026", sections.single().dayLabel)
+    }
+
+    @Test
+    fun titleFallbacks() {
+        val items = groupCalls(
+            listOf(call(at(today, 10), "Jan"), call(at(today, 9), number = "+420777"), call(at(today, 8))),
+            today, zone,
+        ).single().items
+        assertEquals(listOf("Jan", "+420777", "Skryté číslo"), items.map { it.title })
+    }
+
+    @Test
+    fun durationFormats() {
+        val items = groupCalls(
+            listOf(call(at(today, 10), duration = 3725), call(at(today, 9), duration = 65), call(at(today, 8), duration = null)),
+            today, zone,
+        ).single().items
+        assertEquals(listOf("1 h 2 min", "1 min", ""), items.map { it.duration })
+    }
+
+    @Test
+    fun recordedWithErrorShowsWarning() {
+        val item = groupCalls(listOf(call(at(today, 10), error = "Nahrávání se přerušilo: x")), today, zone).single().items.single()
+        assertNull(item.statusLabel)
+        assertEquals("Nahrávání se přerušilo: x", item.warning)
+    }
+
+    @Test
+    fun statusAndWarnings() {
+        val items = groupCalls(
+            listOf(
+                call(at(today, 10), status = CallStatus.FAILED, error = "Mikrofon se nepodařilo spustit"),
+                call(at(today, 9), silent = true),
+                call(at(today, 8), status = CallStatus.RECORDING),
+                call(at(today, 7), status = CallStatus.FINALIZING),
+                call(at(today, 6)),
+            ),
+            today, zone,
+        ).single().items
+        assertEquals("Chyba", items[0].statusLabel)
+        assertEquals("Mikrofon se nepodařilo spustit", items[0].warning)
+        assertEquals("V nahrávce není zvuk", items[1].warning)
+        assertEquals("Nahrává se", items[2].statusLabel)
+        assertEquals("Zpracovává se", items[3].statusLabel)
+        assertNull(items[4].statusLabel)
+        assertNull(items[4].warning)
+    }
+
+    /** Hovor z první verze: příznak ticha má, ale zvuk v něm je. */
+    @Test
+    fun outdatedSilentFlagIsIgnored() {
+        val old = call(at(today, 10), silent = true).copy(levelsCsv = "-68,-64,-72,-55,-70,-69")
+        assertNull(groupCalls(listOf(old), today, zone).single().items.single().warning)
+    }
+
+    @Test
+    fun headsetCallShowsWarning() {
+        val item = groupCalls(listOf(call(at(today, 10)).copy(headsetWarning = true)), today, zone).single().items.single()
+        assertEquals("Hovor přes sluchátka, druhá strana nejspíš chybí", item.warning)
+    }
+
+    @Test
+    fun transcriptStatusIsShown() {
+        val labels = StepStatus.entries.associateWith { status ->
+            groupCalls(listOf(call(at(today, 10)).copy(transcriptStatus = status)), today, zone).single().items.single().statusLabel
+        }
+        assertEquals(
+            mapOf(
+                StepStatus.NONE to null, StepStatus.QUEUED to "Čeká na přepis", StepStatus.RUNNING to "Přepisuje se",
+                StepStatus.DONE to "Přepsáno", StepStatus.FAILED to "Přepis se nepodařil",
+            ),
+            labels,
+        )
+    }
+
+    @Test
+    fun summaryStatusAndTitleFollowTranscript() {
+        val done = call(at(today, 10)).copy(id = 7, transcriptStatus = StepStatus.DONE)
+        fun item(status: StepStatus, titles: Map<Long, String> = emptyMap()) =
+            groupCalls(listOf(done.copy(summaryStatus = status)), today, zone, titles).single().items.single()
+        assertEquals("Čeká na shrnutí", item(StepStatus.QUEUED).statusLabel)
+        assertEquals("Shrnuje se", item(StepStatus.RUNNING).statusLabel)
+        assertEquals("Shrnutí se nepodařilo", item(StepStatus.FAILED).statusLabel)
+        assertEquals("nový přepis teprve běží", false, groupCalls(listOf(done.copy(transcriptStatus = StepStatus.RUNNING, summaryStatus = StepStatus.FAILED)), today, zone).single().items.single().failed)
+        val finished = item(StepStatus.DONE, mapOf(7L to "Nabídka na servis"))
+        assertNull(finished.statusLabel)
+        assertEquals(listOf(true, false), listOf(item(StepStatus.FAILED).failed, finished.failed))
+        assertEquals("Nabídka na servis", finished.summaryTitle)
+    }
+
+    @Test
+    fun openTasksBelongToTheirCall() {
+        val items = groupCalls(
+            listOf(call(at(today, 10)).copy(id = 1), call(at(today, 9)).copy(id = 2)), today, zone, openTasks = mapOf(2L to 3),
+        ).single().items
+        assertEquals(listOf(0, 3), items.map { it.openTasks })
+    }
+
+    @Test
+    fun retryIsOfferedOnlyWhenThereIsSomethingToRetry() {
+        fun item(call: CallEntity) = groupCalls(listOf(call), today, zone).single().items.single()
+        val failed = call(at(today, 10), status = CallStatus.FAILED)
+        assertEquals(false, item(failed.copy(wavPath = null)).canRetry)
+        assertEquals(true, item(failed.copy(wavPath = "a.wav")).canRetry)
+        assertEquals(true, item(call(at(today, 10)).copy(transcriptStatus = StepStatus.FAILED)).canRetry)
+        assertEquals(false, item(call(at(today, 10))).canRetry)
+    }
+}

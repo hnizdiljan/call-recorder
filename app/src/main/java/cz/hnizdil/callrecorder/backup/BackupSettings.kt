@@ -1,0 +1,85 @@
+package cz.hnizdil.callrecorder.backup
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+data class BackupSettings(
+    val enabled: Boolean = false,
+    /** Účet Google, na jehož Disk se zálohuje; prázdný = nepřipojeno. */
+    val account: String = "",
+    /** Jméno složky, do které uživatel zálohu umístil; prázdné = přímo na Disku. */
+    val folder: String = "",
+    val wifiOnly: Boolean = true,
+    /** Vedle nahrávky uložit i textový soubor s přepisem a shrnutím. */
+    val includeText: Boolean = true,
+    /** Proč záloha nefunguje; null = bez problému. */
+    val problem: String? = null,
+    val needsSignIn: Boolean = false,
+    val lastBackupAt: Long? = null,
+)
+
+interface BackupSettingsStore {
+    val settings: Flow<BackupSettings>
+    suspend fun current(): BackupSettings
+    suspend fun update(transform: (BackupSettings) -> BackupSettings)
+}
+
+class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : BackupSettingsStore {
+    private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    ) { context.preferencesDataStoreFile(name) }
+
+    override val settings: Flow<BackupSettings> = dataStore.data.map { it.toSettings() }
+    override suspend fun current(): BackupSettings = settings.first()
+
+    override suspend fun update(transform: (BackupSettings) -> BackupSettings) {
+        dataStore.edit { prefs ->
+            val next = transform(prefs.toSettings())
+            prefs[ENABLED] = next.enabled
+            prefs[ACCOUNT] = next.account
+            prefs[FOLDER] = next.folder
+            prefs[WIFI_ONLY] = next.wifiOnly
+            prefs[INCLUDE_TEXT] = next.includeText
+            prefs[NEEDS_SIGN_IN] = next.needsSignIn
+            next.problem.let { if (it == null) prefs.remove(PROBLEM) else prefs[PROBLEM] = it }
+            next.lastBackupAt.let { if (it == null) prefs.remove(LAST_BACKUP) else prefs[LAST_BACKUP] = it }
+        }
+    }
+
+    private fun Preferences.toSettings(): BackupSettings {
+        val defaults = BackupSettings()
+        return BackupSettings(
+            enabled = this[ENABLED] ?: defaults.enabled,
+            account = this[ACCOUNT] ?: defaults.account,
+            folder = this[FOLDER] ?: defaults.folder,
+            wifiOnly = this[WIFI_ONLY] ?: defaults.wifiOnly,
+            includeText = this[INCLUDE_TEXT] ?: defaults.includeText,
+            problem = this[PROBLEM],
+            needsSignIn = this[NEEDS_SIGN_IN] ?: defaults.needsSignIn,
+            lastBackupAt = this[LAST_BACKUP],
+        )
+    }
+
+    private companion object {
+        val ENABLED = booleanPreferencesKey("enabled")
+        val ACCOUNT = stringPreferencesKey("account")
+        val FOLDER = stringPreferencesKey("folder")
+        val WIFI_ONLY = booleanPreferencesKey("wifi_only")
+        val INCLUDE_TEXT = booleanPreferencesKey("include_text")
+        val PROBLEM = stringPreferencesKey("problem")
+        val NEEDS_SIGN_IN = booleanPreferencesKey("needs_sign_in")
+        val LAST_BACKUP = longPreferencesKey("last_backup_at")
+    }
+}

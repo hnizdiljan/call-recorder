@@ -1,0 +1,47 @@
+package cz.hnizdil.callrecorder.ui.settings
+
+import java.time.LocalDate
+
+/** Vydaná verze a co v ní přibylo pro uživatele. */
+data class Release(val version: String, val date: LocalDate, val news: List<String>)
+
+/** Novinky od nejnovější verze. S každým zvýšením `versionName` sem patří nová položka, hlídá to test. */
+val RELEASES = listOf(
+    Release(
+        "0.5.0", LocalDate.of(2026, 12, 19),
+        listOf(
+            "Složku pro zálohu na Google Disku si můžete vybrat.",
+            "Hovory, které volaný nepřijal, se neukládají ani nepřepisují.",
+            "Ve shrnutí je jméno z kontaktů místo označení „protistrana“.",
+            "V hovoru nahraném mikrofonem auta se váš hlas už nepřipíše druhé straně.",
+            "Světlý a tmavý vzhled, nové ikony a stránka O aplikaci.",
+        ),
+    ),
+    Release(
+        "0.4.0", LocalDate.of(2026, 12, 18),
+        listOf(
+            "Automatická záloha nahrávek a přepisů na Google Disk.",
+            "Přepis přes Google Gemini jako volba vedle Azure.",
+            "Hledání v přepisech a přehlednější hovory, úkoly i nastavení.",
+        ),
+    ),
+    Release(
+        "0.3.0", LocalDate.of(2026, 12, 18),
+        listOf(
+            "Přepis hovoru s rozlišením, kdo mluví.",
+            "Shrnutí, hlavní body a úkoly z hovoru, které jde odškrtávat a sdílet.",
+            "Slovník jmen a pojmů pro přesnější přepis.",
+        ),
+    ),
+    Release(
+        "0.2.0", LocalDate.of(2026, 12, 18),
+        listOf(
+            "Nahrávání oběma mikrofony a úprava zvuku, aby bylo lépe rozumět.",
+            "Upozornění, když hovor jde do sluchátek a druhá strana v nahrávce nejspíš chybí.",
+        ),
+    ),
+    Release(
+        "0.1.0", LocalDate.of(2026, 12, 17),
+        listOf("Automatické nahrávání hovorů, seznam nahrávek a přehrávač."),
+    ),
+)

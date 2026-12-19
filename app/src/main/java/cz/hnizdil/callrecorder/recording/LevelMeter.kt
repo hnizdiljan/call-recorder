@@ -1,0 +1,54 @@
+package cz.hnizdil.callrecorder.recording
+
+import java.io.File
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Hlasitost (RMS v dBFS) za každou celou sekundu záznamu. */
+class LevelMeter(/** Vzorků za sekundu ve všech kanálech dohromady. */ private val sampleRate: Int = 16_000) {
+    private val levels = ArrayList<Int>()
+    private var sumSquares = 0.0
+    private var samplesInSecond = 0
+
+    fun add(buf: ShortArray, count: Int) {
+        for (i in 0 until count) {
+            val s = buf[i].toDouble()
+            sumSquares += s * s
+            if (++samplesInSecond == sampleRate) {
+                levels += toDbfs(sqrt(sumSquares / sampleRate))
+                sumSquares = 0.0
+                samplesInSecond = 0
+            }
+        }
+    }
+
+    fun levels(): List<Int> = levels.toList()
+
+    companion object {
+        const val FLOOR_DBFS = -90
+
+        private fun toDbfs(rms: Double): Int =
+            if (rms <= 0.0) FLOOR_DBFS else max(FLOOR_DBFS, (20 * log10(rms / 32768.0)).roundToInt())
+
+        /** Změří úrovně z hotového WAV (16 bit), formát čte z hlavičky. */
+        fun measureWav(file: File): List<Int> {
+            if (file.length() < WavWriter.HEADER_SIZE) return emptyList()
+            return WavSource(file).use { source ->
+                val meter = LevelMeter(source.sampleRate * source.channels)
+                val buf = ShortArray(4096)
+                while (true) {
+                    val n = source.read(buf)
+                    if (n <= 0) break
+                    meter.add(buf, n)
+                }
+                meter.levels()
+            }
+        }
+    }
+}
+
+fun List<Int>.toLevelsCsv(): String = joinToString(",")
+
+fun String.parseLevelsCsv(): List<Int> = if (isBlank()) emptyList() else split(',').map { it.trim().toInt() }

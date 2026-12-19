@@ -1,0 +1,42 @@
+package cz.hnizdil.callrecorder.data
+
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Soubory nahrávek v soukromém úložišti aplikace. */
+class CallStorage(private val root: File) {
+    fun newWavFile(startedAt: Long): File {
+        root.mkdirs()
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date(startedAt))
+        var file = File(root, "call_$stamp.wav")
+        var n = 1
+        while (file.exists()) file = File(root, "call_${stamp}_${n++}.wav")
+        return file
+    }
+
+    fun m4aFor(wav: File): File = File(wav.parentFile, wav.nameWithoutExtension + ".m4a")
+
+    fun flacFor(wav: File): File = File(wav.parentFile, wav.nameWithoutExtension + ".flac")
+
+    /** Hlasitost mikrofonů vedle nahrávky. */
+    fun levelsFor(audio: File): File = File(audio.parentFile, audio.nameWithoutExtension + ".lev")
+
+    fun wavFor(derived: File): File = File(derived.parentFile, derived.nameWithoutExtension + ".wav")
+
+    fun deleteFiles(call: CallEntity) {
+        val wav = call.wavPath?.let(::File)
+        // Během zpracování zná řádek jen WAV, odvozené soubory ale už mohou existovat.
+        val outputs = wav?.let { listOf(m4aFor(it), flacFor(it)) }.orEmpty()
+        val files = listOfNotNull(call.wavPath, call.audioPath, call.originalPath).map(::File) + outputs
+        (files + files.map(::levelsFor)).forEach { it.delete() }
+    }
+}
+
+/** Typ zvukového souboru pro služby a sdílení. */
+fun audioMimeType(file: File): String = when (file.extension) {
+    "wav" -> "audio/wav"
+    "flac" -> "audio/flac"
+    else -> "audio/mp4"
+}

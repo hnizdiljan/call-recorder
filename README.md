@@ -1,0 +1,61 @@
+# Call Recorder
+
+Aplikace pro Android, která nahraje telefonní hovor a připraví z něj přepis, shrnutí a úkoly. Nahrávky
+zůstávají v telefonu a posílají se jen službám, které si sami připojíte.
+
+*An Android app that records phone calls and turns them into transcripts, summaries and tasks. The app and its documentation are in Czech.*
+
+## Co umí
+
+- Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
+- Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
+- Přes model v Azure připraví shrnutí, hlavní body a úkoly.
+- Hledá v přepisech.
+- Když to zapnete, zálohuje nahrávky a přepisy na váš Google Disk.
+
+## Omezení
+
+- Android běžné aplikaci nedovolí nahrávat hovor přímo. Aplikace proto nahrává mikrofonem a používá k tomu službu usnadnění.
+- V autě a ve sluchátkách přes Bluetooth je slyšet jen váš hlas.
+- Vyzkoušená je na telefonu Pixel 8 Pro. Na Google Play není.
+
+## Než začnete nahrávat
+
+Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy. Pravidla se v jednotlivých zemích liší a často je
+potřeba druhou stranu informovat nebo mít její souhlas.
+
+## Sestavení
+
+Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefon s Androidem 14 nebo novějším.
+
+```
+./gradlew assembleDebug
+```
+
+Hotová aplikace je v `app/build/outputs/apk/debug/app-debug.apk`. Po instalaci vás **Nastavení → Oprávnění telefonu**
+provede vším, co je potřeba povolit.
+
+Testy a kontrola kódu:
+
+```
+./gradlew testDebugUnitTest lintDebug
+```
+
+## Připojení služeb
+
+| Služba | K čemu | Jak |
+|--------|--------|-----|
+| Azure | přepis, shrnutí a úkoly | prostředky založí `infra/provision.ps1`, adresu a klíč zadáte v nastavení aplikace |
+| Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
+| Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
+
+Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
+
+## Novinky
+
+Přehled verzí je v aplikaci v **Nastavení → O aplikaci**, jeho zdroj je
+[ReleaseNotes.kt](app/src/main/java/cz/hnizdil/callrecorder/ui/settings/ReleaseNotes.kt).
+
+## Použité části
+
+Ikony jsou ze sady Tabler Icons, licence je v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

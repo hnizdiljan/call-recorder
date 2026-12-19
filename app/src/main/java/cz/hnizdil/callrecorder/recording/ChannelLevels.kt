@@ -1,0 +1,70 @@
+package cz.hnizdil.callrecorder.recording
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * Hlasitost každého mikrofonu po 100 ms. Pozná se z ní, kdo z mluvčích drží telefon, i když
+ * už je původní zvuk smazaný. Hodina se dvěma mikrofony zabere asi 72 kB.
+ */
+class ChannelLevels private constructor(val channels: Int, private val data: ByteArray) {
+
+    /** Průměrná hlasitost kanálu v úsecích [ranges] (ms); null, když v nich žádný zvuk není. */
+    fun meanDb(channel: Int, ranges: List<LongRange>): Double? {
+        val blocks = data.size / channels
+        var sum = 0.0
+        var count = 0
+        for (range in ranges) {
+            val from = (range.first / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
+            val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
+            for (b in from until to) sum += 10.0.pow(data[b * channels + channel] / 10.0)
+            count += maxOf(0, to - from)
+        }
+        return if (count == 0) null else SpeechAnalysis.db(sum / count)
+    }
+
+    fun write(file: File) = file.writeBytes(byteArrayOf(channels.toByte()) + data)
+
+    companion object {
+        private const val BLOCK_MS = 100L
+
+        fun measure(wav: File): ChannelLevels = WavSource(wav).use { source ->
+            val channels = source.channels
+            val block = (source.sampleRate * BLOCK_MS / 1000).toInt()
+            val filters = Array(channels) { SpeechAnalysis.HighPass(source.sampleRate) }
+            val sums = DoubleArray(channels)
+            val out = ByteArrayOutputStream()
+            var inBlock = 0
+            val buf = ShortArray(4096)
+            while (true) {
+                val n = source.read(buf)
+                if (n <= 0) break
+                for (f in 0 until n / channels) {
+                    for (c in 0 until channels) {
+                        val v = filters[c].next(buf[channels * f + c] / 32768.0)
+                        sums[c] += v * v
+                    }
+                    if (++inBlock == block) {
+                        for (c in 0 until channels) {
+                            out.write(SpeechAnalysis.db(sums[c] / block).roundToInt().coerceIn(-128, 0))
+                            sums[c] = 0.0
+                        }
+                        inBlock = 0
+                    }
+                }
+            }
+            ChannelLevels(channels, out.toByteArray())
+        }
+
+        /** null, když soubor chybí nebo je poškozený. */
+        fun read(file: File): ChannelLevels? {
+            val bytes = try { file.readBytes() } catch (e: IOException) { return null }
+            val channels = bytes.firstOrNull()?.toInt() ?: return null
+            if (channels !in 1..2 || (bytes.size - 1) % channels != 0) return null
+            return ChannelLevels(channels, bytes.copyOfRange(1, bytes.size))
+        }
+    }
+}

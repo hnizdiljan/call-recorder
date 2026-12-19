@@ -1,0 +1,329 @@
+package cz.hnizdil.callrecorder.recording
+
+import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class RecordingFinalizerTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val dao = FakeCallDao()
+    private val notifier = FakeNotifier()
+    private var info = CallInfo("+420777", "Jan Novák", CallDirection.INCOMING)
+    private var onLookup: () -> Unit = {}
+    private var lookupError: Exception? = null
+    private val encoder = object : AudioEncoder {
+        var failWith: Exception? = null
+        var onEncode: () -> Unit = {}
+        var samples = shortArrayOf()
+        override fun encode(source: PcmSource, out: File) {
+            failWith?.let { throw it }
+            samples = source.readAll()
+            onEncode()
+            out.writeBytes(byteArrayOf(1, 2, 3))
+        }
+    }
+    private val backup = object : AudioEncoder {
+        var fail = false
+        var samples = shortArrayOf()
+        var channels = 0
+        override fun encode(source: PcmSource, out: File) {
+            if (fail) throw IOException("flac")
+            samples = source.readAll(); channels = source.channels
+            out.writeBytes(byteArrayOf(4, 5))
+        }
+    }
+    private var enhancerError: Exception? = null
+
+    private fun PcmSource.readAll(): ShortArray {
+        val buf = ShortArray(1_000_000)
+        return buf.copyOf(read(buf))
+    }
+    private val finalizer by lazy {
+        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, openEnhanced = { enhancerError?.let { e -> throw e }; SpeechEnhancer.open(it) }, clock = { 9_999L })
+    }
+
+    private suspend fun insertCall(wav: File, levels: String?, status: CallStatus = CallStatus.FINALIZING, endedAt: Long? = 61_000L) =
+        dao.insert(
+            CallEntity(
+                startedAt = 1_000L, endedAt = endedAt, wavPath = wav.path, levelsCsv = levels,
+                audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = status,
+            ),
+        )
+
+    private fun loudWav(name: String = "a.wav") = File(tmp.root, name).also { f ->
+        WavWriter(f).use { it.write(sine(32_000, amplitude = 8000), 32_000) }
+    }
+
+    @Test
+    fun success_encodesDeletesWavAndMarksRecorded() = runTest {
+        val wav = loudWav()
+        val id = insertCall(wav, "-20,-20")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertFalse(wav.exists())
+        assertNull(row.wavPath)
+        assertEquals(File(tmp.root, "a.m4a").path, row.audioPath)
+        assertEquals("+420777", row.phoneNumber)
+        assertEquals("Jan Novák", row.contactName)
+        assertEquals(CallDirection.INCOMING, row.direction)
+        assertFalse(row.silentWarning)
+        assertTrue(notifier.silent.isEmpty())
+    }
+
+    @Test
+    fun success_encodesEnhancedAudioAndKeepsOriginalLosslessly() = runTest {
+        val original = sine(16_000, amplitude = 5) + sine(16_000, amplitude = 300) // pauza, řeč
+        val wav = File(tmp.root, "q.wav").also { f -> WavWriter(f).use { it.write(original, original.size) } }
+        val id = insertCall(wav, "-44,-44")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(File(tmp.root, "q.flac").path, row.originalPath)
+        assertTrue(File(row.originalPath!!).exists())
+        assertTrue("původní zvuk beze změny", original.contentEquals(backup.samples))
+        assertTrue("upravený je hlasitější", encoder.samples.max() > 5 * original.max())
+        assertFalse(wav.exists())
+    }
+
+    @Test
+    fun stereoRecording_backsUpBothChannels() = runTest {
+        val wav = File(tmp.root, "s.wav").also { f -> WavWriter(f, 16_000, 2).use { it.write(sine(32_000), 32_000) } }
+        val id = insertCall(wav, "-20")
+        finalizer.finalize(id)
+        assertEquals(2, backup.channels)
+        assertEquals(32_000, backup.samples.size)
+        assertEquals(16_000, encoder.samples.size)
+    }
+
+    @Test
+    fun writesChannelLevelsNextToRecording() = runTest {
+        val wav = File(tmp.root, "l.wav").also { f -> WavWriter(f, 16_000, 2).use { it.write(sine(32_000), 32_000) } }
+        finalizer.finalize(insertCall(wav, "-20"))
+        assertEquals(2, ChannelLevels.read(File(tmp.root, "l.lev"))!!.channels)
+    }
+
+    @Test
+    fun failedLevelsDoNotStopRecording() = runTest {
+        File(tmp.root, "a.lev").mkdir() // zápis do složky selže
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+    }
+
+    @Test
+    fun enhancerFails_usesOriginalAudio() = runTest {
+        enhancerError = IllegalStateException("úprava")
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+        assertTrue(sine(32_000, amplitude = 8000).contentEquals(encoder.samples))
+    }
+
+    @Test
+    fun backupFails_keepsWavAsOriginal() = runTest {
+        backup.fail = true
+        val wav = loudWav()
+        val id = insertCall(wav, "-20,-20")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertTrue(wav.exists())
+        assertEquals(wav.path, row.originalPath)
+        assertNull(row.wavPath)
+    }
+
+    @Test
+    fun callDeletedDuringFinalization_leavesNoFiles() = runTest {
+        val id = insertCall(loudWav(), "-20,-20")
+        encoder.onEncode = { dao.rows.remove(id) }
+        finalizer.finalize(id)
+        assertEquals(emptyList<String>(), tmp.root.list()!!.toList())
+        assertTrue(notifier.silent.isEmpty())
+    }
+
+    @Test
+    fun callDeletedDuringLookup_leavesNoFiles() = runTest {
+        val id = insertCall(loudWav(), "-90,-90")
+        onLookup = { dao.rows.remove(id) }
+        finalizer.finalize(id)
+        assertEquals(emptyList<String>(), tmp.root.list()!!.toList())
+        assertTrue(notifier.silent.isEmpty())
+    }
+
+    /** Nepřijatý hovor nezanechá nahrávku ani řádek, takže se nepřepisuje, neshrnuje ani nezálohuje. */
+    @Test
+    fun unansweredCall_leavesNothing() = runTest {
+        info = CallInfo("+420777", "Jan Novák", CallDirection.OUTGOING, unanswered = true)
+        val id = insertCall(loudWav(), "-90,-90")
+        finalizer.finalize(id)
+        assertNull(dao.getById(id))
+        assertEquals(emptyList<String>(), tmp.root.list()!!.toList())
+        assertTrue(notifier.silent.isEmpty())
+        assertEquals("zvuk se zbytečně nepřevádí", 0, encoder.samples.size)
+    }
+
+    /** Výpis se může zapsat až během převodu zvuku. */
+    @Test
+    fun lateCallLogEntryIsStillUsed() = runTest {
+        val known = info
+        info = CallInfo(null, null, CallDirection.UNKNOWN)
+        encoder.onEncode = { info = known }
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        assertEquals("Jan Novák", dao.getById(id)!!.contactName)
+    }
+
+    @Test
+    fun unansweredCallWithWavBackup_leavesNothing() = runTest {
+        info = CallInfo("+420777", null, CallDirection.OUTGOING, unanswered = true)
+        backup.fail = true
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        assertNull(dao.getById(id))
+        assertEquals(emptyList<String>(), tmp.root.list()!!.toList())
+    }
+
+    @Test
+    fun hiddenNumber_stillRecorded() = runTest {
+        info = CallInfo(null, null, CallDirection.UNKNOWN)
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertNull(row.phoneNumber)
+        assertEquals(CallDirection.UNKNOWN, row.direction)
+    }
+
+    @Test
+    fun encoderFails_keepsWavAndMarksFailed() = runTest {
+        encoder.failWith = IOException("kodek")
+        val wav = loudWav()
+        val id = insertCall(wav, "-20,-20")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.FAILED, row.status)
+        assertEquals("Převod zvuku selhal: kodek", row.errorMessage)
+        assertTrue(wav.exists())
+        assertEquals(wav.path, row.wavPath)
+    }
+
+    @Test
+    fun crashRecovery_noEndedAtNoLevels() = runTest {
+        val wav = File(tmp.root, "c.wav").writeCrashedWav(64_000)
+        val id = insertCall(wav, levels = null, status = CallStatus.RECORDING, endedAt = null)
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertNotNull(row.endedAt)
+        assertEquals(2, row.levelsCsv!!.parseLevelsCsv().size)
+        assertNotNull(row.durationSec)
+    }
+
+    @Test
+    fun silentRecording_setsWarningAndNotifies() = runTest {
+        val id = insertCall(loudWav(), "-90,-90,-90")
+        finalizer.finalize(id)
+        assertTrue(dao.getById(id)!!.silentWarning)
+        assertEquals(listOf(id), notifier.silent)
+    }
+
+    @Test
+    fun emptyWav_marksFailed() = runTest {
+        val wav = File(tmp.root, "e.wav").writeCrashedWav(0)
+        val id = insertCall(wav, null)
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.FAILED, row.status)
+        assertEquals("Nahrávka je prázdná", row.errorMessage)
+    }
+
+    @Test
+    fun lookupThrows_keepsAudioAndRecords() = runTest {
+        lookupError = SecurityException("call log")
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertNull(row.phoneNumber)
+        assertEquals(CallDirection.UNKNOWN, row.direction)
+        assertTrue(File(row.audioPath!!).exists())
+    }
+
+    @Test
+    fun wavMissingButM4aExists_isSuccess() = runTest {
+        val wav = File(tmp.root, "g.wav")
+        File(tmp.root, "g.m4a").writeBytes(byteArrayOf(1, 2, 3))
+        File(tmp.root, "g.flac").writeBytes(byteArrayOf(1, 2, 3))
+        val id = insertCall(wav, "-20,-20")
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertEquals(File(tmp.root, "g.m4a").path, row.audioPath)
+        assertEquals(File(tmp.root, "g.flac").path, row.originalPath)
+    }
+
+    @Test
+    fun interruptedRecording_keepsWarning() = runTest {
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(errorMessage = "Nahrávání se přerušilo: x"))
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertEquals("Nahrávání se přerušilo: x", row.errorMessage)
+    }
+
+    @Test
+    fun markFailed_setsFailedUnlessRecorded() = runTest {
+        val a = insertCall(loudWav("h.wav"), "-20")
+        val b = insertCall(loudWav("i.wav"), "-20", status = CallStatus.RECORDED)
+        finalizer.markFailed(a, "Zpracování selhalo")
+        finalizer.markFailed(b, "Zpracování selhalo")
+        assertEquals(CallStatus.FAILED, dao.getById(a)!!.status)
+        assertEquals("Zpracování selhalo", dao.getById(a)!!.errorMessage)
+        assertEquals(CallStatus.RECORDED, dao.getById(b)!!.status)
+    }
+
+    @Test
+    fun failedRowCanBeRetried() = runTest {
+        encoder.failWith = IOException("kodek")
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        encoder.failWith = null
+        finalizer.finalize(id)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+    }
+
+    /** Proces skončil po zápisu výsledku, ale před smazáním WAV; WorkManager úlohu zopakuje. */
+    @Test
+    fun repeatedAfterCommit_removesLeftoverWav() = runTest {
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        val leftover = loudWav()
+        finalizer.finalize(id)
+        assertFalse(leftover.exists())
+        assertTrue(File(dao.getById(id)!!.originalPath!!).exists())
+    }
+
+    @Test
+    fun alreadyRecorded_isNoOp() = runTest {
+        val wav = loudWav()
+        val id = insertCall(wav, "-20", status = CallStatus.RECORDED)
+        finalizer.finalize(id)
+        assertTrue(wav.exists())
+    }
+}
