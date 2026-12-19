@@ -326,4 +326,16 @@ class RecordingFinalizerTest {
         finalizer.finalize(id)
         assertTrue(wav.exists())
     }
+
+    /** Jméno má být vidět hned po zavěšení, ne až po převodu zvuku. */
+    @Test
+    fun nameIsSavedBeforeEncoding() = runTest {
+        val id = insertCall(loudWav(), "-20,-20")
+        var during: CallEntity? = null
+        encoder.onEncode = { during = dao.rows[id] }
+        finalizer.finalize(id)
+        assertEquals("Jan Novák", during!!.contactName)
+        assertEquals(CallStatus.FINALIZING, during!!.status)
+        assertEquals(CallDirection.INCOMING, during!!.direction)
+    }
 }

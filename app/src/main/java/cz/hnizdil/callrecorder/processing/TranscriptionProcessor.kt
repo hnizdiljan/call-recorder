@@ -111,13 +111,12 @@ class TranscriptionProcessor(
     private suspend fun save(call: CallEntity, audio: File, phrases: List<TranscribedPhrase>, deleteBackup: Boolean) {
         val levels = ChannelLevels.read(storage.levelsFor(audio))
         val mine = SpeakerSides.mySpeakers(phrases, levels, call.direction, call.headsetWarning, call.onlyMyVoice)
-        fun isMine(phrase: TranscribedPhrase): Boolean =
-            (if (call.micMode == MicMode.DIRECT) SpeakerSides.isMineByChannel(phrase, levels) else null) ?: (phrase.speaker in mine)
+        val isMine = (if (call.micMode == MicMode.DIRECT) SpeakerSides.mineByChannel(phrases, levels) else null) ?: phrases.map { it.speaker in mine }
         val saved = transcripts.replace(
             call.id,
-            phrases.map {
+            phrases.mapIndexed { i, it ->
                 PhraseEntity(
-                    callId = call.id, speaker = it.speaker, isMe = isMine(it),
+                    callId = call.id, speaker = it.speaker, isMe = isMine[i],
                     startMs = it.startMs, durationMs = it.durationMs, text = it.text,
                 )
             },

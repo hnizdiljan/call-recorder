@@ -1,6 +1,8 @@
 package cz.hnizdil.callrecorder.ui
 
+import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.recording.SilenceDetector
 import cz.hnizdil.callrecorder.recording.parseLevelsCsv
@@ -25,8 +27,14 @@ val MicMode.label: String
         MicMode.DIRECT -> "nepoužitý, přímý záznam hovoru"
     }
 
-/** S kým hovor byl: jméno, číslo, nebo že je skryté. */
-val CallEntity.who: String get() = callerName(contactName, phoneNumber)
+/** S kým hovor byl: jméno, číslo, nebo že je skryté. Kdo volá, se ve výpisu telefonu objeví až po zavěšení. */
+val CallEntity.who: String
+    get() = when {
+        contactName != null || phoneNumber != null -> callerName(contactName, phoneNumber)
+        status == CallStatus.RECORDING -> "Probíhající hovor"
+        status == CallStatus.FINALIZING && direction == CallDirection.UNKNOWN -> "Právě ukončený hovor"
+        else -> callerName(null, null)
+    }
 
 fun callerName(contact: String?, number: String?): String = contact ?: number ?: "Skryté číslo"
 

@@ -1,10 +1,12 @@
 package cz.hnizdil.callrecorder.ui.calls
 
+import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.ui.who
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -146,5 +148,15 @@ class CallListViewModelTest {
         assertEquals(true, item(failed.copy(wavPath = "a.wav")).canRetry)
         assertEquals(true, item(call(at(today, 10)).copy(transcriptStatus = StepStatus.FAILED)).canRetry)
         assertEquals(false, item(call(at(today, 10))).canRetry)
+    }
+
+    /** Skryté číslo je až to, které telefon po hovoru opravdu nezná. */
+    @Test
+    fun callInProgressIsNotHiddenNumber() {
+        val base = call(at(today, 10))
+        assertEquals("Probíhající hovor", base.copy(status = CallStatus.RECORDING).who)
+        assertEquals("Právě ukončený hovor", base.copy(status = CallStatus.FINALIZING).who)
+        assertEquals("Jan", base.copy(status = CallStatus.FINALIZING, contactName = "Jan").who)
+        assertEquals("Skryté číslo", base.copy(status = CallStatus.FINALIZING, direction = CallDirection.INCOMING).who)
     }
 }

@@ -79,12 +79,26 @@ class SpeakerSidesTest {
         assertEquals(setOf(null), SpeakerSides.mySpeakers(listOf(phrase(null, 0)), null, CallDirection.OUTGOING, headset = true))
     }
 
-    /** U přímého záznamu rozhoduje kanál každé věty, i kdyby rozpoznávání mluvčí spletlo. */
+    /** Skutečný případ: druhá strana je o 15 dB silnější a do uživatelovy věty chvíli mluvila, celá pak připadla jí. */
     @Test
-    fun directRecordingDecidesByChannel() {
-        val stereo = levels(listOf(-20, -60), listOf(-60, -20))
-        assertEquals(true, SpeakerSides.isMineByChannel(phrase(0, 0), stereo))
-        assertEquals(false, SpeakerSides.isMineByChannel(phrase(0, 1_000), stereo))
-        assertEquals(null, SpeakerSides.isMineByChannel(phrase(0, 0), null))
+    fun directRecordingKeepsMyPhraseWhenLouderSideTalksIntoIt() {
+        val quiet = listOf(-88, -88); val me = listOf(-30, -88); val other = listOf(-88, -14); val both = listOf(-30, -14)
+        val recording = levels(quiet, me, other, both, me, other, other, quiet)
+        val phrases = listOf(phrase(0, 1_000), phrase(1, 2_000), phrase(0, 3_000, 2_000), phrase(1, 5_000, 2_000))
+        assertEquals(listOf(true, false, true, false), SpeakerSides.mineByChannel(phrases, recording))
+    }
+
+    /** Když rozpoznávání oba hlasy spojí do jednoho mluvčího, rozdělí je kanály. */
+    @Test
+    fun directRecordingSplitsMergedSpeakers() {
+        val recording = levels(listOf(-30, -88), listOf(-88, -14), listOf(-88, -14))
+        assertEquals(listOf(true, false, false), SpeakerSides.mineByChannel(List(3) { phrase(0, it * 1_000L) }, recording))
+    }
+
+    @Test
+    fun directRecordingWithoutLevelsFallsBack() {
+        assertEquals(null, SpeakerSides.mineByChannel(listOf(phrase(0, 0)), null))
+        assertEquals(null, SpeakerSides.mineByChannel(listOf(phrase(0, 0)), levels(listOf(-20))))
+        assertEquals("ticho nepatří nikomu zvlášť", listOf(false), SpeakerSides.mineByChannel(listOf(phrase(0, 0)), levels(listOf(-90, -90))))
     }
 }

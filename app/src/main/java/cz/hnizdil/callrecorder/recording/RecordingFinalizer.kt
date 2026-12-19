@@ -31,7 +31,7 @@ class RecordingFinalizer(
     }
 
     suspend fun finalize(callId: Long) {
-        val call = dao.getById(callId) ?: return
+        var call = dao.getById(callId) ?: return
         if (call.status == CallStatus.RECORDED) {
             deleteLeftoverWav(call)
             return
@@ -61,6 +61,11 @@ class RecordingFinalizer(
             storage.deleteFiles(call)
             dao.delete(call)
             return
+        }
+        if (info != null) {
+            // Jméno je v seznamu vidět hned, převod zvuku může u dlouhého hovoru trvat.
+            call = call.copy(phoneNumber = info.number, contactName = info.contactName, direction = info.direction)
+            if (dao.update(call) == 0) return storage.deleteFiles(call)
         }
         // Zůstane jen po pádu uprostřed hovoru; platí nahrávka z mikrofonu.
         storage.directFor(wav).delete()
@@ -129,7 +134,7 @@ class RecordingFinalizer(
         // Když uživatel hovor mezitím smazal, nesmí po něm zůstat zvuk.
         fun deleteOutputs() = listOfNotNull(m4a, original, storage.levelsFor(m4a)).forEach { it.delete() }
         val call = dao.getById(callId) ?: return deleteOutputs()
-        val info = known ?: lookUp(call.startedAt, endedAt) ?: CallInfo(null, null, CallDirection.UNKNOWN)
+        val info = known ?: lookUp(call.startedAt, endedAt) ?: CallInfo(call.phoneNumber, call.contactName, call.direction)
         if (info.unanswered) {
             deleteOutputs()
             dao.delete(call)

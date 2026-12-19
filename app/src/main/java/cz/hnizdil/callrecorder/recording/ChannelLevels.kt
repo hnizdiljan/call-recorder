@@ -26,6 +26,21 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
         return if (count == 0) null else SpeechAnalysis.db(sum / count)
     }
 
+    /** Kolik 100ms úseků v [range] (ms) je hlasitějších než [db]. */
+    fun countAbove(channel: Int, range: LongRange, db: Double): Int {
+        val blocks = data.size / channels
+        val from = (range.first / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
+        val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
+        return (from until to).count { data[it * channels + channel] > db }
+    }
+
+    /** Hlasitost, pod kterou je podíl [share] všech úseků; 0,95 tak odpovídá hlasité řeči. */
+    fun percentileDb(channel: Int, share: Double): Double {
+        val blocks = data.size / channels
+        if (blocks == 0) return SpeechAnalysis.db(0.0)
+        return ByteArray(blocks) { data[it * channels + channel] }.apply { sort() }[((blocks - 1) * share).toInt()].toDouble()
+    }
+
     fun write(file: File) = file.writeBytes(byteArrayOf(channels.toByte()) + data)
 
     companion object {

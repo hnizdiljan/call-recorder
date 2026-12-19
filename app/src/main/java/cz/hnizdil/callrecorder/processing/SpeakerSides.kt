@@ -12,6 +12,8 @@ object SpeakerSides {
     private const val MIN_MONO_SPREAD_DB = 3.0
     /** Hranice mezi naměřenými hodnotami, když mluví jen jeden. */
     private const val SINGLE_SPEAKER_DB = 1.0
+    /** Podíl řeči ve větě, od kterého věta patří jen jednomu. */
+    private const val CLEAR_SHARE = 0.8
 
     /** [onlyMine]: druhá strana v nahrávce není, i když rozpoznávání slyší víc hlasů. [headset]: zvuk šel do sluchátek nebo auta, jediný hlas v nahrávce je tedy uživatelův. */
     fun mySpeakers(
@@ -45,9 +47,38 @@ object SpeakerSides {
         return if (direction == CallDirection.INCOMING) setOf(first) else bySpeaker.map { it.key }.toSet() - first
     }
 
-    /** Přímý záznam má každou stranu ve svém kanálu, rozhoduje se tedy u každé věty zvlášť; null = hlasitost chybí. */
-    fun isMineByChannel(phrase: TranscribedPhrase, levels: ChannelLevels?): Boolean? =
-        levels?.takeIf { it.channels == 2 }?.let { score(it, listOf(phrase)) }?.let { it > 0 }
+    /**
+     * Která věta je uživatelova v přímém záznamu, kde má každá strana svůj kanál; null = hlasitost chybí.
+     * Nejde porovnat hlasitost kanálů: druhá strana bývá i o 15 dB silnější, a kdyby do věty jen krátce promluvila,
+     * připadla by jí celá. Počítá se proto, jak dlouho ve větě kdo mluví. Když mluví skoro jen jeden, je to jeho věta;
+     * když oba, platí mluvčí z rozpoznávání, o kterém rozhodly jeho jednoznačné věty.
+     */
+    fun mineByChannel(phrases: List<TranscribedPhrase>, levels: ChannelLevels?): List<Boolean>? {
+        if (levels?.channels != 2) return null
+        val thresholds = List(2) { speechThreshold(levels, it) }
+        val shares = phrases.map { p ->
+            val (me, other) = List(2) { levels.countAbove(it, p.startMs..p.startMs + p.durationMs, thresholds[it]) }
+            if (me + other == 0) null else me.toDouble() / (me + other)
+        }
+        fun clear(share: Double?) = when {
+            share == null -> null
+            share >= CLEAR_SHARE -> true
+            share <= 1 - CLEAR_SHARE -> false
+            else -> null
+        }
+        val mySpeakers = phrases.indices.groupBy { phrases[it].speaker }.filterValues { own ->
+            val votes = own.mapNotNull { clear(shares[it]) }
+            if (votes.isNotEmpty()) votes.count { it } * 2 > votes.size
+            else own.mapNotNull { shares[it] }.let { it.isNotEmpty() && it.average() > 0.5 }
+        }.keys
+        return phrases.indices.map { clear(shares[it]) ?: (phrases[it].speaker in mySpeakers) }
+    }
+
+    /** Nad touto hlasitostí se v kanálu mluví; odvozuje se od hlasité řeči i od šumu právě tohoto kanálu. */
+    private fun speechThreshold(levels: ChannelLevels, channel: Int): Double {
+        val loud = levels.percentileDb(channel, 0.95)
+        return maxOf(loud - 20, levels.percentileDb(channel, 0.1) + 10, -55.0).coerceAtMost(maxOf(loud - 6, -55.0))
+    }
 
     private fun score(levels: ChannelLevels, phrases: List<TranscribedPhrase>): Double? {
         val ranges = phrases.map { it.startMs..it.startMs + it.durationMs }

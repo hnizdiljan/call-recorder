@@ -13,6 +13,7 @@ import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.io.File
@@ -366,5 +367,35 @@ class TranscriptionProcessorTest {
         assertTrue(call.copy(micDetail = carMic).onlyMyVoice)
         assertTrue(call.copy(micDetail = "vstup 0A:1B:2C:3D:4E:5F; ").onlyMyVoice)
         for (detail in listOf(null, "vstup bottom; builtin_mic_1 bottom kanály [0:2, 1:2]", "vstup null; ")) assertEquals(false, call.copy(micDetail = detail).onlyMyVoice)
+    }
+
+    /** Přímý záznam: druhá strana je silnější a do uživatelovy věty chvíli mluví, věta přesto zůstává jemu. */
+    @Test
+    fun directRecordingUsesChannelsForSpeakers() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        val quiet = -88; val me = -30; val other = -14
+        val blocks = List(10) { me to quiet } + List(20) { quiet to other } + List(6) { me to quiet } + List(4) { me to other }
+        File(tmp.root, "a.lev").writeBytes(byteArrayOf(2) + blocks.flatMap { listOf(it.first.toByte(), it.second.toByte()) })
+        answer = { listOf(TranscribedPhrase(0, 0, 1_000, "A"), TranscribedPhrase(1, 1_000, 2_000, "B"), TranscribedPhrase(0, 3_000, 1_000, "C")) }
+        processor.run(id)
+        assertEquals(listOf(true to "A", false to "B", true to "C"), texts(id))
+    }
+
+    /**
+     * Stejné hlasitosti znamenají v každém režimu něco jiného: mikrofony slyší oba a rozhoduje rozdíl mezi nimi
+     * (u ucha +4 a −2 dB), v přímém záznamu má každý svůj kanál. Řídí se tím, jak se hovor opravdu nahrál.
+     */
+    @Test
+    fun microphoneRecordingKeepsItsOwnRule() = runTest {
+        val id = insertCall()
+        val blocks = List(10) { -46 to -50 } + List(10) { -62 to -60 }
+        File(tmp.root, "a.lev").writeBytes(byteArrayOf(2) + blocks.flatMap { listOf(it.first.toByte(), it.second.toByte()) })
+        answer = { listOf(TranscribedPhrase(0, 0, 1_000, "A"), TranscribedPhrase(1, 1_000, 1_000, "B")) }
+        for (mode in listOf(MicMode.STEREO, MicMode.DEFAULT)) {
+            calls.update(call(id).copy(micMode = mode))
+            processor.run(id)
+            assertEquals(listOf(true to "A", false to "B"), texts(id))
+        }
     }
 }
