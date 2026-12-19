@@ -56,6 +56,10 @@ Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
 Přehled verzí je v aplikaci v **Nastavení → O aplikaci**, jeho zdroj je
 [ReleaseNotes.kt](app/src/main/java/cz/hnizdil/callrecorder/ui/settings/ReleaseNotes.kt).
 
+## Licence
+
+Kód je pod licencí [MIT](LICENSE).
+
 ## Použité části
 
 Ikony jsou ze sady Tabler Icons, licence je v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
