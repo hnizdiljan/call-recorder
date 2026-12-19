@@ -22,6 +22,7 @@ val MicMode.label: String
         MicMode.DEFAULT -> "spodní"
         MicMode.BACK -> "zadní"
         MicMode.STEREO -> "oba"
+        MicMode.DIRECT -> "nepoužitý, přímý záznam hovoru"
     }
 
 /** S kým hovor byl: jméno, číslo, nebo že je skryté. */

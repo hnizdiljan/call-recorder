@@ -45,6 +45,10 @@ object SpeakerSides {
         return if (direction == CallDirection.INCOMING) setOf(first) else bySpeaker.map { it.key }.toSet() - first
     }
 
+    /** Přímý záznam má každou stranu ve svém kanálu, rozhoduje se tedy u každé věty zvlášť; null = hlasitost chybí. */
+    fun isMineByChannel(phrase: TranscribedPhrase, levels: ChannelLevels?): Boolean? =
+        levels?.takeIf { it.channels == 2 }?.let { score(it, listOf(phrase)) }?.let { it > 0 }
+
     private fun score(levels: ChannelLevels, phrases: List<TranscribedPhrase>): Double? {
         val ranges = phrases.map { it.startMs..it.startMs + it.durationMs }
         val first = levels.meanDb(0, ranges) ?: return null

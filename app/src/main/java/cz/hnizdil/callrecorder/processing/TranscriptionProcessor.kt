@@ -11,6 +11,7 @@ import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -108,12 +109,15 @@ class TranscriptionProcessor(
      * upravenou nahrávku – jinak by mohla zůstat jediná, a přitom poškozená kopie.
      */
     private suspend fun save(call: CallEntity, audio: File, phrases: List<TranscribedPhrase>, deleteBackup: Boolean) {
-        val mine = SpeakerSides.mySpeakers(phrases, ChannelLevels.read(storage.levelsFor(audio)), call.direction, call.headsetWarning, call.onlyMyVoice)
+        val levels = ChannelLevels.read(storage.levelsFor(audio))
+        val mine = SpeakerSides.mySpeakers(phrases, levels, call.direction, call.headsetWarning, call.onlyMyVoice)
+        fun isMine(phrase: TranscribedPhrase): Boolean =
+            (if (call.micMode == MicMode.DIRECT) SpeakerSides.isMineByChannel(phrase, levels) else null) ?: (phrase.speaker in mine)
         val saved = transcripts.replace(
             call.id,
             phrases.map {
                 PhraseEntity(
-                    callId = call.id, speaker = it.speaker, isMe = it.speaker in mine,
+                    callId = call.id, speaker = it.speaker, isMe = isMine(it),
                     startMs = it.startMs, durationMs = it.durationMs, text = it.text,
                 )
             },

@@ -27,11 +27,11 @@ class ChannelMixerTest {
         }
     }
 
-    private fun mix(left: ShortArray, right: ShortArray): ShortArray {
+    private fun mix(left: ShortArray, right: ShortArray, prepare: (File) -> () -> PcmSource = ChannelMixer::prepare): ShortArray {
         val file = File(tmp.root, "s.wav")
         val both = ShortArray(left.size * 2) { if (it % 2 == 0) left[it / 2] else right[it / 2] }
         WavWriter(file, rate, 2).use { it.write(both, both.size) }
-        return ChannelMixer.prepare(file)().use { s ->
+        return prepare(file)().use { s ->
             assertEquals(1, s.channels)
             val buf = ShortArray(left.size + 10)
             var total = 0
@@ -80,5 +80,42 @@ class ChannelMixerTest {
     @Test
     fun digitalSilenceStaysSilent() {
         assertTrue(mix(ShortArray(rate), ShortArray(rate)).all { it.toInt() == 0 })
+    }
+
+    /** Hlasitost tónu [hz] v dané sekundě; pozná, kdo z mluvících je slyšet. */
+    private fun ShortArray.tone(second: Int, hz: Int): Double {
+        var re = 0.0; var im = 0.0
+        for (i in second * rate + rate / 4 until second * rate + rate * 3 / 4) {
+            re += this[i] * kotlin.math.cos(2 * PI * hz * i / rate); im += this[i] * sin(2 * PI * hz * i / rate)
+        }
+        return 20 * log10(sqrt(re * re + im * im) / (rate / 2) * sqrt(2.0) / 32768)
+    }
+
+    private fun ShortArray.withTone(hz: Int, seconds: IntRange, db: Double) = also {
+        for (i in seconds.first * rate until (seconds.last + 1) * rate) it[i] = (it[i] + 32768 * 10.0.pow(db / 20) * sqrt(2.0) * sin(2 * PI * hz * i / rate)).toInt().toShort()
+    }
+
+    /** V autě je uživatel výrazně slabší než druhá strana; při skákání do řeči musí být slyšet oba. */
+    @Test
+    fun bothSidesAreHeardWhenTheyTalkOver() {
+        val quiet = arrayOfNulls<Double>(8)
+        val me = channel(1, *quiet).withTone(500, 1..1, -38.0).withTone(500, 4..4, -38.0)
+        val other = channel(2, *quiet).withTone(900, 2..2, -18.0).withTone(900, 4..4, -18.0)
+        val out = mix(me, other, SideMixer::prepare)
+        assertEquals(me.size, out.size)
+        assertEquals("srovnaná hlasitost", out.tone(1, 500), out.tone(2, 900), 2.0)
+        assertEquals("současně oba", 0.0, out.tone(4, 500) - out.tone(4, 900), 2.0)
+        assertTrue("mikrofonní slučování by slabšího potlačilo", mix(me, other).let { it.tone(4, 500) - it.tone(4, 900) } < -30)
+    }
+
+    @Test
+    fun noiseOfSilentSideIsTurnedDown() {
+        val noisy = channel(1, -60.0, -60.0, -60.0, -60.0, -60.0, -60.0).withTone(700, 1..1, -30.0)
+        val other = ShortArray(noisy.size).withTone(900, 3..4, -20.0)
+        val out = mix(noisy, other, SideMixer::prepare)
+        assertTrue("${out.tone(1, 700)}", out.tone(1, 700) > -26)
+        assertTrue("${out.tone(3, 900)}", out.tone(3, 900) > -26)
+        assertTrue("hluk při řeči druhé strany ${out.tone(3, 500)}", out.tone(3, 500) < -60)
+        assertTrue(mix(ShortArray(rate), ShortArray(rate), SideMixer::prepare).all { it.toInt() == 0 })
     }
 }

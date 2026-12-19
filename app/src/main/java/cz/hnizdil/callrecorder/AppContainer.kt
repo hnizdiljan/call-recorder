@@ -14,6 +14,11 @@ import cz.hnizdil.callrecorder.backup.GoogleDriveAuth
 import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.direct.AdbPorts
+import cz.hnizdil.callrecorder.direct.DirectCapture
+import cz.hnizdil.callrecorder.direct.DirectSetup
+import cz.hnizdil.callrecorder.direct.DirectStore
+import cz.hnizdil.callrecorder.direct.LocalDebugging
 import cz.hnizdil.callrecorder.processing.AzureHttp
 import cz.hnizdil.callrecorder.processing.AzureSummarizer
 import cz.hnizdil.callrecorder.processing.AzureTranscriber
@@ -41,7 +46,9 @@ import cz.hnizdil.callrecorder.settings.KeystoreSecretCipher
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.importAzureSettings
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
@@ -86,6 +93,15 @@ class AppContainer(val context: Context) {
             notifier = notifications,
         )
     }
+
+    private val directStore by lazy { DirectStore(File(context.noBackupFilesDir, "direct"), KeystoreSecretCipher()) }
+    val direct: DirectSetup by lazy {
+        DirectSetup(
+            directStore, LocalDebugging(AdbPorts(context)), notifications, CoroutineScope(SupervisorJob()),
+            apkPath = { context.applicationInfo.sourceDir },
+        )
+    }
+    val directAudio by lazy { DirectCapture(directStore::load) }
 
     /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha. */
     suspend fun recoverProcessing() {

@@ -11,6 +11,7 @@ import cz.hnizdil.callrecorder.ui.counted
 enum class SettingsPage(val route: String) {
     RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"),
     BACKUP("settings/backup"), PROFILE("settings/profile"), PHONE("settings/phone"), ABOUT("settings/about"),
+    DIRECT("settings/direct"),
 }
 
 /** Něco, kvůli čemu aplikace nedělá, co má, a stránka, kde se to napraví. */
@@ -18,10 +19,11 @@ data class Problem(val text: String, val page: SettingsPage)
 
 /** Problémy od nejzávažnějšího. */
 fun settingsProblems(
-    missingSetup: Int, recording: RecordingSettings, azure: AzureSettings, backup: BackupSettings, failedBackups: Int,
+    missingSetup: Int, recording: RecordingSettings, azure: AzureSettings, backup: BackupSettings, failedBackups: Int, directStopped: Boolean = false,
 ): List<Problem> = listOfNotNull(
     Problem("Telefon není plně nastavený", SettingsPage.PHONE).takeIf { missingSetup > 0 },
     Problem("Nahrávání je vypnuté", SettingsPage.RECORDING).takeIf { !recording.enabled },
+    Problem("Přímý záznam hovoru neběží", SettingsPage.DIRECT).takeIf { recording.enabled && directStopped },
     Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoTranscribe && !azure.isConfigured },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
         ?.takeIf { backup.enabled }?.let { Problem(it, SettingsPage.BACKUP) },

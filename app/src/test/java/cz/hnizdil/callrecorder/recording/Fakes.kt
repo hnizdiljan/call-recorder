@@ -47,6 +47,7 @@ class FakeCapture(private val events: MutableList<String>) : AudioCapture {
     var error: String? = null
     var startCount = 0
     var usedMode = MicMode.STEREO
+    var direct = false
     var isActive = false
 
     override fun start(wav: File): MicMode {
@@ -57,7 +58,7 @@ class FakeCapture(private val events: MutableList<String>) : AudioCapture {
         return usedMode
     }
     override fun stop(): CaptureResult {
-        events += "capture.stop"; isActive = false; return CaptureResult(levels, error, "vstup bottom")
+        events += "capture.stop"; isActive = false; return CaptureResult(levels, error, "vstup bottom", direct)
     }
 }
 

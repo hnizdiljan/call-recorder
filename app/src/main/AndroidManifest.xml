@@ -55,6 +55,10 @@
             android:name=".recording.DiscardReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".direct.DirectCodeReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="cz.hnizdil.callrecorder.files"

@@ -45,6 +45,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.BuildConfig
+import cz.hnizdil.callrecorder.direct.DirectSetup
+import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -74,6 +76,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val direct by container.direct.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { container.direct.refresh() } }
     val recording = container.settingsStore.settings.collectAsStateWithLifecycle(null).value ?: return
     val azure = container.azureStore.settings.collectAsStateWithLifecycle(null).value ?: return
     val backup = container.backupStore.settings.collectAsStateWithLifecycle(null).value ?: return
@@ -85,7 +90,7 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val total = SetupItem.entries.size
 
     FormPage("Nastavení", onBack = null) {
-        val problems = settingsProblems(missing, recording, azure, backup, counts?.failed ?: 0)
+        val problems = settingsProblems(missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off)
         if (problems.isEmpty()) AllWorks(workingParts(backup)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
         SettingRow("Nahrávání", recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
         SettingRow("Přepis a shrnutí", processingLine(azure), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
@@ -114,14 +119,17 @@ private fun AllWorks(parts: String) = Panel {
 }
 
 @Composable
-fun RecordingPage(store: SettingsStore, onBack: () -> Unit) {
+fun RecordingPage(store: SettingsStore, direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val directState by direct.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { direct.refresh() } }
     val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
     FormPage("Nahrávání", onBack) {
         SwitchRow("Nahrávat hovory", "Každý hovor se nahraje sám, bez klepnutí.", settings.enabled) { on ->
             scope.launch { store.update { it.copy(enabled = on) } }
         }
-        SectionTitle("Aby byla druhá strana lépe slyšet")
+        SettingRow("Přímý záznam hovoru", directLine(directState, direct.isSetUp), onClick = { onOpen(SettingsPage.DIRECT) })
+        SectionTitle("Když nahrává jen mikrofon")
         SwitchRow("Hlasitost hovoru na maximum", "Jen s telefonem u ucha. Po hovoru se hlasitost vrátí.", settings.maxCallVolume) { on ->
             scope.launch { store.update { it.copy(maxCallVolume = on) } }
         }

@@ -14,13 +14,13 @@ import kotlin.math.max
 
 class CaptureException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/** [micDetail] popisuje mikrofony, které systém při záznamu opravdu použil. */
-data class CaptureResult(val levels: List<Int>, val error: String? = null, val micDetail: String? = null)
+/** [micDetail] popisuje mikrofony, které systém při záznamu opravdu použil; [direct] = výsledkem je přímý záznam hovoru. */
+data class CaptureResult(val levels: List<Int>, val error: String? = null, val micDetail: String? = null, val direct: Boolean = false)
 
 interface AudioCapture {
     /**
      * Spustí záznam do [wav] oběma mikrofony; když to nejde, jen výchozím. Vrací, co se opravdu
-     * použilo. Hází [CaptureException], když nejde spustit ani výchozí mikrofon.
+     * použilo; DIRECT = běží i přímý záznam hovoru. Hází [CaptureException], když nejde spustit ani výchozí mikrofon.
      */
     fun start(wav: File): MicMode
 

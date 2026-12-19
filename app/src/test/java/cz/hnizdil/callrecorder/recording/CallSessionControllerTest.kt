@@ -255,4 +255,28 @@ class CallSessionControllerTest {
         c.onCallState(OFFHOOK)
         assertNull(dao.rows.values.single().wavPath)
     }
+
+    /** S přímým záznamem není potřeba zesilovat ani přepínat hovor a sluchátka nevadí. */
+    @Test
+    fun directRecordingLeavesTheCallAlone() = runTest {
+        capture.usedMode = MicMode.DIRECT; capture.direct = true
+        val (_, c) = controller(RecordingSettings(speakerMethod = SpeakerMethod.DIALER_CLICK))
+        c.onCallState(OFFHOOK)
+        inCallAudio.onHeadset()
+        c.onCallState(IDLE)
+        assertEquals(false, inCallAudio.raise)
+        assertTrue(speaker.applied.isEmpty())
+        assertEquals(0, notifier.headsetCount)
+        val row = dao.rows.values.single()
+        assertEquals(MicMode.DIRECT to false, row.micMode to row.headsetWarning)
+    }
+
+    @Test
+    fun unusableDirectRecordingIsMarkedAsMicrophone() = runTest {
+        capture.usedMode = MicMode.DIRECT; capture.direct = false
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK); inCallAudio.onHeadset(); c.onCallState(IDLE)
+        val row = dao.rows.values.single()
+        assertEquals(MicMode.STEREO to true, row.micMode to row.headsetWarning)
+    }
 }

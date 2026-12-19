@@ -78,4 +78,13 @@ class SpeakerSidesTest {
         assertEquals(setOf(1), SpeakerSides.mySpeakers(two, null, CallDirection.OUTGOING, headset = true))
         assertEquals(setOf(null), SpeakerSides.mySpeakers(listOf(phrase(null, 0)), null, CallDirection.OUTGOING, headset = true))
     }
+
+    /** U přímého záznamu rozhoduje kanál každé věty, i kdyby rozpoznávání mluvčí spletlo. */
+    @Test
+    fun directRecordingDecidesByChannel() {
+        val stereo = levels(listOf(-20, -60), listOf(-60, -20))
+        assertEquals(true, SpeakerSides.isMineByChannel(phrase(0, 0), stereo))
+        assertEquals(false, SpeakerSides.isMineByChannel(phrase(0, 1_000), stereo))
+        assertEquals(null, SpeakerSides.isMineByChannel(phrase(0, 0), null))
+    }
 }

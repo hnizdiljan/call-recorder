@@ -5,6 +5,7 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import kotlinx.coroutines.CancellationException
@@ -122,16 +123,19 @@ class CallSessionController(
             return
         }
         currentCallId = id
-        dao.update(row.copy(id = id, micMode = usedMic))
+        // Přímý záznam se potvrdí až po hovoru; kdyby aplikace spadla, zůstane nahrávka z mikrofonu.
+        dao.update(row.copy(id = id, micMode = usedMic.takeUnless { it == MicMode.DIRECT } ?: MicMode.STEREO))
         headsetUsed = false
+        // Přímý záznam slyší druhou stranu všude stejně; hlasitost, sluchátka ani reproduktor nehrají roli.
+        val direct = usedMic == MicMode.DIRECT
         // Hlasitost a upozornění na sluchátka jsou navíc; jejich chyba nesmí ukončit nahrávání.
         runCatching {
-            inCallAudio.start(s.maxCallVolume) {
+            inCallAudio.start(s.maxCallVolume && !direct) {
                 headsetUsed = true
-                notifier.showHeadset()
+                if (!direct) notifier.showHeadset()
             }
         }
-        if (method != SpeakerMethod.OFF) {
+        if (method != SpeakerMethod.OFF && !direct) {
             speakerJob = scope.launch {
                 val applied = runCatching { speaker.apply(method) }.getOrDefault(false)
                 mutex.withLock {
@@ -157,7 +161,8 @@ class CallSessionController(
                     status = CallStatus.FINALIZING,
                     errorMessage = interruption,
                     micDetail = result.micDetail,
-                    headsetWarning = headsetUsed,
+                    micMode = if (result.direct) MicMode.DIRECT else it.micMode,
+                    headsetWarning = headsetUsed && !result.direct,
                 ),
             )
         }

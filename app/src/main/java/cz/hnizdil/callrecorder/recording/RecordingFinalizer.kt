@@ -5,6 +5,7 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
 
@@ -19,7 +20,7 @@ class RecordingFinalizer(
     private val backupEncoder: AudioEncoder,
     private val callInfo: CallInfoProvider,
     private val notifier: RecordingNotifier,
-    private val openEnhanced: (File) -> PcmSource = SpeechEnhancer::open,
+    private val openEnhanced: (wav: File, direct: Boolean) -> PcmSource = SpeechEnhancer::open,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Označí hovor jako nezpracovaný (např. po vyčerpání pokusů workeru); hotový hovor nemění. */
@@ -61,9 +62,11 @@ class RecordingFinalizer(
             dao.delete(call)
             return
         }
+        // Zůstane jen po pádu uprostřed hovoru; platí nahrávka z mikrofonu.
+        storage.directFor(wav).delete()
         val levels = call.levelsCsv?.parseLevelsCsv() ?: LevelMeter.measureWav(wav)
         try {
-            encodeForListening(wav, m4a!!)
+            encodeForListening(wav, m4a!!, direct = call.micMode == MicMode.DIRECT)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -84,9 +87,9 @@ class RecordingFinalizer(
     }
 
     /** Převede upravený zvuk; když úprava selže, použije původní. */
-    private fun encodeForListening(wav: File, m4a: File) {
+    private fun encodeForListening(wav: File, m4a: File, direct: Boolean) {
         try {
-            openEnhanced(wav).use { encoder.encode(it, m4a) }
+            openEnhanced(wav, direct).use { encoder.encode(it, m4a) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

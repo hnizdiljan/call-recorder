@@ -51,6 +51,7 @@ import cz.hnizdil.callrecorder.ui.settings.AboutPage
 import cz.hnizdil.callrecorder.ui.settings.AzurePage
 import cz.hnizdil.callrecorder.ui.settings.BackupPage
 import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
+import cz.hnizdil.callrecorder.ui.settings.DirectPage
 import cz.hnizdil.callrecorder.ui.settings.GeminiPage
 import cz.hnizdil.callrecorder.ui.settings.ProcessingPage
 import cz.hnizdil.callrecorder.ui.settings.ProfilePage
@@ -101,14 +102,14 @@ class MainActivity : ComponentActivity() {
         intent.route()?.let { pendingRoute.value = it }
     }
 
-    private fun Intent.route(): String? = when {
-        getBooleanExtra(EXTRA_OPEN_BACKUP, false) -> SettingsPage.BACKUP.route
-        else -> getLongExtra(EXTRA_CALL_ID, -1).takeIf { it >= 0 }?.let { "call/$it" }
-    }
+    private fun Intent.route(): String? =
+        SettingsPage.entries.firstOrNull { it.name == getStringExtra(EXTRA_PAGE) }?.route
+            ?: getLongExtra(EXTRA_CALL_ID, -1).takeIf { it >= 0 }?.let { "call/$it" }
 
     companion object {
         const val EXTRA_CALL_ID = "callId"
-        const val EXTRA_OPEN_BACKUP = "openBackup"
+        /** Jméno stránky nastavení ([SettingsPage]). */
+        const val EXTRA_PAGE = "page"
     }
 }
 
@@ -181,7 +182,8 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                 TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, onOpenCall = { nav.navigate("call/$it") })
             }
             composable(TopLevel.SETTINGS.route) { SettingsScreen(container, ::open) }
-            composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, ::back) }
+            composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, container.direct, ::open, ::back) }
+            composable(SettingsPage.DIRECT.route) { DirectPage(container.direct, ::open, ::back) }
             composable(SettingsPage.PROCESSING.route) { ProcessingPage(container, ::open, ::back) }
             composable(SettingsPage.AZURE.route) {
                 AzurePage(

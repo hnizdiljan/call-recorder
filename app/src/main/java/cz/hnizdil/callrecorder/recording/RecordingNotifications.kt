@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -11,12 +12,15 @@ import android.content.pm.ServiceInfo
 import cz.hnizdil.callrecorder.MainActivity
 import cz.hnizdil.callrecorder.R
 import cz.hnizdil.callrecorder.backup.BackupNotifier
+import cz.hnizdil.callrecorder.direct.DirectCodeReceiver
+import cz.hnizdil.callrecorder.direct.DirectNotifier
 import cz.hnizdil.callrecorder.processing.SummaryNotifier
 import cz.hnizdil.callrecorder.processing.TranscriptNotifier
 import cz.hnizdil.callrecorder.ui.counted
+import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 
 /** Notifikace nahrávání. showRecording/hideRecording potřebují [service] (popředí s mikrofonem). */
-class RecordingNotifications(private val context: Context, private val service: Service? = null) : RecordingNotifier, TranscriptNotifier, SummaryNotifier, BackupNotifier {
+class RecordingNotifications(private val context: Context, private val service: Service? = null) : RecordingNotifier, TranscriptNotifier, SummaryNotifier, BackupNotifier, DirectNotifier {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
@@ -31,6 +35,35 @@ class RecordingNotifications(private val context: Context, private val service: 
             NotificationChannel(CHANNEL_SUMMARIES, "Hotová shrnutí", NotificationManager.IMPORTANCE_LOW),
         )
     }
+
+    override fun askForCode() {
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_DIRECT, "Párování přímého záznamu", NotificationManager.IMPORTANCE_HIGH),
+        )
+        // Systém do záměru doplní napsaný kód, proto musí být měnitelný; míří ale jen do této aplikace.
+        val reply = PendingIntent.getBroadcast(
+            context, 1, Intent(context, DirectCodeReceiver::class.java), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val input = RemoteInput.Builder(DirectCodeReceiver.CODE).setLabel("Šestimístný kód").build()
+        val notification = Notification.Builder(context, CHANNEL_DIRECT)
+            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setContentTitle("Opište párovací kód")
+            .setContentText("Okno s kódem nechte otevřené.")
+            .addAction(Notification.Action.Builder(null, "Napsat kód", reply).addRemoteInput(input).build())
+            .build()
+        manager.notify(ID_DIRECT, notification)
+    }
+
+    override fun showDirectResult(ok: Boolean, message: String) {
+        val title = if (ok) "Přímý záznam běží" else "Přímý záznam se nespustil"
+        val icon = if (ok) R.drawable.ic_stat_mic else android.R.drawable.stat_sys_warning
+        manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon))
+    }
+
+    fun showDirectStopped() =
+        manager.notify(ID_DIRECT, alert("Přímý záznam neběží", "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.", openPage(SettingsPage.DIRECT)))
+
+    override fun clearDirect() = manager.cancel(ID_DIRECT)
 
     override fun showRecording(callId: Long) {
         val discard = PendingIntent.getBroadcast(
@@ -106,11 +139,7 @@ class RecordingNotifications(private val context: Context, private val service: 
 
     override fun showBackupProblem(message: String?) {
         if (message == null) return manager.cancel(ID_BACKUP)
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(MainActivity.EXTRA_OPEN_BACKUP, true)
-        val open = PendingIntent.getActivity(context, -1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        manager.notify(ID_BACKUP, alert("Záloha nahrávek nefunguje", message, open))
+        manager.notify(ID_BACKUP, alert("Záloha nahrávek nefunguje", message, openPage(SettingsPage.BACKUP)))
     }
 
     /** Všechna hlášení k hovoru, který uživatel právě vidí nebo smazal. */
@@ -119,11 +148,19 @@ class RecordingNotifications(private val context: Context, private val service: 
         manager.cancel(ID_SILENT_BASE + callId.toInt())
     }
 
-    private fun alert(title: String, text: String, intent: PendingIntent) =
+    private fun openPage(page: SettingsPage): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_PAGE, page.name)
+        return PendingIntent.getActivity(context, -1 - page.ordinal, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun alert(title: String, text: String, intent: PendingIntent, icon: Int = android.R.drawable.stat_sys_warning) =
         Notification.Builder(context, CHANNEL_ALERTS)
-            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(intent)
             .setAutoCancel(true)
             .build()
@@ -142,10 +179,12 @@ class RecordingNotifications(private val context: Context, private val service: 
         const val CHANNEL_RECORDING = "recording"
         const val CHANNEL_ALERTS = "alerts"
         const val CHANNEL_SUMMARIES = "summaries"
+        const val CHANNEL_DIRECT = "direct"
         private const val ID_RECORDING = 1
         private const val ID_FAILURE = 2
         private const val ID_HEADSET = 3
         private const val ID_BACKUP = 4
+        private const val ID_DIRECT = 5
         private const val ID_SILENT_BASE = 1000
         private const val ID_TRANSCRIPT_BASE = 1_000_000
     }

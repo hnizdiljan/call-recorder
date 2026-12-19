@@ -16,8 +16,18 @@ zůstávají v telefonu a posílají se jen službám, které si sami připojít
 ## Omezení
 
 - Android běžné aplikaci nedovolí nahrávat hovor přímo. Aplikace proto nahrává mikrofonem a používá k tomu službu usnadnění.
-- V autě a ve sluchátkách přes Bluetooth je slyšet jen váš hlas.
+- V autě a ve sluchátkách přes Bluetooth zachytí mikrofon jen váš hlas. Druhou stranu tam má nahrát přímý záznam (níže); v autě i se sluchátky ještě čeká na ostrou zkoušku.
 - Vyzkoušená je na telefonu Pixel 8 Pro. Na Google Play není.
+
+## Přímý záznam hovoru
+
+Volitelně umí aplikace nahrát obě strany přímo z hovoru, každou zvlášť. Zapíná se v **Nastavení → Nahrávání →
+Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani další aplikaci:
+
+- Aplikace se jednou spáruje s bezdrátovým laděním vašeho telefonu a spustí přes něj malého pomocníka, který smí hovor nahrávat.
+- Pomocník poslouchá jen uvnitř telefonu, zvuk vydá jen této aplikaci (obě strany se prokazují tajným klíčem) a sám nic neukládá.
+- Po spuštění bezdrátové ladění zase vypněte. Ladění USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
+- Po restartu telefonu se pomocník spouští znovu, aplikace na to upozorní. Když neběží, nahrává se mikrofonem.
 
 ## Než začnete nahrávat
 

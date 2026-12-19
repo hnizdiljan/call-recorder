@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.ui.settings
 
 import cz.hnizdil.callrecorder.backup.BackupSettings
+import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
@@ -50,5 +51,15 @@ class SettingsOverviewTest {
         assertEquals("Google Disk, čeká na první hovor", backupLine(BackupSettings(enabled = true), null))
         assertEquals("Jan, 2 pojmy ve slovníku", profileLine(azure.copy(userName = "Jan", vocabulary = listOf("a", "b"))))
         assertEquals("Nevyplněno", profileLine(azure))
+    }
+
+    @Test
+    fun stoppedDirectRecordingIsReported() {
+        fun pages(recording: RecordingSettings) = settingsProblems(0, recording, azure, BackupSettings(), 0, directStopped = true).map { it.page }
+        assertEquals(listOf(SettingsPage.DIRECT), pages(RecordingSettings()))
+        assertEquals("vypnuté nahrávání je závažnější", listOf(SettingsPage.RECORDING), pages(RecordingSettings(enabled = false)))
+        assertEquals("Neběží, spusťte ho znovu", directLine(DirectState.Off, used = true))
+        assertEquals("Vypnutý", directLine(DirectState.Off, used = false))
+        assertEquals("Běží", directLine(DirectState.Running, used = true))
     }
 }

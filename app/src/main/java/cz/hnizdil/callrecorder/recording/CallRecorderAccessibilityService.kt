@@ -9,6 +9,8 @@ import android.telephony.TelephonyManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.direct.SafeCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,10 +43,14 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             settings = container.settingsStore,
             dao = container.callDao,
             storage = container.storage,
-            capture = AudioRecordCapture(
-                preferredMic = {
-                    if (car.isConnected()) AudioRecordCapture.phoneMic(getSystemService(AudioManager::class.java)) else null
-                },
+            capture = SafeCapture(
+                AudioRecordCapture(
+                    preferredMic = {
+                        if (car.isConnected()) AudioRecordCapture.phoneMic(getSystemService(AudioManager::class.java)) else null
+                    },
+                ),
+                container.directAudio, container.storage::directFor,
+                onDirectMissing = { if (container.direct.isSetUp) notifications.showDirectStopped() },
             ),
             speaker = AndroidSpeakerphoneController(this, car::isConnected),
             notifier = notifications,
@@ -58,6 +64,11 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             for (state in callStates) runCatching { controller.onCallState(state) }
         }
         scope.launch { controller.recoverOrphans() }
+        scope.launch {
+            // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
+            container.direct.refresh()
+            if (container.direct.isSetUp && container.direct.state.value == DirectState.Off) notifications.showDirectStopped()
+        }
         scope.launch { runCatching { container.recoverProcessing() } }
         refreshRegistration()
     }

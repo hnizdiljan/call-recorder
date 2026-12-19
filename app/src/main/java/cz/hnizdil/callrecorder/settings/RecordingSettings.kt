@@ -21,6 +21,8 @@ enum class MicMode {
     BACK,
     /** Dva mikrofony najednou, každý ve svém kanálu. Takhle se nahrává. */
     STEREO,
+    /** Hovor přímo z telefonu přes pomocníka: 1. kanál uživatel, 2. druhá strana. */
+    DIRECT,
 }
 
 /** Způsob automatického zapnutí hlasitého odposlechu. */

@@ -15,7 +15,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Úprava řeči pro přepis: spojení mikrofonů ([ChannelMixer]), ořez dunění, vyrovnání hlasitosti obou stran a omezení špiček.
+ * Úprava řeči pro přepis: spojení mikrofonů ([ChannelMixer]) nebo stran hovoru ([SideMixer]), ořez dunění, vyrovnání hlasitosti obou stran a omezení špiček.
  * První průchod změří hlasitost a spočítá průběh zesílení, druhý (při čtení) ho použije.
  * V paměti je jen průběh zesílení (asi 3 MB na hodinu hovoru), ne zvuk.
  */
@@ -33,10 +33,10 @@ object SpeechEnhancer {
     private const val LIMITER_LOOK_STEPS = 2
     private const val LIMITER_RELEASE = 0.05f
 
-    /** Otevře WAV jako upravený jednokanálový zvuk stejné délky. */
-    fun open(wav: File): PcmSource {
+    /** Otevře WAV jako upravený jednokanálový zvuk stejné délky. [direct]: kanály jsou strany hovoru, ne mikrofony. */
+    fun open(wav: File, direct: Boolean = false): PcmSource {
         val step = WavSource(wav).use { it.sampleRate / STEPS_PER_SECOND }
-        val mixed = ChannelMixer.prepare(wav)
+        val mixed = if (direct) SideMixer.prepare(wav) else ChannelMixer.prepare(wav)
         val gain = mixed().use { analyze(it, step) }
         return EnhancedSource(mixed(), gain, step)
     }
