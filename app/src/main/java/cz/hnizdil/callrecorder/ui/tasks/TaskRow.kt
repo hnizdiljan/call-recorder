@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +52,7 @@ fun rememberToday(): LocalDate {
 @Composable
 fun TaskRow(
     task: TaskEntity, context: String?, today: LocalDate, modifier: Modifier = Modifier,
-    onDone: (Boolean) -> Unit, onClick: (() -> Unit)? = null,
+    onDone: (Boolean) -> Unit, onCalendar: () -> Unit, onClick: (() -> Unit)? = null,
 ) {
     val overdue = !task.done && task.due != null && LocalDate.parse(task.due) < today
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
@@ -71,7 +72,7 @@ fun TaskRow(
                 task.text, style = MaterialTheme.typography.titleMedium, color = if (task.done) quiet else Color.Unspecified,
                 textDecoration = if (task.done) TextDecoration.LineThrough else null,
             )
-            val due = dueLabel(task.due, today)
+            val due = dueLabel(task.due, today, task.time)
             if (context != null || due != null) Text(
                 buildAnnotatedString {
                     append(context.orEmpty())
@@ -80,6 +81,9 @@ fun TaskRow(
                 },
                 style = MaterialTheme.typography.bodyMedium, color = quiet,
             )
+        }
+        if (!task.done && task.due != null && !overdue) {
+            IconButton(onCalendar) { Icon(AppIcons.CalendarAdd, "Přidat do kalendáře: ${task.text}", Modifier.size(22.dp), tint = quiet) }
         }
     }
 }

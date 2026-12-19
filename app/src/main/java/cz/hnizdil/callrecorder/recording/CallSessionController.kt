@@ -43,6 +43,7 @@ class CallSessionController(
     private val finalizer: FinalizeScheduler,
     private val inCallAudio: InCallAudio,
     private val scope: CoroutineScope,
+    private val caller: CallerSource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -52,6 +53,9 @@ class CallSessionController(
 
     @Volatile private var headsetUsed = false
 
+    /** Tenhle hovor se nahrávat nemá; čekající hovor ho nesmí znovu spustit. */
+    private var declined = false
+
     @Volatile var currentCallId: Long? = null
         private set
 
@@ -59,8 +63,12 @@ class CallSessionController(
     suspend fun onCallState(state: Int) = mutex.withLock {
         try {
             when (state) {
-                STATE_OFFHOOK -> if (currentCallId == null) startRecording()
-                STATE_IDLE -> if (currentCallId != null) stopRecording()
+                STATE_OFFHOOK -> if (currentCallId == null && !declined) startRecording()
+                STATE_IDLE -> {
+                    declined = false
+                    caller?.ended()
+                    if (currentCallId != null) stopRecording()
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -83,6 +91,7 @@ class CallSessionController(
 
     suspend fun discardCurrent() = mutex.withLock {
         val id = currentCallId ?: return@withLock
+        declined = true
         speakerJob?.cancel()
         capture.stop()
         runCatching { inCallAudio.stop() }
@@ -101,6 +110,11 @@ class CallSessionController(
     private suspend fun startRecording() {
         val s = settings.current()
         if (!s.enabled) return
+        // Nahrává se, i když se pravidlo nepodaří ověřit; po hovoru se ověřuje znovu.
+        if (runCatching { caller?.mayRecord() }.getOrNull() == false) {
+            declined = true
+            return
+        }
         val method = s.speakerMethod
         val startedAt = clock()
         val wav = storage.newWavFile(startedAt)
@@ -133,6 +147,12 @@ class CallSessionController(
             inCallAudio.start(s.maxCallVolume && !direct) {
                 headsetUsed = true
                 if (!direct) notifier.showHeadset()
+            }
+        }
+        scope.launch {
+            val who = runCatching { caller?.identify() }.getOrNull()?.takeIf { it.number != null } ?: return@launch
+            mutex.withLock {
+                if (currentCallId == id) dao.getById(id)?.let { dao.update(it.copy(phoneNumber = who.number, contactName = who.name)) }
             }
         }
         if (method != SpeakerMethod.OFF && !direct) {
@@ -177,4 +197,3 @@ class CallSessionController(
         const val STATE_OFFHOOK = 2
     }
 }
-

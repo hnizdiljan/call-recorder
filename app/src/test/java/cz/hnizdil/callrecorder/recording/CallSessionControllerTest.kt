@@ -37,11 +37,19 @@ class CallSessionControllerTest {
     private val inCallAudio = FakeInCallAudio()
     private var now = 1_000L
 
+    private var caller: CallerSource? = null
+    private class FakeCaller(var may: Boolean = true) : CallerSource {
+        var endedCount = 0
+        override suspend fun identify() = Caller("+420777", "Jan")
+        override suspend fun mayRecord() = may
+        override fun ended() { endedCount++ }
+    }
+
     private fun controller(settings: RecordingSettings = RecordingSettings()) =
         FakeSettingsStore(settings).let { store ->
             store to CallSessionController(
                 store, dao, CallStorage(tmp.root), capture, speaker, notifier, finalizer,
-                inCallAudio, CoroutineScope(Dispatchers.Unconfined), clock = { now },
+                inCallAudio, CoroutineScope(Dispatchers.Unconfined), caller, clock = { now },
             )
         }
 
@@ -278,5 +286,43 @@ class CallSessionControllerTest {
         c.onCallState(OFFHOOK); inCallAudio.onHeadset(); c.onCallState(IDLE)
         val row = dao.rows.values.single()
         assertEquals(MicMode.STEREO to true, row.micMode to row.headsetWarning)
+    }
+
+    @Test
+    fun privateContactLeavesNoTrace() = runTest {
+        val who = FakeCaller(may = false).also { caller = it }
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(events.isEmpty())
+        assertEquals(1, who.endedCount)
+    }
+
+    @Test
+    fun nameIsKnownDuringTheCall() = runTest {
+        caller = FakeCaller()
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        assertEquals("Jan", dao.rows.values.single().contactName)
+        assertEquals(CallStatus.RECORDING, dao.rows.values.single().status)
+        c.onCallState(IDLE)
+        assertEquals("+420777", dao.rows.values.single().phoneNumber)
+    }
+
+    /** Odmítnutý čekající hovor vypadá jako nový začátek; soukromý ani zahozený hovor se tím nesmí začít nahrávat. */
+    @Test
+    fun waitingCallDoesNotStartDeclinedRecording() = runTest {
+        val who = FakeCaller(may = false).also { caller = it }
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        who.may = true
+        c.onCallState(RINGING); c.onCallState(OFFHOOK)
+        assertEquals(0, capture.startCount)
+        val (_, d) = controller()
+        d.onCallState(OFFHOOK); d.discardCurrent()
+        d.onCallState(RINGING); d.onCallState(OFFHOOK)
+        assertEquals(1, capture.startCount)
+        d.onCallState(IDLE); d.onCallState(OFFHOOK)
+        assertEquals("další hovor už ano", 2, capture.startCount)
     }
 }

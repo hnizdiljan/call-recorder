@@ -54,4 +54,11 @@ class ShareTextTest {
         assertEquals("po termínu 17. 12.", dueLabel("2026-12-17", today))
         assertEquals(null, dueLabel(null, today))
     }
+
+    @Test
+    fun meetingsShowTheirHour() {
+        assertEquals("dnes v 14:30", dueLabel("2026-12-18", today, "14:30"))
+        assertEquals("23. 12. v 09:00", dueLabel("2026-12-23", today, "09:00"))
+        assertEquals("Já: Sejít se (21. 12. 2026 v 14:30)", taskLine(TaskEntity(callId = 1, text = "Sejít se", owner = TaskOwner.ME, due = "2026-12-21", time = "14:30"), "Jan"))
+    }
 }

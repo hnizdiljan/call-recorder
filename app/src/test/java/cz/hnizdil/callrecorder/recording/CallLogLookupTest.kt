@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.recording
 
+import android.provider.CallLog
 import cz.hnizdil.callrecorder.data.CallDirection
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -100,5 +101,33 @@ class CallLogLookupTest {
     fun longRecordingIsNeverUnanswered() {
         val entry = dialed(start - 1_000, 0)
         assertFalse(CallLogMatcher.isUnanswered(entry, listOf(entry), start, start + 130_000))
+    }
+
+    /** Záznam hovoru těsně před nahrávkou nesmí rozhodnout o jejím smazání. */
+    @Test
+    fun onlyCallsDuringRecordingOverlap() {
+        val during = CallLogEntry("1", CallLog.Calls.OUTGOING_TYPE, start, 30)
+        assertTrue(CallLogMatcher.overlaps(during, start, start + 30_000))
+        assertFalse("skončil dřív", CallLogMatcher.overlaps(during.copy(date = start - 40_000), start, start + 30_000))
+        assertFalse("nikdo ho nepřijal", CallLogMatcher.overlaps(during.copy(durationSec = 0), start, start + 30_000))
+        assertFalse("začal až potom", CallLogMatcher.overlaps(during.copy(date = start + 31_000), start, start + 30_000))
+    }
+
+    /** Při hovoru s čekajícím hovorem může být ve výpisu dřív ten druhý. */
+    @Test
+    fun knownNumberIsWaitedFor() = runTest {
+        val waiting = CallLogEntry("+420222", CallLog.Calls.INCOMING_TYPE, start + 5_000, 10)
+        val ours = CallLogEntry("+420777123456", CallLog.Calls.OUTGOING_TYPE, start, 30)
+        var looks = 0
+        assertEquals(ours to false, CallLogMatcher.find(start, start + 40_000, "777123456") { if (looks++ == 0) listOf(waiting) else listOf(waiting, ours) })
+        assertEquals("náš ve výpisu nikdy nebude", waiting to false, CallLogMatcher.find(start, start + 40_000, "999") { listOf(waiting) })
+    }
+
+    /** Nahrávka po restartu služby začíná uprostřed dlouhého hovoru. */
+    @Test
+    fun callStartedLongBeforeRecordingIsFound() {
+        val long = CallLogEntry("1", CallLog.Calls.OUTGOING_TYPE, start - 600_000, 900)
+        val ended = CallLogEntry("2", CallLog.Calls.OUTGOING_TYPE, start - 30_000, 5)
+        assertEquals(long, CallLogMatcher.match(listOf(long, ended), start, start + 60_000))
     }
 }

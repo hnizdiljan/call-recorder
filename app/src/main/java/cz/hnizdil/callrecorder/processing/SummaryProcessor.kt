@@ -10,6 +10,7 @@ import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.TranscriptDao
+import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.ui.who
@@ -40,6 +41,7 @@ class SummaryProcessor(
 ) : CallStep {
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
     suspend fun request(callId: Long) = withContext(NonCancellable) {
+        transcripts.approve(callId)
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
             scheduler.enqueue(callId, restart = true)
         }
@@ -53,6 +55,10 @@ class SummaryProcessor(
 
     override suspend fun run(callId: Long): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
+        if (call.mustNotLeave) {
+            summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
+            return Outcome.DONE
+        }
         return try {
             val settings = azure.current()
             if (!settings.isConfigured) return fail(callId, "Chybí připojení k Azure")
@@ -66,7 +72,7 @@ class SummaryProcessor(
             val request = SummaryRequest(
                 call.direction, call.contactName ?: call.phoneNumber, settings.userName,
                 Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
-                summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due) }, call.onlyMyVoice,
+                summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
             )
             save(call, phrases, summarizer.summarize(request, settings))
             Outcome.DONE
@@ -103,7 +109,7 @@ class SummaryProcessor(
         val saved = summaries.replace(
             call.id, phrases,
             SummaryEntity(call.id, title, result.summary, result.keyPoints),
-            result.tasks.map { TaskEntity(callId = call.id, text = it.text, owner = it.owner, due = it.due) },
+            result.tasks.map { TaskEntity(callId = call.id, text = it.text, owner = it.owner, due = it.due, time = it.time) },
             corrections,
         )
         if (!saved) return

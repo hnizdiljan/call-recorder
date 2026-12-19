@@ -32,6 +32,8 @@ data class TaskEntity(
     val owner: TaskOwner,
     /** Datum RRRR-MM-DD, pokud v hovoru zaznělo. */
     val due: String?,
+    /** Hodina HH:MM, pokud zazněla i ta. */
+    val time: String? = null,
     val done: Boolean = false,
 )
 

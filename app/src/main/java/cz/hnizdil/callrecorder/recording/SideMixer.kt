@@ -21,12 +21,17 @@ object SideMixer {
     /** Mezi větami může chodit úplné ticho; počítá se jako šum o této síle (−60 dB), jinak by se za šum vzala sama řeč. */
     private const val LEAST_NOISE = 1e-6f
 
-    fun prepare(wav: File): () -> PcmSource {
+    /** Jen jedna strana ([channel]), druhá v ní není slyšet. */
+    fun prepareSide(wav: File, channel: Int): () -> PcmSource = prepare(wav, channel..channel)
+
+    fun prepare(wav: File): () -> PcmSource = prepare(wav, 0..1)
+
+    private fun prepare(wav: File, sides: IntRange): () -> PcmSource {
         WavSource(wav).use { source ->
             require(source.channels == 2)
             val block = source.sampleRate / SpeechAnalysis.BLOCKS_PER_SECOND
             val gains = blockPowers(source, block).map(::gain)
-            return { Mixed(WavSource(wav), gains, block) }
+            return { Mixed(WavSource(wav), gains, block, sides) }
         }
     }
 
@@ -72,7 +77,7 @@ object SideMixer {
         )
     }
 
-    private class Mixed(private val source: PcmSource, private val gains: List<FloatArray>, private val block: Int) : PcmSource {
+    private class Mixed(private val source: PcmSource, private val gains: List<FloatArray>, private val block: Int, private val sides: IntRange) : PcmSource {
         override val sampleRate get() = source.sampleRate
         override val channels get() = 1
         private var raw = ShortArray(0)
@@ -87,7 +92,7 @@ object SideMixer {
                 val i = at.toInt()
                 val next = min(i + 1, last)
                 var sum = 0.0
-                for (c in 0..1) sum += raw[2 * f + c] * (gains[c][i] + (gains[c][next] - gains[c][i]) * (at - i))
+                for (c in sides) sum += raw[2 * f + c] * (gains[c][i] + (gains[c][next] - gains[c][i]) * (at - i))
                 buf[f] = sum.roundToInt().coerceIn(-32768, 32767).toShort()
             }
             return frames

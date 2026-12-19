@@ -1,0 +1,64 @@
+package cz.hnizdil.callrecorder.ui.settings
+
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.hnizdil.callrecorder.reminders.Reminders
+import cz.hnizdil.callrecorder.settings.AppSettings
+import cz.hnizdil.callrecorder.settings.AppSettingsStore
+import cz.hnizdil.callrecorder.ui.components.FormPage
+import cz.hnizdil.callrecorder.ui.components.SectionTitle
+import cz.hnizdil.callrecorder.ui.components.SettingRow
+import cz.hnizdil.callrecorder.ui.components.SwitchRow
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+fun clockLabel(minute: Int): String = "%d:%02d".format(minute / 60, minute % 60)
+
+fun noticesLine(s: AppSettings): String = listOfNotNull(
+    "Přehled úkolů v ${clockLabel(s.reminderMinute)}".takeIf { s.reminders }, "kdo volá".takeIf { s.callerCard },
+).joinToString(", ").replaceFirstChar(Char::uppercase).ifEmpty { "Vypnuté" }
+
+/** Ranní přehled úkolů a připomínka při zvonění. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NoticesPage(store: AppSettingsStore, reminders: Reminders, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
+    var choosingTime by remember { mutableStateOf(false) }
+    fun save(change: (AppSettings) -> AppSettings) = scope.launch {
+        withContext(NonCancellable) { store.update(change); reminders.schedule() }
+    }
+    FormPage("Upozornění", onBack) {
+        SwitchRow("Ranní přehled úkolů", "Co je na dnešek a co je po termínu. Když nic není, nepřijde.", settings.reminders) { on -> save { it.copy(reminders = on) } }
+        if (settings.reminders) SettingRow("Čas přehledu", clockLabel(settings.reminderMinute), onClick = { choosingTime = true })
+        SectionTitle("Když někdo volá")
+        SwitchRow(
+            "Připomenout poslední hovor", "Při zvonění ukáže, o čem jste mluvili naposledy a co jste si slíbili.", settings.callerCard,
+        ) { on -> save { it.copy(callerCard = on) } }
+        if (settings.callerCard) SwitchRow(
+            "I na zamčeném telefonu", "Přečte si to každý, kdo zvonící telefon uvidí.", settings.callerCardWhenLocked,
+        ) { on -> save { it.copy(callerCardWhenLocked = on) } }
+    }
+    if (choosingTime) {
+        val time = rememberTimePickerState(settings.reminderMinute / 60, settings.reminderMinute % 60, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { choosingTime = false },
+            title = { Text("Čas přehledu") },
+            text = { TimePicker(time) },
+            confirmButton = { TextButton({ choosingTime = false; save { it.copy(reminderMinute = time.hour * 60 + time.minute) } }) { Text("Uložit") } },
+            dismissButton = { TextButton({ choosingTime = false }) { Text("Zrušit") } },
+        )
+    }
+}

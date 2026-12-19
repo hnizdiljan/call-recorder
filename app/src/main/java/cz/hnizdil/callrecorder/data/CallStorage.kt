@@ -23,6 +23,9 @@ class CallStorage(private val root: File) {
     /** Hlasitost mikrofonů vedle nahrávky. */
     fun levelsFor(audio: File): File = File(audio.parentFile, audio.nameWithoutExtension + ".lev")
 
+    /** Strany přímého záznamu pro samostatný přepis: uživatel a druhá strana. */
+    fun sidesFor(audio: File): List<File> = listOf("me", "other").map { File(audio.parentFile, "${audio.nameWithoutExtension}.$it.m4a") }
+
     /** Rozpracovaný přímý záznam vedle nahrávky z mikrofonu. */
     fun directFor(wav: File): File = File(wav.parentFile, wav.nameWithoutExtension + ".direct")
 
@@ -33,7 +36,7 @@ class CallStorage(private val root: File) {
         // Během zpracování zná řádek jen WAV, odvozené soubory ale už mohou existovat.
         val outputs = wav?.let { listOf(m4aFor(it), flacFor(it), directFor(it)) }.orEmpty()
         val files = listOfNotNull(call.wavPath, call.audioPath, call.originalPath).map(::File) + outputs
-        (files + files.map(::levelsFor)).forEach { it.delete() }
+        (files + files.map(::levelsFor) + files.flatMap(::sidesFor)).forEach { it.delete() }
     }
 }
 

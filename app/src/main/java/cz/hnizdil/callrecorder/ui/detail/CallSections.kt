@@ -46,7 +46,9 @@ import java.time.LocalDate
 /** Co se s hovorem děje a co s tím jde udělat. [action] null = stačí počkat nebo není co dělat. */
 data class Progress(val text: String, val working: Boolean = false, val failed: Boolean = false, val action: Action? = null)
 
-enum class Action(val label: String) { TRANSCRIBE("Přepsat a shrnout"), SUMMARIZE("Shrnout"), RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu") }
+enum class Action(val label: String) {
+    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_PRIVATE("Přesto přepsat a shrnout"), SUMMARIZE("Shrnout"), RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu")
+}
 
 /** Null, když je hovor hotový. */
 fun progress(call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean): Progress? {
@@ -69,6 +71,7 @@ fun progress(call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean): Pro
         hasSummary -> null
         hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = Action.SUMMARIZE)
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
+        call.localOnly -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
         else -> Progress("Hovor zatím není přepsaný", action = Action.TRANSCRIBE)
     }
 }
@@ -91,7 +94,7 @@ fun LazyListScope.state(
             if (now.failed) Warning(now.text) else Text(now.text, style = MaterialTheme.typography.bodyLarge)
             if (now.working) LinearProgressIndicator(Modifier.fillMaxWidth())
             now.action?.let { action ->
-                val transcribes = action == Action.TRANSCRIBE || action == Action.RETRY_TRANSCRIPT
+                val transcribes = action != Action.SUMMARIZE && action != Action.RETRY_SUMMARY
                 Button(if (transcribes) onTranscribe else onSummarize) { Text(action.label) }
             }
         }
@@ -119,7 +122,7 @@ fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
     }
 }
 
-fun LazyListScope.tasks(tasks: List<TaskEntity>, who: String, today: LocalDate, onDone: (Long, Boolean) -> Unit) {
+fun LazyListScope.tasks(tasks: List<TaskEntity>, who: String, today: LocalDate, onCalendar: (TaskEntity) -> Unit, onDone: (Long, Boolean) -> Unit) {
     if (tasks.isEmpty()) return
     item(key = "tasks") {
         Surface(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -130,7 +133,7 @@ fun LazyListScope.tasks(tasks: List<TaskEntity>, who: String, today: LocalDate, 
                         TaskOwner.OTHER -> who
                         TaskOwner.UNKNOWN -> "Není jasné, čí"
                     }
-                    TaskRow(task, owner, today, onDone = { onDone(task.id, it) })
+                    TaskRow(task, owner, today, onDone = { onDone(task.id, it) }, onCalendar = { onCalendar(task) })
                 }
             }
         }

@@ -42,7 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class FakeBackupStore(initial: BackupSettings) : BackupSettingsStore {
+class FakeBackupStore(initial: BackupSettings = BackupSettings()) : BackupSettingsStore {
     private val state = MutableStateFlow(initial)
     override val settings: Flow<BackupSettings> = state
     override suspend fun current() = state.value

@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.ui.settings
 
 import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
@@ -61,5 +62,14 @@ class SettingsOverviewTest {
         assertEquals("Neběží, spusťte ho znovu", directLine(DirectState.Off, used = true))
         assertEquals("Vypnutý", directLine(DirectState.Off, used = false))
         assertEquals("Běží", directLine(DirectState.Running, used = true))
+    }
+
+    @Test
+    fun noticesAndPrivacyDescribeThemselves() {
+        assertEquals("Přehled úkolů v 8:00, kdo volá", noticesLine(AppSettings()))
+        assertEquals("Kdo volá", noticesLine(AppSettings(reminders = false)))
+        assertEquals("Vypnuté", noticesLine(AppSettings(reminders = false, callerCard = false)))
+        assertEquals("Zámek, soukromé kontakty, mazání nahrávek", privacyLine(AppSettings(), 0))
+        assertEquals("Zamčená aplikace, 2 soukromé kontakty, mazání nahrávek po roce", privacyLine(AppSettings(locked = true, keepAudioDays = 365), 2))
     }
 }

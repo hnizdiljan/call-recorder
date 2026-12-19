@@ -12,17 +12,21 @@ import cz.hnizdil.callrecorder.backup.DataStoreBackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DriveClient
 import cz.hnizdil.callrecorder.backup.GoogleDriveAuth
 import cz.hnizdil.callrecorder.data.AppDatabase
+import cz.hnizdil.callrecorder.data.AudioCleaner
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.direct.AdbPorts
 import cz.hnizdil.callrecorder.direct.DirectCapture
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectStore
 import cz.hnizdil.callrecorder.direct.LocalDebugging
+import cz.hnizdil.callrecorder.processing.AzureAssistant
 import cz.hnizdil.callrecorder.processing.AzureHttp
 import cz.hnizdil.callrecorder.processing.AzureSummarizer
 import cz.hnizdil.callrecorder.processing.AzureTranscriber
 import cz.hnizdil.callrecorder.processing.BackupWorker
+import cz.hnizdil.callrecorder.processing.CallArchive
 import cz.hnizdil.callrecorder.processing.CallStepWorker
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
 import cz.hnizdil.callrecorder.processing.ServiceHttp
@@ -39,12 +43,16 @@ import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.recording.FlacEncoder
 import cz.hnizdil.callrecorder.recording.RecordingFinalizer
 import cz.hnizdil.callrecorder.recording.RecordingNotifications
+import cz.hnizdil.callrecorder.reminders.Reminders
+import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.DataStoreAppSettingsStore
 import cz.hnizdil.callrecorder.settings.DataStoreAzureSettingsStore
 import cz.hnizdil.callrecorder.settings.DataStoreSettingsStore
 import cz.hnizdil.callrecorder.settings.KeystoreSecretCipher
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.importAzureSettings
+import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -59,9 +67,15 @@ class AppContainer(val context: Context) {
     val callDao: CallDao get() = database.callDao()
     val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings")) }
     val settingsStore: SettingsStore by lazy { DataStoreSettingsStore(context) }
+    val appSettings: AppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
+    val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao) }
+    val reminders by lazy { Reminders(context, appSettings, database.summaryDao(), notifications) }
     val notifications: RecordingNotifications by lazy { RecordingNotifications(context) }
     val finalizer: RecordingFinalizer by lazy {
-        RecordingFinalizer(callDao, storage, AacEncoder(), FlacEncoder(), AndroidCallInfoProvider(context), notifications)
+        RecordingFinalizer(
+            callDao, storage, AacEncoder(), FlacEncoder(), AndroidCallInfoProvider(context), notifications, contactRules::ruleFor, contactRules::any,
+            sideEncoder = AacEncoder(32_000), splitSides = { azureStore.current().splitSides },
+        )
     }
     val azureStore: AzureSettingsStore by lazy { DataStoreAzureSettingsStore(context, KeystoreSecretCipher()) }
     private val http by lazy { ServiceHttp() }
@@ -94,6 +108,10 @@ class AppContainer(val context: Context) {
         )
     }
 
+    val archive by lazy { CallArchive(callDao, database.transcriptDao(), database.summaryDao(), azureStore, AzureAssistant(azureHttp)) }
+    val cleaner by lazy { AudioCleaner(callDao, database.transcriptDao(), storage, appSettings, backupStore) }
+    val lock = AppLock()
+
     private val directStore by lazy { DirectStore(File(context.noBackupFilesDir, "direct"), KeystoreSecretCipher()) }
     val direct: DirectSetup by lazy {
         DirectSetup(
@@ -108,6 +126,8 @@ class AppContainer(val context: Context) {
         transcription.recover()
         summaries.recover()
         backup.recover()
+        reminders.schedule()
+        cleaner.clean()
     }
 
     /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure. */

@@ -65,7 +65,7 @@ class TranscriptDaoTest {
         val id = insertCall(); val other = insertCall()
         dao.replace(id, listOf(phrase(id, 0, "a", isMe = true), phrase(id, 1, "b", isMe = false)))
         dao.replace(other, listOf(phrase(other, 0, "c", isMe = true)))
-        dao.swapSpeakers(id)
+        dao.swapSpeakers(id, summarize = true)
         assertEquals(listOf(false, true), dao.observePhrases(id).first().map { it.isMe })
         assertEquals(listOf(true), dao.observePhrases(other).first().map { it.isMe })
     }

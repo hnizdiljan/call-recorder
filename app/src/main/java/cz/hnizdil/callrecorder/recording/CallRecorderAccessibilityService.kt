@@ -2,6 +2,10 @@ package cz.hnizdil.callrecorder.recording
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.telephony.TelephonyCallback
@@ -11,6 +15,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.SafeCapture
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,10 +41,17 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     private lateinit var controller: CallSessionController
     private lateinit var notifications: RecordingNotifications
     private var callback: TelephonyCallback? = null
+    private lateinit var caller: LiveCaller
+    private lateinit var card: CallerCard
+    private val numbers = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = onPhoneState(intent)
+    }
 
     override fun onServiceConnected() {
         val container = (application as CallRecorderApp).container
         notifications = RecordingNotifications(this, this)
+        card = CallerCard(this)
+        caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
         controller = CallSessionController(
             settings = container.settingsStore,
             dao = container.callDao,
@@ -57,7 +70,9 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             finalizer = container.finalizeScheduler,
             inCallAudio = DefaultInCallAudio(AndroidCallAudioOutput(this, car::isConnected)),
             scope = scope,
+            caller = caller,
         )
+        registerReceiver(numbers, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
         setWindowEventsEnabled(false)
         instance = this
         scope.launch {
@@ -84,6 +99,33 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         }
         getSystemService(TelephonyManager::class.java).registerTelephonyCallback(mainExecutor, cb)
         callback = cb
+    }
+
+    /** Číslo jinudy než tímto (zastaralým) rozhlasem běžná aplikace během hovoru nezjistí. */
+    @Suppress("DEPRECATION")
+    private fun onPhoneState(intent: Intent) {
+        val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
+        if (state != TelephonyManager.EXTRA_STATE_RINGING) card.hide()
+        val key = TelephonyManager.EXTRA_INCOMING_NUMBER
+        val new = caller.onBroadcast(state == TelephonyManager.EXTRA_STATE_IDLE, intent.hasExtra(key), intent.getStringExtra(key))
+        if (new && state == TelephonyManager.EXTRA_STATE_RINGING) scope.launch { runCatching { showCard() } }
+    }
+
+    /** Bez oprávnění k výpisu hovorů telefon číslo neposílá a čekání by jen ukrojilo začátek nahrávky. */
+    private suspend fun canWaitForNumber(): Boolean =
+        checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED &&
+            (application as CallRecorderApp).container.contactRules.anyoneUnrecorded()
+
+    private suspend fun showCard() {
+        val container = (application as CallRecorderApp).container
+        val who = caller.newest() ?: return
+        val settings = container.appSettings.current()
+        if (!settings.callerCard || (card.isPhoneLocked && !settings.callerCardWhenLocked)) return
+        val last = lastTime(who, container.callDao, container.database.summaryDao(), LocalDate.now(), ZoneId.systemDefault()) ?: return
+        withContext(Dispatchers.Main) {
+            // Mezitím mohl hovor skončit nebo ho uživatel zvedl.
+            if (getSystemService(TelephonyManager::class.java).callStateForSubscription == TelephonyManager.CALL_STATE_RINGING) card.show(last)
+        }
     }
 
     fun discardCurrent() {
@@ -145,6 +187,10 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         instance = null
         callback?.let { getSystemService(TelephonyManager::class.java).unregisterTelephonyCallback(it) }
         callback = null
+        if (::card.isInitialized) {
+            card.hide()
+            runCatching { unregisterReceiver(numbers) }
+        }
         if (::controller.isInitialized) {
             runBlocking { runCatching { controller.onCallState(CallSessionController.STATE_IDLE) } }
         }

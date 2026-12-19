@@ -8,11 +8,11 @@ import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [CallEntity::class, PhraseEntity::class, SummaryEntity::class, TaskEntity::class, PhraseFts::class],
-    version = 5,
+    entities = [CallEntity::class, PhraseEntity::class, SummaryEntity::class, TaskEntity::class, PhraseFts::class, ContactRule::class],
+    version = 6,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
-        AutoMigration(from = 4, to = 5, spec = FillSearch::class),
+        AutoMigration(from = 4, to = 5, spec = FillSearch::class), AutoMigration(from = 5, to = 6),
     ],
 )
 @TypeConverters(ListConverter::class)
@@ -21,6 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transcriptDao(): TranscriptDao
     abstract fun summaryDao(): SummaryDao
     abstract fun backupDao(): BackupDao
+    abstract fun contactRuleDao(): ContactRuleDao
 }
 
 /** Přepisy vzniklé před hledáním se do něj doplní najednou. */

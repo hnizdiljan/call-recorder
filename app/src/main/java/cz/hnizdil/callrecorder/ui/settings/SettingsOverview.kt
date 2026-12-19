@@ -11,7 +11,7 @@ import cz.hnizdil.callrecorder.ui.counted
 enum class SettingsPage(val route: String) {
     RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"),
     BACKUP("settings/backup"), PROFILE("settings/profile"), PHONE("settings/phone"), ABOUT("settings/about"),
-    DIRECT("settings/direct"),
+    DIRECT("settings/direct"), NOTICES("settings/notices"), PRIVACY("settings/privacy"),
 }
 
 /** Něco, kvůli čemu aplikace nedělá, co má, a stránka, kde se to napraví. */

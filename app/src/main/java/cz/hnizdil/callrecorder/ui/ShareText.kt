@@ -11,15 +11,16 @@ import java.time.format.DateTimeFormatter
 private val DAY = DateTimeFormatter.ofPattern("d. M.")
 private val DAY_YEAR = DateTimeFormatter.ofPattern("d. M. yyyy")
 
-/** Termín úkolu vzhledem k dnešku. */
-fun dueLabel(due: String?, today: LocalDate): String? {
+/** Termín úkolu vzhledem k dnešku; s hodinou jde o schůzku, ne o nejzazší den. */
+fun dueLabel(due: String?, today: LocalDate, time: String? = null): String? {
     val date = due?.let(LocalDate::parse) ?: return null
     val day = date.format(if (date.year == today.year) DAY else DAY_YEAR)
+    val at = time?.let { " v $it" }.orEmpty()
     return when {
         date < today -> "po termínu $day"
-        date == today -> "dnes"
-        date == today.plusDays(1) -> "zítra"
-        else -> "do $day"
+        date == today -> "dnes$at"
+        date == today.plusDays(1) -> "zítra$at"
+        else -> if (time == null) "do $day" else day + at
     }
 }
 
@@ -42,7 +43,7 @@ fun taskLine(task: TaskEntity, who: String): String {
         TaskOwner.OTHER -> "$who: "
         TaskOwner.UNKNOWN -> ""
     }
-    return owner + task.text + task.due?.let { " (${LocalDate.parse(it).format(DAY_YEAR)})" }.orEmpty()
+    return owner + task.text + task.due?.let { " (${LocalDate.parse(it).format(DAY_YEAR)}${task.time?.let { time -> " v $time" }.orEmpty()})" }.orEmpty()
 }
 
 fun Context.shareAsText(subject: String, text: String) {

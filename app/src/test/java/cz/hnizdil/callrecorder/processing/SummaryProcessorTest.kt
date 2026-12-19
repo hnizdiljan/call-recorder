@@ -224,4 +224,17 @@ class SummaryProcessorTest {
         processor.giveUp(id)
         assertEquals(listOf(id, id), backedUp)
     }
+
+    /** Přepis se stihl uložit, shrnutí soukromého hovoru už ale neodejde. */
+    @Test
+    fun privateCallIsSummarizedOnlyOnRequest() = runTest {
+        val id = insertCall()
+        calls.update(calls.getById(id)!!.copy(localOnly = true))
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertEquals(StepStatus.NONE, calls.getById(id)!!.summaryStatus)
+        processor.request(id)
+        processor.run(id)
+        assertEquals("Petr Malý", sent!!.otherParty)
+    }
 }

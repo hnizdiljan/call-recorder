@@ -75,7 +75,7 @@ object SpeakerSides {
     }
 
     /** Nad touto hlasitostí se v kanálu mluví; odvozuje se od hlasité řeči i od šumu právě tohoto kanálu. */
-    private fun speechThreshold(levels: ChannelLevels, channel: Int): Double {
+    fun speechThreshold(levels: ChannelLevels, channel: Int): Double {
         val loud = levels.percentileDb(channel, 0.95)
         return maxOf(loud - 20, levels.percentileDb(channel, 0.1) + 10, -55.0).coerceAtMost(maxOf(loud - 6, -55.0))
     }

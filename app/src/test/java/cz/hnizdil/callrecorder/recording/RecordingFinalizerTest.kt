@@ -4,7 +4,9 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
 import java.io.IOException
@@ -26,6 +28,7 @@ class RecordingFinalizerTest {
     private var info = CallInfo("+420777", "Jan Novák", CallDirection.INCOMING)
     private var onLookup: () -> Unit = {}
     private var lookupError: Exception? = null
+    private val rules = mutableMapOf<String?, PrivacyRule>()
     private val encoder = object : AudioEncoder {
         var failWith: Exception? = null
         var onEncode: () -> Unit = {}
@@ -47,6 +50,16 @@ class RecordingFinalizerTest {
             out.writeBytes(byteArrayOf(4, 5))
         }
     }
+    private var split = false
+    private val sides = mutableListOf<ShortArray>()
+    private var sideError: Exception? = null
+    private val sideEncoder = object : AudioEncoder {
+        override fun encode(source: PcmSource, out: File) {
+            sides += source.readAll()
+            out.writeBytes(byteArrayOf(6))
+            if (sides.size == 2) sideError?.let { throw it }
+        }
+    }
     private var enhancerError: Exception? = null
 
     private fun PcmSource.readAll(): ShortArray {
@@ -54,7 +67,7 @@ class RecordingFinalizerTest {
         return buf.copyOf(read(buf))
     }
     private val finalizer by lazy {
-        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, openEnhanced = { wav, direct -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct) }, clock = { 9_999L })
+        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, _ -> rules[number] }, { rules.isNotEmpty() }, sideEncoder, { split }, openEnhanced = { wav, direct -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct) }, clock = { 9_999L })
     }
 
     private suspend fun insertCall(wav: File, levels: String?, status: CallStatus = CallStatus.FINALIZING, endedAt: Long? = 61_000L) =
@@ -337,5 +350,120 @@ class RecordingFinalizerTest {
         assertEquals("Jan Novák", during!!.contactName)
         assertEquals(CallStatus.FINALIZING, during!!.status)
         assertEquals(CallDirection.INCOMING, during!!.direction)
+    }
+
+    /** Když telefon číslo při hovoru neprozradil, nahrávka soukromého kontaktu se smaže po něm. */
+    @Test
+    fun unrecordedContactIsDeletedAfterTheCall() = runTest {
+        rules["+420777"] = PrivacyRule.NO_RECORD
+        finalizer.finalize(insertCall(loudWav(), "-20,-20"))
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(tmp.root.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun uncertainCallLogEntryDeletesNothing() = runTest {
+        rules["+420777"] = PrivacyRule.NO_RECORD
+        info = info.copy(certain = false)
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        assertTrue(dao.getById(id)!!.localOnly)
+    }
+
+    /** Číslo z průběhu hovoru má přednost před výpisem, kde může být ještě předchozí hovor. */
+    @Test
+    fun numberKnownDuringTheCallDecides() = runTest {
+        rules["+420777"] = PrivacyRule.NO_RECORD
+        info = CallInfo("+420777", null, CallDirection.OUTGOING, certain = false)
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(phoneNumber = "+420888"))
+        finalizer.finalize(id)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+        assertFalse(dao.getById(id)!!.localOnly)
+    }
+
+    @Test
+    fun privateCallStaysInThePhone() = runTest {
+        rules["+420777"] = PrivacyRule.LOCAL_ONLY
+        val id = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(id)
+        assertTrue(dao.getById(id)!!.localOnly)
+        info = CallInfo("+420111", null, CallDirection.INCOMING, others = listOf(Caller("+420777", null)))
+        val mixed = insertCall(loudWav("b.wav"), "-20,-20")
+        finalizer.finalize(mixed)
+        assertTrue("během hovoru se mluvilo i se soukromým kontaktem", dao.getById(mixed)!!.localOnly)
+    }
+
+    /** Uživatel mluví první sekundu, druhá strana další. */
+    private fun directWav(): File {
+        val silence = ShortArray(16_000)
+        val me = sine(16_000, amplitude = 3_000) + silence
+        val other = silence + sine(16_000, amplitude = 3_000)
+        val stereo = ShortArray(64_000) { if (it % 2 == 0) me[it / 2] else other[it / 2] }
+        return File(tmp.root, "d.wav").also { f -> WavWriter(f, 16_000, 2).use { it.write(stereo, stereo.size) } }
+    }
+
+    @Test
+    fun directRecordingKeepsEachSideApart() = runTest {
+        split = true
+        val id = insertCall(directWav(), "-20")
+        dao.update(dao.getById(id)!!.copy(micMode = MicMode.DIRECT))
+        finalizer.finalize(id)
+        val (me, other) = sides
+        fun ShortArray.peak(from: Int, to: Int) = copyOfRange(from, to).maxOf { kotlin.math.abs(it.toInt()) }
+        assertEquals("časy sedí s nahrávkou", 32_000, me.size)
+        assertTrue(me.peak(2_000, 14_000) > 2_000 && me.peak(20_000, 30_000) < 50)
+        assertTrue(other.peak(18_000, 30_000) > 2_000 && other.peak(2_000, 12_000) < 50)
+        assertTrue(File(tmp.root, "d.me.m4a").exists() && File(tmp.root, "d.other.m4a").exists())
+    }
+
+    @Test
+    fun failedSidesDoNotStopTheRecording() = runTest {
+        split = true; sideError = IOException("kodek")
+        val id = insertCall(directWav(), "-20")
+        dao.update(dao.getById(id)!!.copy(micMode = MicMode.DIRECT))
+        finalizer.finalize(id)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+        assertFalse(File(tmp.root, "d.me.m4a").exists())
+    }
+
+    /** Ve výpisu je zatím jen čekající hovor se soukromým kontaktem, nahrávka ale obsahuje i jeho. */
+    @Test
+    fun differentLoggedNumberCountsAsAnotherPerson() = runTest {
+        rules["+420777"] = PrivacyRule.NO_RECORD
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(phoneNumber = "+420888"))
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertTrue(row.localOnly)
+        assertEquals("+420888", row.phoneNumber)
+    }
+
+    /** Kdo má soukromé kontakty, tomu neznámý hovor sám neodejde. */
+    @Test
+    fun unidentifiedCallStaysWhenRulesExist() = runTest {
+        info = CallInfo(null, null, CallDirection.UNKNOWN)
+        val free = insertCall(loudWav(), "-20,-20")
+        finalizer.finalize(free)
+        assertFalse(dao.getById(free)!!.localOnly)
+        rules["+420999"] = PrivacyRule.LOCAL_ONLY
+        val kept = insertCall(loudWav("b.wav"), "-20,-20")
+        finalizer.finalize(kept)
+        assertTrue(dao.getById(kept)!!.localOnly)
+        info = CallInfo(null, null, CallDirection.INCOMING)
+        val hidden = insertCall(loudWav("c.wav"), "-20,-20")
+        finalizer.finalize(hidden)
+        assertFalse("skryté číslo je jistě někdo jiný", dao.getById(hidden)!!.localOnly)
+    }
+
+    /** Dlouhý hovor se musí dokončit, i když ho systém při prvním pokusu zastavil. */
+    @Test
+    fun repeatedAttemptSkipsTheSides() = runTest {
+        split = true
+        val id = insertCall(directWav(), "-20")
+        dao.update(dao.getById(id)!!.copy(micMode = MicMode.DIRECT))
+        finalizer.finalize(id, again = true)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+        assertTrue(sides.isEmpty())
     }
 }

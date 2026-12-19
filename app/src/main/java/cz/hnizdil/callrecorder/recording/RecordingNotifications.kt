@@ -16,11 +16,13 @@ import cz.hnizdil.callrecorder.direct.DirectCodeReceiver
 import cz.hnizdil.callrecorder.direct.DirectNotifier
 import cz.hnizdil.callrecorder.processing.SummaryNotifier
 import cz.hnizdil.callrecorder.processing.TranscriptNotifier
+import cz.hnizdil.callrecorder.reminders.Overview
+import cz.hnizdil.callrecorder.reminders.OverviewNotifier
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 
 /** Notifikace nahrávání. showRecording/hideRecording potřebují [service] (popředí s mikrofonem). */
-class RecordingNotifications(private val context: Context, private val service: Service? = null) : RecordingNotifier, TranscriptNotifier, SummaryNotifier, BackupNotifier, DirectNotifier {
+class RecordingNotifications(private val context: Context, private val service: Service? = null) : RecordingNotifier, TranscriptNotifier, SummaryNotifier, BackupNotifier, DirectNotifier, OverviewNotifier {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
@@ -148,12 +150,29 @@ class RecordingNotifications(private val context: Context, private val service: 
         manager.cancel(ID_SILENT_BASE + callId.toInt())
     }
 
-    private fun openPage(page: SettingsPage): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(MainActivity.EXTRA_PAGE, page.name)
-        return PendingIntent.getActivity(context, -1 - page.ordinal, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    override fun showOverview(overview: Overview) {
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Ranní přehled úkolů", NotificationManager.IMPORTANCE_DEFAULT))
+        val notification = Notification.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setContentTitle(overview.title)
+            .setContentText(overview.lines.first())
+            .setStyle(Notification.BigTextStyle().bigText(overview.lines.joinToString("\n")))
+            .setContentIntent(open(REQUEST_TASKS, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TASKS, true)))
+            .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_SECRET)
+            .build()
+        manager.notify(ID_OVERVIEW, notification)
     }
+
+    private fun openPage(page: SettingsPage): PendingIntent {
+        return open(-1 - page.ordinal, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_PAGE, page.name))
+    }
+
+    /** Různá čísla [request] drží záměry různých upozornění od sebe. */
+    private fun open(request: Int, intent: Intent): PendingIntent = PendingIntent.getActivity(
+        context, request, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun alert(title: String, text: String, intent: PendingIntent, icon: Int = android.R.drawable.stat_sys_warning) =
         Notification.Builder(context, CHANNEL_ALERTS)
@@ -167,12 +186,8 @@ class RecordingNotifications(private val context: Context, private val service: 
 
     private fun openApp(callId: Long?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (callId != null) intent.putExtra(MainActivity.EXTRA_CALL_ID, callId)
-        return PendingIntent.getActivity(
-            context, callId?.toInt() ?: 0, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        return open(callId?.toInt() ?: 0, intent)
     }
 
     companion object {
@@ -180,11 +195,14 @@ class RecordingNotifications(private val context: Context, private val service: 
         const val CHANNEL_ALERTS = "alerts"
         const val CHANNEL_SUMMARIES = "summaries"
         const val CHANNEL_DIRECT = "direct"
+        const val CHANNEL_REMINDERS = "reminders"
+        private const val REQUEST_TASKS = -1000
         private const val ID_RECORDING = 1
         private const val ID_FAILURE = 2
         private const val ID_HEADSET = 3
         private const val ID_BACKUP = 4
         private const val ID_DIRECT = 5
+        private const val ID_OVERVIEW = 6
         private const val ID_SILENT_BASE = 1000
         private const val ID_TRANSCRIPT_BASE = 1_000_000
     }

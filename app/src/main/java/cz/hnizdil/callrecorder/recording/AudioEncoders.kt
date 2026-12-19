@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.recording
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.io.File
@@ -169,3 +170,17 @@ private fun runCodec(source: PcmSource, format: MediaFormat, sink: EncodedSink):
     }
     return frames
 }
+
+/** Má soubor zvukovou stopu tak dlouhou, jak dlouhý byl hovor? */
+fun isPlayable(audio: File, seconds: Int?): Boolean = runCatching {
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(audio.path)
+        val length = (0 until extractor.trackCount).map(extractor::getTrackFormat)
+            .first { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }.getLong(MediaFormat.KEY_DURATION) / 1_000_000
+        // Nahrávka začíná o chvilku později než hovor.
+        length > 0 && (seconds == null || length >= seconds - 5)
+    } finally {
+        extractor.release()
+    }
+}.getOrDefault(false)

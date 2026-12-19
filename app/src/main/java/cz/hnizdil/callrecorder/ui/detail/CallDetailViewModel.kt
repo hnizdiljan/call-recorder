@@ -10,6 +10,7 @@ import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
+import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import java.io.File
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,10 +63,11 @@ class CallDetailViewModel(
 
     fun setTaskDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 
-    /** Když rozlišení mluvčích dopadlo obráceně; shrnutí se musí přepočítat. */
+    /** Když rozlišení mluvčích dopadlo obráceně; shrnutí se musí přepočítat. Soukromý hovor se kvůli tomu neposílá. */
     fun swapSpeakers() = viewModelScope.launch {
-        transcripts.swapSpeakers(callId)
-        requestSummary(callId)
+        val summarize = dao.getById(callId)?.mustNotLeave != true
+        transcripts.swapSpeakers(callId, summarize)
+        if (summarize) requestSummary(callId)
     }
 
     /** Znovu spustí dokončení nahrávky (např. po chybě převodu). */

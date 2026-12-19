@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -88,5 +89,17 @@ class MigrationTest {
         }
         assertEquals(StepStatus.NONE, call.backupStatus)
         assertNull(call.backupError)
+    }
+
+    @Test
+    fun version5TasksHaveNoTimeAndCallsStayPublic() = runTest {
+        val task = "INSERT INTO tasks (callId, text, owner, due, done) VALUES (3, 'Poslat fotku', 'ME', '2026-12-21', 0)"
+        val call = upgradeFrom(5, listOf(task)) { db ->
+            val stored = db.summaryDao().observeTasks(3).first().single()
+            assertEquals("2026-12-21", stored.due)
+            assertNull(stored.time)
+            assertEquals(emptyList<ContactRule>(), db.contactRuleDao().all())
+        }
+        assertFalse(call.localOnly)
     }
 }

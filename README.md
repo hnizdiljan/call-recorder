@@ -10,7 +10,11 @@ zůstávají v telefonu a posílají se jen službám, které si sami připojít
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
 - Přes model v Azure připraví shrnutí, hlavní body a úkoly.
-- Hledá v přepisech.
+- Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
+- Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
+- Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
+- Hovory se soukromými kontakty nenahrává, nebo je nechá jen v telefonu.
+- Umí se zamykat otiskem a mazat staré nahrávky; přepisy zůstanou.
 - Když to zapnete, zálohuje nahrávky a přepisy na váš Google Disk.
 
 ## Omezení
@@ -26,6 +30,7 @@ Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani da
 
 - Aplikace se jednou spáruje s bezdrátovým laděním vašeho telefonu a spustí přes něj malého pomocníka, který smí hovor nahrávat.
 - Pomocník poslouchá jen uvnitř telefonu, zvuk vydá jen této aplikaci (obě strany se prokazují tajným klíčem) a sám nic neukládá.
+- Každá strana se přepisuje zvlášť. Je to přesnější, ale přepis stojí dvojnásobek; vypnout to jde v **Nastavení → Přepis a shrnutí**.
 - Po spuštění bezdrátové ladění zase vypněte. Ladění USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
 - Po restartu telefonu se pomocník spouští znovu, aplikace na to upozorní. Když neběží, nahrává se mikrofonem.
 

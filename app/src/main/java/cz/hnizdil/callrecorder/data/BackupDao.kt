@@ -10,13 +10,13 @@ data class BackupCounts(val total: Int, val done: Int, val failed: Int)
 /** Stav zálohy hovorů. */
 @Dao
 interface BackupDao {
-    /** Zařadí dokončenou nahrávku do fronty; vrací 0, když hovor není co zálohovat. */
-    @Query("UPDATE calls SET backupStatus = 'QUEUED', backupError = NULL WHERE id = :id AND status = 'RECORDED' AND audioPath IS NOT NULL")
+    /** Zařadí dokončenou nahrávku do fronty; vrací 0, když hovor není co zálohovat nebo je soukromý. */
+    @Query("UPDATE calls SET backupStatus = 'QUEUED', backupError = NULL WHERE id = :id AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT localOnly")
     suspend fun queue(id: Long): Int
 
     @Query(
         "UPDATE calls SET backupStatus = 'QUEUED', backupError = NULL " +
-            "WHERE backupStatus IN (:status) AND status = 'RECORDED' AND audioPath IS NOT NULL",
+            "WHERE backupStatus IN (:status) AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT localOnly",
     )
     suspend fun queueAll(vararg status: StepStatus): Int
 
@@ -27,7 +27,7 @@ interface BackupDao {
     @Query("UPDATE calls SET backupStatus = :status, backupError = :error WHERE id = :id AND backupStatus = 'RUNNING'")
     suspend fun finish(id: Long, status: StepStatus, error: String?)
 
-    @Query("UPDATE calls SET backupStatus = 'QUEUED' WHERE backupStatus = 'RUNNING'")
+    @Query("UPDATE calls SET backupStatus = CASE WHEN localOnly THEN 'NONE' ELSE 'QUEUED' END WHERE backupStatus = 'RUNNING'")
     suspend fun requeueInterrupted()
 
     @Query("UPDATE calls SET backupStatus = 'FAILED', backupError = :error WHERE backupStatus = 'QUEUED'")
@@ -40,12 +40,12 @@ interface BackupDao {
     suspend fun forgetAll()
 
     /** Dokončené nahrávky se zálohou v některém ze stavů, nejnovější první. */
-    @Query("SELECT id FROM calls WHERE backupStatus IN (:status) AND status = 'RECORDED' AND audioPath IS NOT NULL ORDER BY startedAt DESC")
+    @Query("SELECT id FROM calls WHERE backupStatus IN (:status) AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT localOnly ORDER BY startedAt DESC")
     suspend fun findCallIds(vararg status: StepStatus): List<Long>
 
     @Query(
         "SELECT COUNT(*) AS total, COALESCE(SUM(backupStatus = 'DONE'), 0) AS done, COALESCE(SUM(backupStatus = 'FAILED'), 0) AS failed " +
-            "FROM calls WHERE status = 'RECORDED' AND audioPath IS NOT NULL",
+            "FROM calls WHERE status = 'RECORDED' AND audioPath IS NOT NULL AND NOT localOnly",
     )
     fun observeCounts(): Flow<BackupCounts>
 }

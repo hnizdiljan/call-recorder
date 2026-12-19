@@ -28,10 +28,12 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -42,17 +44,26 @@ import androidx.navigation.compose.rememberNavController
 import cz.hnizdil.callrecorder.processing.checkConnection
 import cz.hnizdil.callrecorder.processing.checkTranscriber
 import cz.hnizdil.callrecorder.ui.AppTheme
+import cz.hnizdil.callrecorder.ui.LockScreen
+import cz.hnizdil.callrecorder.ui.ask.AskScreen
+import cz.hnizdil.callrecorder.ui.ask.AskViewModel
 import cz.hnizdil.callrecorder.ui.calls.CallListScreen
 import cz.hnizdil.callrecorder.ui.calls.CallListViewModel
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.confirmOwner
 import cz.hnizdil.callrecorder.ui.detail.CallDetailScreen
 import cz.hnizdil.callrecorder.ui.detail.CallDetailViewModel
+import cz.hnizdil.callrecorder.ui.hasScreenLock
+import cz.hnizdil.callrecorder.ui.person.PersonScreen
+import cz.hnizdil.callrecorder.ui.person.PersonViewModel
 import cz.hnizdil.callrecorder.ui.settings.AboutPage
 import cz.hnizdil.callrecorder.ui.settings.AzurePage
 import cz.hnizdil.callrecorder.ui.settings.BackupPage
 import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
 import cz.hnizdil.callrecorder.ui.settings.DirectPage
 import cz.hnizdil.callrecorder.ui.settings.GeminiPage
+import cz.hnizdil.callrecorder.ui.settings.NoticesPage
+import cz.hnizdil.callrecorder.ui.settings.PrivacyPage
 import cz.hnizdil.callrecorder.ui.settings.ProcessingPage
 import cz.hnizdil.callrecorder.ui.settings.ProfilePage
 import cz.hnizdil.callrecorder.ui.settings.RecordingPage
@@ -81,7 +92,35 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(Dispatchers.IO) { runCatching { container.recoverProcessing() } }
         }
         setContent {
-            AppTheme { App(container, pendingRoute) }
+            AppTheme { Locked(container) { App(container, pendingRoute) } }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as CallRecorderApp).container.lock.returned()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Otočení displeje není odchod.
+        if (!isChangingConfigurations) (application as CallRecorderApp).container.lock.left()
+    }
+
+    /** Se zapnutým zámkem ukáže obsah až po ověření; rozdělaná obrazovka zůstane, jak byla. */
+    @Composable
+    private fun Locked(container: AppContainer, content: @Composable () -> Unit) {
+        val settings = container.appSettings.settings.collectAsStateWithLifecycle(null).value ?: return
+        val screens = rememberSaveableStateHolder()
+        // V přehledu spuštěných aplikací by jinak zůstal náhled přepisu.
+        LaunchedEffect(settings.locked) { setRecentsScreenshotEnabled(!settings.locked) }
+        if (settings.locked && !container.lock.unlocked) {
+            LockScreen {
+                // Bez zámku telefonu není čím uživatele ověřit; zrušit ho smí jen ten, kdo ho zná.
+                if (hasScreenLock) confirmOwner("Odemknout Call Recorder", container.lock::unlock) else container.lock.unlock()
+            }
+        } else {
+            screens.SaveableStateProvider("app") { content() }
         }
     }
 
@@ -104,12 +143,15 @@ class MainActivity : ComponentActivity() {
 
     private fun Intent.route(): String? =
         SettingsPage.entries.firstOrNull { it.name == getStringExtra(EXTRA_PAGE) }?.route
+            ?: TopLevel.TASKS.route.takeIf { getBooleanExtra(EXTRA_TASKS, false) }
             ?: getLongExtra(EXTRA_CALL_ID, -1).takeIf { it >= 0 }?.let { "call/$it" }
 
     companion object {
         const val EXTRA_CALL_ID = "callId"
         /** Jméno stránky nastavení ([SettingsPage]). */
         const val EXTRA_PAGE = "page"
+        /** Otevřít úkoly. */
+        const val EXTRA_TASKS = "tasks"
     }
 }
 
@@ -124,7 +166,9 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
     val nav = rememberNavController()
     val pending by pendingRoute
     LaunchedEffect(pending) {
-        pending?.let { nav.navigate(it) { launchSingleTop = true }; pendingRoute.value = null }
+        val target = pending ?: return@LaunchedEffect
+        if (TopLevel.entries.any { it.route == target }) nav.goTop(target) else nav.navigate(target) { launchSingleTop = true }
+        pendingRoute.value = null
     }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     fun open(page: SettingsPage) = nav.navigate(page.route) { launchSingleTop = true }
@@ -164,10 +208,14 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                         container.transcription::request, container.summaries::request, container.finalizeScheduler,
                     )
                 }
-                CallListScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onFix = ::open)
+                CallListScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onAsk = { nav.navigate("ask") }, onFix = ::open)
             }
-            composable("call/{id}") { entry ->
+            composable("ask") {
+                AskScreen(viewModel { AskViewModel(container.archive::ask) }, onOpen = { id, at -> nav.navigate("call/$id" + at?.let { "?at=$it" }.orEmpty()) }, onBack = ::back)
+            }
+            composable("call/{id}?at={at}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
+                val at = entry.arguments?.getString("at")?.toLongOrNull()
                 val vm = viewModel(key = "call-$id") {
                     CallDetailViewModel(
                         id, container.callDao, container.storage, container.finalizeScheduler,
@@ -176,7 +224,14 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
-                key(id) { CallDetailScreen(vm, onBack = ::back) }
+                key(id) { CallDetailScreen(vm, at, onOpenPerson = { nav.navigate("person/$id") }, onBack = ::back) }
+            }
+            composable("person/{id}") { entry ->
+                val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
+                val vm = viewModel(key = "person-$id") {
+                    PersonViewModel(id, container.callDao, container.database.summaryDao(), container.database.transcriptDao(), container.contactRules)
+                }
+                PersonScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onBack = ::back)
             }
             composable(TopLevel.TASKS.route) {
                 TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, onOpenCall = { nav.navigate("call/$it") })
@@ -202,6 +257,8 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
             composable(SettingsPage.BACKUP.route) {
                 BackupPage(viewModel { BackupViewModel(container.backupStore, container.database.backupDao(), container.backup, container.driveAuth) }, ::back)
             }
+            composable(SettingsPage.NOTICES.route) { NoticesPage(container.appSettings, container.reminders, ::back) }
+            composable(SettingsPage.PRIVACY.route) { PrivacyPage(container, ::back) }
             composable(SettingsPage.PROFILE.route) { ProfilePage(container.azureStore, ::back) }
             composable(SettingsPage.PHONE.route) { SetupScreen(::back) }
             composable(SettingsPage.ABOUT.route) { AboutPage(::back) }

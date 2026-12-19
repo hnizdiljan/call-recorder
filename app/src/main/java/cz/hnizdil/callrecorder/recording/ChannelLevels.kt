@@ -30,7 +30,8 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
     fun countAbove(channel: Int, range: LongRange, db: Double): Int {
         val blocks = data.size / channels
         val from = (range.first / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
-        val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
+        // Služba může u krátkého slova vrátit nulovou délku.
+        val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt().coerceIn(minOf(from + 1, blocks), blocks)
         return (from until to).count { data[it * channels + channel] > db }
     }
 

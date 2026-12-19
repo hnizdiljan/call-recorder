@@ -16,6 +16,9 @@ interface SummaryDao {
     @Query("SELECT * FROM tasks WHERE callId = :callId ORDER BY id")
     fun observeTasks(callId: Long): Flow<List<TaskEntity>>
 
+    @Query("SELECT * FROM summaries")
+    fun observeSummaries(): Flow<List<SummaryEntity>>
+
     @Query("SELECT callId, title FROM summaries")
     fun observeTitles(): Flow<List<CallTitle>>
 
@@ -42,10 +45,10 @@ interface SummaryDao {
 
     /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí. */
     @Query(
-        "SELECT COUNT(*) FROM calls WHERE " +
+        "SELECT COUNT(*) FROM calls WHERE NOT localOnly AND (" +
             "(transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
             "(summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
-            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id))",
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id)))",
     )
     fun observeMissingCount(): Flow<Int>
 
@@ -64,7 +67,7 @@ interface SummaryDao {
     suspend fun findCallIds(vararg status: StepStatus): List<Long>
 
     @Query(
-        "SELECT id FROM calls WHERE summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+        "SELECT id FROM calls WHERE NOT localOnly AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
             "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) ORDER BY startedAt DESC",
     )
     suspend fun findMissing(): List<Long>

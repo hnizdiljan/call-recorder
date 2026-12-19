@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -64,10 +65,11 @@ import cz.hnizdil.callrecorder.ui.components.conversationOverview
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.setup.SetupChecker
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @Composable
-fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onFix: (SettingsPage) -> Unit) {
+fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onAsk: () -> Unit, onFix: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
@@ -85,7 +87,10 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onF
             if (searching) {
                 SearchBar(query, { viewModel.query.value = it }, ::stopSearching)
             } else {
-                AppBar("Hovory") { IconButton({ searching = true }) { Icon(AppIcons.Search, "Hledat v hovorech") } }
+                AppBar("Hovory") {
+                    IconButton(onAsk) { Icon(AppIcons.Message, "Zeptat se na hovory") }
+                    IconButton({ searching = true }) { Icon(AppIcons.Search, "Hledat v hovorech") }
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -111,7 +116,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onF
             loaded.sections.forEach { section ->
                 item(key = "day-" + section.dayLabel) { SectionTitle(section.dayLabel) }
                 items(section.items, key = { it.id }) { call ->
-                    CallRow(call, viewModel, onOpen = { onOpenCall(call.id) })
+                    CallRow(call, viewModel::segments, onRetry = { viewModel.retry(call.id) }) { onOpenCall(call.id) }
                 }
             }
         }
@@ -156,9 +161,10 @@ private fun Filters(viewModel: CallListViewModel, onTurnedOff: () -> Unit) {
     }
 }
 
+/** Řádek hovoru; [onRetry] zopakuje krok, který se nepovedl. */
 @Composable
-private fun CallRow(call: CallListItem, viewModel: CallListViewModel, onOpen: () -> Unit) {
-    val segments by remember(call.id) { viewModel.segments(call.id) }.collectAsStateWithLifecycle(null)
+fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>, onRetry: (() -> Unit)?, onOpen: () -> Unit) {
+    val segments by remember(call.id) { segmentsOf(call.id) }.collectAsStateWithLifecycle(null)
     val strip = remember(segments, call.durationMs) { conversationOverview(segments.orEmpty(), call.durationMs) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
@@ -188,7 +194,7 @@ private fun CallRow(call: CallListItem, viewModel: CallListViewModel, onOpen: ()
             if (call.openTasks > 0) Text(
                 counted(call.openTasks, "úkol", "úkoly", "úkolů"), style = MaterialTheme.typography.labelMedium, color = quiet,
             )
-            if (call.canRetry) ActionText("Zkusit znovu") { viewModel.retry(call.id) }
+            if (call.canRetry && onRetry != null) ActionText("Zkusit znovu", onClick = onRetry)
         }
     }
 }

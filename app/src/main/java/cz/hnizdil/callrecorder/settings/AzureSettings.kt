@@ -33,6 +33,8 @@ data class AzureSettings(
     val userName: String = "",
     val transcriptService: TranscriptService = TranscriptService.AZURE,
     val geminiKey: String = "",
+    /** Přímý záznam přepsat po stranách: přesnější, ale za dvojnásobek. */
+    val splitSides: Boolean = true,
 ) {
     /** Bez Azure to nejde ani s Gemini: shrnuje a přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
@@ -86,6 +88,7 @@ class DataStoreAzureSettingsStore(
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
             prefs[AUTO] = next.autoTranscribe
+            prefs[SPLIT_SIDES] = next.splitSides
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
             prefs[USER_NAME] = next.userName
         }
@@ -100,6 +103,7 @@ class DataStoreAzureSettingsStore(
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
+            splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
@@ -112,6 +116,7 @@ class DataStoreAzureSettingsStore(
         val SERVICE = stringPreferencesKey("transcript_service")
         val DEPLOYMENT = stringPreferencesKey("deployment")
         val AUTO = booleanPreferencesKey("auto_transcribe")
+        val SPLIT_SIDES = booleanPreferencesKey("split_sides")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")
     }

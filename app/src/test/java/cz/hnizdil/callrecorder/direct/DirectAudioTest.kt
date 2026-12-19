@@ -11,6 +11,8 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,6 +33,8 @@ class DirectAudioTest {
     private val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
     private val endpoint = DirectEndpoint(server.localPort, key)
     private val commands = mutableListOf<DirectProtocol.Command?>()
+    /** Uvolní se, když pomocník odešle všechen zvuk; na vytíženém počítači to chvíli trvá. */
+    private val sent = Semaphore(0)
 
     @After fun close() = server.close()
 
@@ -48,6 +52,7 @@ class DirectAudioTest {
                     for (v in listOf(mine, other)) { val s = if (i % 2 == 0) v else -v; out.writeByte(s); out.writeByte(s shr 8) }
                 }
                 out.flush()
+                sent.release()
                 if (!dies) input.read()
             }
         }
@@ -57,6 +62,7 @@ class DirectAudioTest {
         val file = File(tmp.root, "a.direct")
         val capture = DirectCapture { endpoint }
         assertTrue(capture.start(file))
+        assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
         Thread.sleep(700)
         return capture.stop()
     }

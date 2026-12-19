@@ -114,8 +114,8 @@ class AzureSummarizerTest {
     fun readsResult() {
         respondWith(
             """{"title":" Nabídka ","summary":"Domluvili jste…","key_points":["12 000 Kč",""],
-              "tasks":[{"text":"Poslat fotku","owner":"me","due":"2026-12-18"},{"text":"Prověřit","owner":"other","due":null},
-                       {"text":"Kdoví","owner":"unknown","due":"příští týden"},{"text":" ","owner":"me","due":null}],
+              "tasks":[{"text":"Poslat fotku","owner":"me","due":"2026-12-18","time":"odpoledne"},{"text":"Prověřit","owner":"other","due":null},
+                       {"text":"Kdoví","owner":"unknown","due":"příští týden","time":"14:00"},{"text":" ","owner":"me","due":null}],
               "corrections":[{"index":1,"text":"DPH","uncertain":false},{"index":0,"text":"Prosím.","uncertain":true}]}""",
         )
         assertEquals(
@@ -175,5 +175,11 @@ class AzureSummarizerTest {
         assertEquals("Klíč k Azure neplatí", assertThrows(ServiceException.Rejected::class.java) { summarize() }.message)
         respond(429, "")
         assertThrows(ServiceException.Temporary::class.java) { summarize() }
+    }
+
+    @Test
+    fun meetingKeepsItsHour() {
+        respondWith("""{"title":"T","summary":"S","key_points":[],"corrections":[],"tasks":[{"text":"Sejít se","owner":"me","due":"2026-12-21","time":"14:30"}]}""")
+        assertEquals(listOf(SummaryTask("Sejít se", TaskOwner.ME, "2026-12-21", "14:30")), summarize().tasks)
     }
 }

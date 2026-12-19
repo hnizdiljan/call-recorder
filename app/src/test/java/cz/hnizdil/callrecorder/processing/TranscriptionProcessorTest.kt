@@ -8,6 +8,8 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.ContactRules
+import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
@@ -55,6 +57,7 @@ class TranscriptionProcessorTest {
     private val failures = mutableListOf<String>()
     private val summarized = mutableListOf<Long>()
     private var summaryError: Exception? = null
+    private var playable = true
 
     private val sentFiles = mutableListOf<String>()
     private val sentToGemini = mutableListOf<String>()
@@ -70,6 +73,7 @@ class TranscriptionProcessorTest {
             scheduler = { id, restart -> enqueued += id to restart },
             summaryScheduler = { id, _ -> summaryError?.let { throw it }; summarized += id },
             notifier = { _, message -> failures += message },
+            isPlayable = { _, _ -> playable },
         )
     }
 
@@ -397,5 +401,72 @@ class TranscriptionProcessorTest {
             processor.run(id)
             assertEquals(listOf(true to "A", false to "B"), texts(id))
         }
+    }
+
+    /** Soukromý hovor odejde, jen když o to uživatel sám požádá. */
+    @Test
+    fun privateCallIsSentOnlyOnRequest() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.startAfterRecording(id)
+        assertEquals(emptyList<Any>(), enqueued)
+        processor.run(id)
+        assertEquals(emptyList<String>(), sentFiles)
+        processor.request(id)
+        processor.run(id)
+        assertEquals(listOf("a.m4a"), sentFiles)
+    }
+
+    private fun sides(vararg content: String) = CallStorage(tmp.root).sidesFor(File(tmp.root, "a.m4a")).zip(content).forEach { (file, text) -> file.writeText(text) }
+
+    @Test
+    fun directRecordingIsTranscribedBySides() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        answer = { audio ->
+            if (".me." in audio.name) listOf(TranscribedPhrase(3, 2_000, 500, "Ano.")) else listOf(TranscribedPhrase(3, 0, 1_500, "Přijedete?"), TranscribedPhrase(4, 3_000, 500, "Dobře."))
+        }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf(false to "Přijedete?", true to "Ano.", false to "Dobře."), texts(id))
+        assertEquals(setOf("a.me.m4a", "a.other.m4a"), sentFiles.toSet())
+        assertNull("původní zvuk už není potřeba", call(id).originalPath)
+    }
+
+    @Test
+    fun sidesAreOptionalAndHaveFallback() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "")
+        processor.run(id)
+        assertEquals("nedokončená strana", listOf("a.m4a"), sentFiles)
+        sides("me", "other"); sentFiles.clear()
+        answer = { audio -> if (audio.name == "a.m4a") listOf(TranscribedPhrase(0, 0, 500, "Haló?")) else throw ServiceException.BadAudio() }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals("nečitelné strany", "a.m4a", sentFiles.last())
+        azure.update { it.copy(splitSides = false) }; sentFiles.clear()
+        processor.run(id)
+        assertEquals("vypnuté v nastavení", listOf("a.m4a"), sentFiles)
+    }
+
+    /** Kontakt označený za soukromý uprostřed přepisu: další odeslání už neproběhne, ani při opakování. */
+    @Test
+    fun contactMadePrivateDuringTranscription() = runTest {
+        val id = insertCall()
+        val rules = ContactRules(db.contactRuleDao(), calls)
+        answer = { rules.set("Jan Novák", emptyList(), PrivacyRule.LOCAL_ONLY); throw ServiceException.Temporary("výpadek") }
+        assertEquals(Outcome.RETRY, processor.run(id))
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(1, sentFiles.size)
+        assertEquals(StepStatus.NONE, call(id).transcriptStatus)
+    }
+
+    @Test
+    fun damagedRecordingKeepsItsOriginal() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other"); playable = false
+        processor.run(id)
+        assertTrue(File(tmp.root, "a.flac").exists())
     }
 }

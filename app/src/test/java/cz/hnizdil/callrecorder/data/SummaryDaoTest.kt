@@ -153,7 +153,7 @@ class SummaryDaoTest {
         val before = source(id)
         val tasks = listOf(task(id, "a"), task(id, "b", TaskOwner.OTHER), task(id, "c", TaskOwner.UNKNOWN))
         dao.replace(id, before, summary(id), tasks, emptyList())
-        transcripts.swapSpeakers(id)
+        transcripts.swapSpeakers(id, summarize = true)
         assertEquals(listOf(TaskOwner.OTHER, TaskOwner.ME, TaskOwner.UNKNOWN), dao.observeTasks(id).first().map { it.owner })
         assertEquals(StepStatus.QUEUED, calls.getById(id)!!.summaryStatus)
         assertFalse(transcripts.getPhrases(id)[0].isMe)

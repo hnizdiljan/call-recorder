@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.data.OpenTask
@@ -40,6 +41,7 @@ fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
     val done by viewModel.done.collectAsStateWithLifecycle()
     var showDone by rememberSaveable { mutableStateOf(false) }
     val today = rememberToday()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     fun mark(task: OpenTask, isDone: Boolean) {
@@ -74,7 +76,7 @@ fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
                     val unclear = if (item.task.owner == TaskOwner.UNKNOWN) "není jasné, čí" else null
                     TaskRow(
                         item.task, listOfNotNull(who, unclear).joinToString(", "), today, Modifier.animateItem().padding(horizontal = 4.dp),
-                        onDone = { mark(item, it) }, onClick = { onOpenCall(item.task.callId) },
+                        onDone = { mark(item, it) }, onCalendar = { context.addToCalendar(item.task, who, item.startedAt) }, onClick = { onOpenCall(item.task.callId) },
                     )
                 }
             }

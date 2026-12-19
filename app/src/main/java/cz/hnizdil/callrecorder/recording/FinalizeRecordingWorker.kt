@@ -13,9 +13,10 @@ class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : Coroutin
         val container = (applicationContext as CallRecorderApp).container
         val finalizer = container.finalizer
         return try {
-            finalizer.finalize(callId)
+            finalizer.finalize(callId, again = runAttemptCount > 0)
             container.transcription.startAfterRecording(callId)
             container.backup.startAfter(callId)
+            runCatching { container.cleaner.clean() }
             Result.success()
         } catch (e: Exception) {
             if (runAttemptCount < 3) {

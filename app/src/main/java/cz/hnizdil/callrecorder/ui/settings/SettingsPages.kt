@@ -82,6 +82,8 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val recording = container.settingsStore.settings.collectAsStateWithLifecycle(null).value ?: return
     val azure = container.azureStore.settings.collectAsStateWithLifecycle(null).value ?: return
     val backup = container.backupStore.settings.collectAsStateWithLifecycle(null).value ?: return
+    val app = container.appSettings.settings.collectAsStateWithLifecycle(null).value ?: return
+    val privateContacts by container.contactRules.all.collectAsStateWithLifecycle(emptyList())
     val counts by remember { container.database.backupDao().observeCounts() }.collectAsStateWithLifecycle(null)
     val checker = remember { SetupChecker(context) }
     var missing by remember { mutableIntStateOf(checker.check().missing.size) }
@@ -98,6 +100,8 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
             "Záloha", backupLine(backup, backup.lastBackupAt?.let { momentLabel(it, today) }),
             icon = AppIcons.CloudUpload, onClick = { onOpen(SettingsPage.BACKUP) },
         )
+        SettingRow("Upozornění", noticesLine(app), icon = AppIcons.Bell, onClick = { onOpen(SettingsPage.NOTICES) })
+        SettingRow("Soukromí", privacyLine(app, privateContacts.size), icon = AppIcons.Lock, onClick = { onOpen(SettingsPage.PRIVACY) })
         SettingRow("Moje jméno a slovník", profileLine(azure), icon = AppIcons.Person, onClick = { onOpen(SettingsPage.PROFILE) })
         SettingRow(
             "Oprávnění telefonu", "Hotovo ${total - missing} z $total",
@@ -164,6 +168,9 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 selected = settings.activeService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
                 onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
             )
+        }
+        SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Přesnější, hlavně když mluvíte oba najednou, ale přepis stojí dvojnásobek.", settings.splitSides) { on ->
+            scope.launch { store.update { it.copy(splitSides = on) } }
         }
         SettingRow("Shrnutí a úkoly", "Vždy Azure, ${settings.deployment}", onClick = { onOpen(SettingsPage.AZURE) })
         OlderCalls(container)

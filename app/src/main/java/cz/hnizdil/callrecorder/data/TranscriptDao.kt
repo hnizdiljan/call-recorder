@@ -29,8 +29,12 @@ interface TranscriptDao {
     @Query("UPDATE calls SET transcriptStatus = :status, transcriptError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
 
+    /** Ruční pokyn platí i pro soukromý hovor. */
+    @Query("UPDATE calls SET sendApproved = 1 WHERE id = :callId AND localOnly")
+    suspend fun approve(callId: Long)
+
     /** Zařadí hovor, který ještě přepis neměl; vrací 0, když už ho někdo zařadil. */
-    @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'NONE'")
+    @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'NONE' AND NOT localOnly")
     suspend fun claimForAuto(callId: Long): Int
 
     @Query("SELECT id FROM calls WHERE transcriptStatus IN (:status)")
@@ -38,7 +42,7 @@ interface TranscriptDao {
 
     @Query(
         "SELECT id FROM calls WHERE transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
-            "AND audioPath IS NOT NULL AND NOT silentWarning ORDER BY startedAt DESC",
+            "AND audioPath IS NOT NULL AND NOT silentWarning AND NOT localOnly ORDER BY startedAt DESC",
     )
     suspend fun findMissing(): List<Long>
 
@@ -57,17 +61,31 @@ interface TranscriptDao {
     )
     suspend fun swapTaskOwners(callId: Long)
 
-    /** Úkoly změní vlastníka hned, i bez připojení; text shrnutí se pak přepočítá. */
+    /** Úkoly změní vlastníka hned, i bez připojení; text shrnutí se pak přepočítá, když [summarize]. */
     @Transaction
-    suspend fun swapSpeakers(callId: Long) {
+    suspend fun swapSpeakers(callId: Long, summarize: Boolean) {
         if (countPhrases(callId) == 0) return
         swapPhrases(callId)
         swapTaskOwners(callId)
-        setSummaryStatus(callId, StepStatus.QUEUED)
+        if (summarize) setSummaryStatus(callId, StepStatus.QUEUED)
     }
 
     @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId")
     suspend fun clearOriginal(callId: Long)
+
+    /**
+     * Nahrávky hovorů před [before], které už nejsou potřeba: mají přepis a, když [backedUpOnly], i zálohu.
+     * Soukromé hovory zálohu mít nemohou.
+     */
+    @Query(
+        "SELECT id FROM calls WHERE startedAt < :before AND status = 'RECORDED' AND audioPath IS NOT NULL AND transcriptStatus = 'DONE' " +
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) AND (NOT :backedUpOnly OR localOnly OR backupStatus = 'DONE')",
+    )
+    suspend fun findOldAudio(before: Long, backedUpOnly: Boolean): List<Long>
+
+    /** Vrací 0, když hovor mezitím někdo poslal znovu k přepisu. */
+    @Query("UPDATE calls SET audioPath = NULL, originalPath = NULL WHERE id = :callId AND transcriptStatus = 'DONE' AND backupStatus != 'RUNNING'")
+    suspend fun forgetAudio(callId: Long): Int
 
     @Query("DELETE FROM phrases WHERE callId = :callId")
     suspend fun deletePhrases(callId: Long)

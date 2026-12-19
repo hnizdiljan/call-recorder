@@ -1,0 +1,49 @@
+package cz.hnizdil.callrecorder.processing
+
+import cz.hnizdil.callrecorder.recording.ChannelLevels
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SideTranscriptsTest {
+    private fun phrase(text: String, startMs: Long, durationMs: Long = 1_000) = TranscribedPhrase(5, startMs, durationMs, text)
+    /** Sekunda po sekundě hlasitost uživatele a druhé strany. */
+    private fun levels(vararg seconds: Pair<Int, Int>): ChannelLevels {
+        val file = File.createTempFile("levels", ".lev")
+        file.writeBytes(byteArrayOf(2) + seconds.flatMap { (me, other) -> List(10) { listOf(me.toByte(), other.toByte()) }.flatten() })
+        return ChannelLevels.read(file)!!.also { file.delete() }
+    }
+    private fun merged(mine: List<TranscribedPhrase>, others: List<TranscribedPhrase>, levels: ChannelLevels? = null) =
+        SideTranscripts.merge(mine, others, levels).map { it.speaker to it.text }
+
+    @Test
+    fun conversationIsOrderedByTimeEvenWhenBothTalk() = assertEquals(
+        listOf(1 to "Dobrý den, volám kvůli nabídce.", 0 to "Jo.", 0 to "Poslouchám.", 1 to "Takže."),
+        merged(listOf(phrase("Jo.", 1_500, 300), phrase("Poslouchám.", 4_000)), listOf(phrase("Dobrý den, volám kvůli nabídce.", 0, 3_000), phrase("Takže.", 5_000))),
+    )
+
+    @Test
+    fun wordsMadeUpInSilenceAreDropped() = assertEquals(
+        listOf(0 to "Haló?"),
+        merged(listOf(phrase("Haló?", 0)), listOf(phrase("Titulky vytvořil někdo.", 0), phrase("Děkuji.", 1_000)), levels(-30 to -90, -88 to -90, -88 to -90)),
+    )
+
+    /** Ozvěna druhé strany v mikrofonu uživatele je slabší než jeho vlastní hlas. */
+    @Test
+    fun echoBelongsToWhoSaidIt() {
+        val echo = listOf(phrase("Pošlu to zítra ráno.", 1_000))
+        val recording = levels(-30 to -88, -45 to -14, -88 to -14)
+        assertEquals(
+            listOf(0 to "Kdy to pošlete?", 1 to "Pošlu to zítra ráno."),
+            merged(listOf(phrase("Kdy to pošlete?", 0)) + echo, echo, recording),
+        )
+        assertEquals(
+            "ozvěna slyšená o slovo jinak", listOf(1 to "Pošlu to zítra ráno."),
+            merged(listOf(phrase("Pošlu to zítra rána.", 1_000)), echo, recording),
+        )
+        assertEquals("krátký souhlas mohou říct oba", 2, merged(listOf(phrase("Jo, jasně.", 0)), listOf(phrase("Jo, jasně.", 0))).size)
+    }
+
+    @Test
+    fun wordWithoutLengthIsKept() = assertEquals(listOf(0 to "Jo."), merged(listOf(phrase("Jo.", 0, 0)), emptyList(), levels(-30 to -90, -88 to -90)))
+}

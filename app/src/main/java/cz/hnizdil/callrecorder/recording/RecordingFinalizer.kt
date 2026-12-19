@@ -5,6 +5,8 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -20,6 +22,10 @@ class RecordingFinalizer(
     private val backupEncoder: AudioEncoder,
     private val callInfo: CallInfoProvider,
     private val notifier: RecordingNotifier,
+    private val ruleFor: suspend (number: String?, name: String?) -> PrivacyRule? = { _, _ -> null },
+    private val anyRules: suspend () -> Boolean = { false },
+    private val sideEncoder: AudioEncoder = encoder,
+    private val splitSides: suspend () -> Boolean = { false },
     private val openEnhanced: (wav: File, direct: Boolean) -> PcmSource = SpeechEnhancer::open,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -30,7 +36,8 @@ class RecordingFinalizer(
         dao.update(call.copy(status = CallStatus.FAILED, errorMessage = message))
     }
 
-    suspend fun finalize(callId: Long) {
+    /** [again]: předchozí pokus systém zastavil, teď se dělá jen to nejnutnější. */
+    suspend fun finalize(callId: Long, again: Boolean = false) {
         var call = dao.getById(callId) ?: return
         if (call.status == CallStatus.RECORDED) {
             deleteLeftoverWav(call)
@@ -56,15 +63,16 @@ class RecordingFinalizer(
             dao.update(call.copy(endedAt = endedAt, status = CallStatus.FAILED, errorMessage = "Nahrávka je prázdná"))
             return
         }
-        val info = lookUp(call.startedAt, endedAt)
-        if (info?.unanswered == true) {
+        val info = lookUp(call, endedAt)
+        val rule = privacy(call, info)
+        if (info?.unanswered == true || rule == PrivacyRule.NO_RECORD) {
             storage.deleteFiles(call)
             dao.delete(call)
             return
         }
         if (info != null) {
             // Jméno je v seznamu vidět hned, převod zvuku může u dlouhého hovoru trvat.
-            call = call.copy(phoneNumber = info.number, contactName = info.contactName, direction = info.direction)
+            call = call.with(info).copy(localOnly = rule != null)
             if (dao.update(call) == 0) return storage.deleteFiles(call)
         }
         // Zůstane jen po pádu uprostřed hovoru; platí nahrávka z mikrofonu.
@@ -83,6 +91,7 @@ class RecordingFinalizer(
             )
             return
         }
+        if (call.micMode == MicMode.DIRECT && !again) encodeSides(wav)
         // Jen pomůcka pro rozlišení mluvčích, nahrávku nesmí ohrozit.
         runCatching { ChannelLevels.measure(wav).write(storage.levelsFor(wav)) }
         val original = backUp(wav, flac!!)
@@ -99,6 +108,18 @@ class RecordingFinalizer(
             throw e
         } catch (e: Exception) {
             MonoSource(WavSource(wav)).use { encoder.encode(it, m4a) }
+        }
+    }
+
+    /** Strany zvlášť jen zpřesňují přepis; když se nepovedou obě, přepíše se společná nahrávka. */
+    private suspend fun encodeSides(wav: File) {
+        val sides = storage.sidesFor(wav)
+        try {
+            if (splitSides()) sides.forEachIndexed { channel, file -> SpeechEnhancer.openSide(wav, channel).use { sideEncoder.encode(it, file) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            sides.forEach { it.delete() }
         }
     }
 
@@ -119,12 +140,45 @@ class RecordingFinalizer(
     }
 
     /** Údaje o hovoru nesmí stát nahrávku; null = ve výpisu zatím nejsou. */
-    private suspend fun lookUp(startedAt: Long, endedAt: Long): CallInfo? = try {
-        callInfo.lookup(startedAt, endedAt).takeIf { it.direction != CallDirection.UNKNOWN || it.number != null }
+    private suspend fun lookUp(call: CallEntity, endedAt: Long): CallInfo? = try {
+        callInfo.lookup(call.startedAt, endedAt, call.phoneNumber).takeIf { it.direction != CallDirection.UNKNOWN || it.number != null }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         null
+    }
+
+    /** Číslo, které telefon ukázal během hovoru, patří k nahrávce určitě; výpis ho jen doplňuje. */
+    private fun CallEntity.with(info: CallInfo) =
+        if (phoneNumber != null) copy(
+            contactName = contactName ?: info.contactName.takeIf { info.number != null && sameNumber(info.number, phoneNumber) }, direction = info.direction,
+        )
+        else copy(phoneNumber = info.number, contactName = info.contactName, direction = info.direction)
+
+    /**
+     * Pravidlo pro soukromé kontakty. Číslo z průběhu hovoru je spolehlivější než výpis, ve kterém může být zatím jen
+     * hovor předchozí; podle nejistého záznamu se proto nemaže, hovor jen zůstane v telefonu. Zůstane v něm i ten,
+     * u kterého se neví, s kým byl, pokud nějaká pravidla jsou.
+     */
+    private suspend fun privacy(call: CallEntity, info: CallInfo?): PrivacyRule? {
+        val rule = if (call.phoneNumber != null) ruleFor(call.phoneNumber, call.contactName) else info?.let { ruleFor(it.number, it.contactName) }
+        return when {
+            // Opakovaný pokus už má číslo z výpisu uložené; jednou nejistý hovor zůstává nejistý.
+            rule == PrivacyRule.NO_RECORD && (call.localOnly || call.phoneNumber == null && info?.certain == false) -> PrivacyRule.LOCAL_ONLY
+            rule != null -> rule
+            call.localOnly -> PrivacyRule.LOCAL_ONLY
+            others(call, info).any { ruleFor(it.number, it.name) != null } -> PrivacyRule.LOCAL_ONLY
+            call.phoneNumber == null && (info == null || !info.certain) && anyRules() -> PrivacyRule.LOCAL_ONLY
+            else -> null
+        }
+    }
+
+    /** Kdo další byl v nahrávce slyšet; patří k nim i záznam s jiným číslem, než jaké telefon ukázal. */
+    private fun others(call: CallEntity, info: CallInfo?): List<Caller> {
+        if (info == null) return emptyList()
+        val logged = Caller(info.number, info.contactName)
+        val known = call.phoneNumber
+        return info.others + listOfNotNull(logged.takeIf { known != null && info.number != null && info.certain && !sameNumber(known, info.number) })
     }
 
     /** [known]: údaje zjištěné před převodem zvuku; když chyběly, mohly se do výpisu zapsat mezitím. */
@@ -132,25 +186,24 @@ class RecordingFinalizer(
         callId: Long, levels: List<Int>, endedAt: Long, m4a: File, original: File?, warning: String?, known: CallInfo? = null,
     ) {
         // Když uživatel hovor mezitím smazal, nesmí po něm zůstat zvuk.
-        fun deleteOutputs() = listOfNotNull(m4a, original, storage.levelsFor(m4a)).forEach { it.delete() }
+        fun deleteOutputs() = (listOfNotNull(m4a, original, storage.levelsFor(m4a)) + storage.sidesFor(m4a)).forEach { it.delete() }
         val call = dao.getById(callId) ?: return deleteOutputs()
-        val info = known ?: lookUp(call.startedAt, endedAt) ?: CallInfo(call.phoneNumber, call.contactName, call.direction)
-        if (info.unanswered) {
+        val info = known ?: lookUp(call, endedAt) ?: CallInfo(call.phoneNumber, call.contactName, call.direction, certain = false)
+        val rule = privacy(call, info)
+        if (info.unanswered || rule == PrivacyRule.NO_RECORD) {
             deleteOutputs()
             dao.delete(call)
             return
         }
         val silent = SilenceDetector.isMostlySilent(levels)
         val updated = dao.update(
-            call.copy(
+            call.with(info).copy(
                 endedAt = endedAt,
                 durationSec = call.durationSec ?: levels.size,
                 wavPath = null,
                 audioPath = m4a.path,
                 originalPath = original?.path,
-                phoneNumber = info.number,
-                contactName = info.contactName,
-                direction = info.direction,
+                localOnly = rule != null,
                 levelsCsv = levels.toLevelsCsv(),
                 silentWarning = silent,
                 status = CallStatus.RECORDED,

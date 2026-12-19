@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -20,12 +21,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -41,24 +44,28 @@ import cz.hnizdil.callrecorder.data.audioMimeType
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.EmptyState
+import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.conversation
 import cz.hnizdil.callrecorder.ui.friendlyDuration
 import cz.hnizdil.callrecorder.ui.label
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.shareAsText
 import cz.hnizdil.callrecorder.ui.shareText
+import cz.hnizdil.callrecorder.ui.tasks.addToCalendar
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
 import cz.hnizdil.callrecorder.ui.who
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 
-/** Vše o hovoru na jedné stránce: shrnutí, úkoly, přepis; přehrávač zůstává dole pod rukou. */
+/** Vše o hovoru na jedné stránce: shrnutí, úkoly, přepis; přehrávač zůstává dole pod rukou. [startAt] je místo, na které se má otevřít. */
 @Composable
-fun CallDetailScreen(viewModel: CallDetailViewModel, onBack: () -> Unit) {
+fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerson: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val loaded by viewModel.call.collectAsStateWithLifecycle()
     val missing by viewModel.missing.collectAsStateWithLifecycle()
@@ -86,12 +93,22 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, onBack: () -> Unit) {
     val active = remember(player, phrases) {
         derivedStateOf { if (player == null || player.position == 0L) -1 else activePhrase(phrases, player.position) }
     }
+    val list = rememberLazyListState()
+    var placed by rememberSaveable { mutableStateOf(startAt == null) }
+    LaunchedEffect(player, phrases) {
+        if (placed || startAt == null || phrases.isEmpty()) return@LaunchedEffect
+        player?.seekTo(startAt)
+        // Věty jsou poslední částí seznamu.
+        val before = snapshotFlow { list.layoutInfo.totalItemsCount - phrases.size }.first { it > 0 }
+        list.scrollToItem(before + activePhrase(phrases, startAt).coerceAtLeast(0), -list.layoutInfo.viewportSize.height / 3)
+        placed = true
+    }
     val lengthMs = player?.duration?.takeIf { it > 0 } ?: ((call.durationSec ?: 0) * 1000L)
     val strip = remember(phrases, lengthMs) { conversation(phrases.map { SpeechSegment(it.startMs, it.durationMs, it.isMe) }, lengthMs) }
     val levels = remember(call.levelsCsv) { call.levelsCsv?.parseLevelsCsv().orEmpty() }
     var confirmDelete by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
-    val canTranscribe = call.status == CallStatus.RECORDED
+    val canTranscribe = call.status == CallStatus.RECORDED && file != null
     val transcribing = call.transcriptStatus == StepStatus.QUEUED || call.transcriptStatus == StepStatus.RUNNING
     fun share() = summary?.let { context.shareAsText(it.title, shareText(call.who, momentLabel(call.startedAt, LocalDate.EPOCH), it, tasks)) }
 
@@ -123,7 +140,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, onBack: () -> Unit) {
         },
         bottomBar = { player?.let { PlayerBar(it, strip, levels) } },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), list, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "meta") {
                 val kind = when (call.direction) {
                     CallDirection.INCOMING -> "Příchozí"
@@ -135,6 +152,8 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, onBack: () -> Unit) {
                         .joinToString(", ").replaceFirstChar(Char::uppercase),
                     Modifier.padding(horizontal = EDGE), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (call.phoneNumber != null || call.contactName != null) ActionText("Historie s tímto člověkem", Modifier.padding(horizontal = EDGE), onClick = onOpenPerson)
+                if (call.status == CallStatus.RECORDED && file == null) Explanation("Nahrávka je smazaná, přepis a úkoly zůstaly.")
             }
             state(
                 call, hasTranscript = phrases.isNotEmpty(), hasSummary = summary != null,
@@ -142,7 +161,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, onBack: () -> Unit) {
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
             )
             summary?.let { summary(it) }
-            tasks(tasks, call.who, today) { id, done -> viewModel.setTaskDone(id, done) }
+            tasks(tasks, call.who, today, onCalendar = { context.addToCalendar(it, call.who, call.startedAt) }) { id, done -> viewModel.setTaskDone(id, done) }
             transcript(phrases, call.who, active) { player?.playFrom(it) }
         }
     }

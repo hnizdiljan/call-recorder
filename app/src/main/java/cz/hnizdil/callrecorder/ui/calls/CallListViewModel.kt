@@ -89,7 +89,7 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
         CallStatus.FINALIZING -> "Zpracovává se"
         CallStatus.FAILED -> "Chyba"
         CallStatus.RECORDED -> when (transcriptStatus) {
-            StepStatus.NONE -> null
+            StepStatus.NONE -> if (localOnly) "Jen v telefonu" else null
             StepStatus.QUEUED -> "Čeká na přepis"
             StepStatus.RUNNING -> "Přepisuje se"
             StepStatus.DONE -> when (summaryStatus) {

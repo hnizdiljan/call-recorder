@@ -1,0 +1,64 @@
+package cz.hnizdil.callrecorder.ui.person
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import cz.hnizdil.callrecorder.data.PrivacyRule
+
+/** Null = hovory se zpracovávají jako všechny ostatní. */
+val PrivacyRule?.label: String
+    get() = when (this) {
+        null -> "Nahrávat a zpracovat"
+        PrivacyRule.LOCAL_ONLY -> "Jen uložit v telefonu"
+        PrivacyRule.NO_RECORD -> "Nenahrávat"
+    }
+
+private val PrivacyRule?.explanation: String
+    get() = when (this) {
+        null -> "Přepis, shrnutí, úkoly i záloha."
+        PrivacyRule.LOCAL_ONLY -> "Nahrávka se sama nikam nepošle. Přepsat ji můžete ručně v detailu hovoru."
+        PrivacyRule.NO_RECORD -> "Z hovoru nezůstane nic. Když se přidá k hovoru s někým jiným, zůstane nahrávka jen v telefonu."
+    }
+
+/** Jedna z několika možností v okně s volbou. */
+@Composable
+fun ChoiceRow(title: String, explanation: String?, selected: Boolean, onSelect: () -> Unit) = Row(
+    Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onSelect).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    RadioButton(selected, onClick = null)
+    Column(Modifier.padding(start = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (explanation != null) Text(explanation, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Co se má dít s hovory jednoho člověka. */
+@Composable
+fun RuleDialog(who: String, current: PrivacyRule?, onDismiss: () -> Unit, onChoose: (PrivacyRule?) -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(who) },
+    text = {
+        Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+            listOf(null, PrivacyRule.LOCAL_ONLY, PrivacyRule.NO_RECORD).forEach { rule ->
+                ChoiceRow(rule.label, rule.explanation, rule == current) { onChoose(rule) }
+            }
+            Text("Dosavadní hovory v telefonu zůstanou, jen se už nebudou nikam posílat. Co je na Google Disku, smažte tam.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    },
+    confirmButton = { TextButton(onDismiss) { Text("Zavřít") } },
+)
