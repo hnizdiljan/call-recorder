@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 enum class Outcome { DONE, RETRY, FAILED }
 
-/** Krok zpracování jednoho hovoru, který potřebuje síť. */
+/** Krok zpracování jednoho hovoru. */
 interface CallStep {
     suspend fun run(callId: Long): Outcome
     /** Pokusy došly; důvod posledního z nich je uložený u hovoru. */
@@ -25,7 +25,7 @@ interface CallStep {
 
 fun interface StepScheduler {
     /** [restart] zruší případný čekající pokus a začne hned znovu. */
-    fun enqueue(callId: Long, restart: Boolean)
+    suspend fun enqueue(callId: Long, restart: Boolean)
 }
 
 /** Čeká na připojení a výpadky zkouší s prodlužující se prodlevou (celkem asi hodinu). */
@@ -34,7 +34,17 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
 
     override suspend fun doWork(): Result {
         val callId = inputData.getLong(KEY_CALL_ID, -1)
-        val step = step((applicationContext as CallRecorderApp).container)
+        val container = (applicationContext as CallRecorderApp).container
+        val step = step(container)
+        val settings = container.azureStore.current()
+        val local = if (this is TranscribeWorker) settings.localTranscript else settings.localSummary
+        if (local) {
+            try {
+                setForeground(cz.hnizdil.callrecorder.local.foreground(applicationContext, id, "Zpracování hovoru v telefonu"))
+            } catch (_: IllegalStateException) {
+                // Android může odmítnout povýšení úlohy spuštěné na pozadí.
+            }
+        }
         // Počítají se i pokusy, které systém zastavil (výpadek sítě, limit 10 minut na jeden běh).
         if (runAttemptCount >= MAX_ATTEMPTS) {
             step.giveUp(callId)
@@ -57,9 +67,11 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         private const val MAX_ATTEMPTS = 8
 
         inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String) = StepScheduler { callId, restart ->
+            val settings = (context.applicationContext as CallRecorderApp).container.azureStore.current()
+            val local = if (W::class == TranscribeWorker::class) settings.localTranscript else settings.localSummary
             val request = OneTimeWorkRequestBuilder<W>()
                 .setInputData(workDataOf(KEY_CALL_ID to callId))
-                .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                .setConstraints(Constraints(requiredNetworkType = if (local) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             val policy = if (restart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP

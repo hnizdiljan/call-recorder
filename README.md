@@ -8,8 +8,8 @@ zůstávají v telefonu a posílají se jen službám, které si sami připojít
 ## Co umí
 
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
-- Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
-- Přes model v Azure připraví shrnutí, hlavní body a úkoly.
+- Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat v telefonu přes Whisper nebo službou Azure Speech či Google Gemini.
+- V telefonu přes Gemmu nebo přes Azure připraví shrnutí, hlavní body a úkoly.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
 - Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
@@ -30,7 +30,7 @@ Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani da
 
 - Aplikace se jednou spáruje s bezdrátovým laděním vašeho telefonu a spustí přes něj malého pomocníka, který smí hovor nahrávat.
 - Pomocník poslouchá jen uvnitř telefonu, zvuk vydá jen této aplikaci (obě strany se prokazují tajným klíčem) a sám nic neukládá.
-- Každá strana se přepisuje zvlášť. Je to přesnější, ale přepis stojí dvojnásobek; vypnout to jde v **Nastavení → Přepis a shrnutí**.
+- Každá strana se přepisuje zvlášť. Je to přesnější, ale u placených služeb přepis stojí dvojnásobek; vypnout to jde v **Nastavení → Přepis a shrnutí**.
 - Po spuštění bezdrátové ladění zase vypněte. Ladění přes USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
 - Po restartu telefonu se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Když pomocník neběží, nahrává se mikrofonem.
 
@@ -41,7 +41,7 @@ potřeba druhou stranu informovat nebo mít její souhlas.
 
 ## Sestavení
 
-Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefon s Androidem 14 nebo novějším.
+Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefon ARM64 s Androidem 14 nebo novějším. Pro nativní část použijte NDK 28.2.13676358 a CMake 3.22.1. První sestavení stáhne zdrojový archiv whisper.cpp s kontrolou SHA-256.
 
 ```
 ./gradlew assembleDebug
@@ -55,6 +55,25 @@ Testy a kontrola kódu:
 ```
 ./gradlew testDebugUnitTest lintDebug
 ```
+
+## Zpracování v telefonu
+
+V **Nastavení → Přepis a shrnutí → Místní modely** zapněte požadované kroky jednotlivě.
+Každý model se stahuje z Hugging Face až po potvrzení. Ve výchozím stavu jen přes Wi-Fi.
+Přerušené stahování můžete obnovit nebo smazat. Aplikace ověří délku i SHA-256 před přesunem
+do privátního úložiště mimo zálohy. Modely nejsou v APK.
+
+- Český přepis používá Whisper large-v3-turbo Q5_0 (574 MB). Záznamy aplikace mají 16 kHz.
+  Zpracovávají se po 30 sekundách. Na hranicích se může ztratit část slova.
+  Při oddělených stopách se nejdřív přepíše jedna strana a potom druhá.
+- Gemma 4 E4B (3,49 GB) na CPU potřebuje hodně paměti. Před spuštěním aplikace kontroluje
+  alespoň 8,5 GB dostupné RAM. Dlouhé přepisy shrnuje po částech a slučuje body a úkoly.
+  Výsledek zkontrolujte, zejména termíny a přiřazení úkolů.
+
+Oba místní kroky fungují bez připojení a klíčů. Pokud model chybí nebo selže, aplikace
+jej nenahradí cloudem. Při kombinaci s cloudem počítejte s tím, že vzdálený přepis dostane
+zvuk a vzdálené shrnutí dostane text. Záloha na Disk a dotazy nad archivem fungují samostatně.
+U soukromých kontaktů se vzdálené kroky vynechají i při ručním spuštění.
 
 ## Připojení služeb
 

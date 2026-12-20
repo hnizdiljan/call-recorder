@@ -1,6 +1,8 @@
 package cz.hnizdil.callrecorder
 
 import android.content.Context
+import cz.hnizdil.callrecorder.local.localSummarizer
+import cz.hnizdil.callrecorder.local.localTranscriber
 import androidx.room.Room
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -94,13 +96,13 @@ class AppContainer(val context: Context) {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
             CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
+            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, local = localTranscriber(context),
         )
     }
     val summaries: SummaryProcessor by lazy {
         SummaryProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), azureStore, summarizer,
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, backUp = { backup.startAfter(it) },
+            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, backUp = { backup.startAfter(it) }, local = localSummarizer(context),
         )
     }
 
@@ -148,7 +150,10 @@ class AppContainer(val context: Context) {
 
     /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure. */
     suspend fun processMissing(): Int? = withContext(NonCancellable) {
-        if (azureStore.current().isConfigured) transcription.requestMissing() + summaries.requestMissing() else null
+        val settings = azureStore.current()
+        if (!settings.canTranscribe && !settings.canSummarize) return@withContext null
+        (if (settings.canTranscribe) transcription.requestMissing() else 0) +
+            (if (settings.canSummarize) summaries.requestMissing() else 0)
     }
 
     /** Převezme připojení k Azure přenesené z počítače, pokud nějaké čeká, a výsledek nechá skriptu v souboru. */

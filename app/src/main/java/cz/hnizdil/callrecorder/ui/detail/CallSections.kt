@@ -47,7 +47,7 @@ import java.time.LocalDate
 data class Progress(val text: String, val working: Boolean = false, val failed: Boolean = false, val action: Action? = null)
 
 enum class Action(val label: String) {
-    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_PRIVATE("Přesto přepsat a shrnout"), SUMMARIZE("Shrnout"), RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu")
+    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_PRIVATE("Přepsat v telefonu"), SUMMARIZE("Shrnout"), RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu")
 }
 
 /** Null, když je hovor hotový. */
@@ -71,7 +71,7 @@ fun progress(call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean): Pro
         hasSummary -> null
         hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = Action.SUMMARIZE)
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
-        call.localOnly -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
+        call.localOnly -> Progress("Soukromý hovor vyžaduje místní modely", action = Action.TRANSCRIBE_PRIVATE)
         else -> Progress("Hovor zatím není přepsaný", action = Action.TRANSCRIBE)
     }
 }

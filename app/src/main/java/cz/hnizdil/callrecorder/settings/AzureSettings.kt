@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.map
 /** Kdo přepisuje hovory. */
 enum class TranscriptService { AZURE, GEMINI }
 
-/** Připojení ke službám, které hovory zpracovávají. Shrnutí dělá vždy Azure. */
+/** Připojení ke službám, které hovory zpracovávají. */
 data class AzureSettings(
     val endpoint: String = "",
     val key: String = "",
@@ -35,8 +35,11 @@ data class AzureSettings(
     val geminiKey: String = "",
     /** Přímý záznam přepsat po stranách: přesnější, ale za dvojnásobek. */
     val splitSides: Boolean = true,
+    val localTranscript: Boolean = false,
+    val localSummary: Boolean = false,
 ) {
-    /** Bez Azure to nejde ani s Gemini: shrnuje a přepisuje dlouhé hovory. */
+    val canTranscribe get() = localTranscript || isConfigured || (transcriptService == TranscriptService.GEMINI && geminiKey.isNotEmpty())
+    val canSummarize get() = localSummary || isConfigured
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
 
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
@@ -87,6 +90,8 @@ class DataStoreAzureSettingsStore(
             if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey)
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
+            prefs[LOCAL_T] = next.localTranscript
+            prefs[LOCAL_S] = next.localSummary
             prefs[AUTO] = next.autoTranscribe
             prefs[SPLIT_SIDES] = next.splitSides
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
@@ -102,6 +107,8 @@ class DataStoreAzureSettingsStore(
             geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.geminiKey,
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
+            localTranscript = this[LOCAL_T] ?: false,
+            localSummary = this[LOCAL_S] ?: false,
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             userName = this[USER_NAME] ?: defaults.userName,
@@ -115,6 +122,8 @@ class DataStoreAzureSettingsStore(
         val GEMINI_KEY = stringPreferencesKey("gemini_key")
         val SERVICE = stringPreferencesKey("transcript_service")
         val DEPLOYMENT = stringPreferencesKey("deployment")
+        val LOCAL_T = booleanPreferencesKey("local_transcript")
+        val LOCAL_S = booleanPreferencesKey("local_summary")
         val AUTO = booleanPreferencesKey("auto_transcribe")
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
         val USER_NAME = stringPreferencesKey("user_name")

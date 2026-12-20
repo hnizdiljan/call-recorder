@@ -240,6 +240,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
             composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, container.direct, ::open, ::back) }
             composable(SettingsPage.DIRECT.route) { DirectPage(container.direct, ::open, ::back) }
             composable(SettingsPage.PROCESSING.route) { ProcessingPage(container, ::open, ::back) }
+            composable(SettingsPage.MODELS.route) { cz.hnizdil.callrecorder.ui.settings.ModelsPage(container, ::back) }
             composable(SettingsPage.AZURE.route) {
                 AzurePage(
                     container.azureStore,

@@ -74,6 +74,7 @@ class TranscriptionProcessorTest {
             summaryScheduler = { id, _ -> summaryError?.let { throw it }; summarized += id },
             notifier = { _, message -> failures += message },
             isPlayable = { _, _ -> playable },
+            local = { audio, _, _ -> answer(audio) },
         )
     }
 
@@ -403,9 +404,8 @@ class TranscriptionProcessorTest {
         }
     }
 
-    /** Soukromý hovor odejde, jen když o to uživatel sám požádá. */
     @Test
-    fun privateCallIsSentOnlyOnRequest() = runTest {
+    fun privateCallNeverLeavesAndCanUseWhisperWithoutKeys() = runTest {
         val id = insertCall()
         calls.update(call(id).copy(localOnly = true))
         processor.startAfterRecording(id)
@@ -414,7 +414,14 @@ class TranscriptionProcessorTest {
         assertEquals(emptyList<String>(), sentFiles)
         processor.request(id)
         processor.run(id)
-        assertEquals(listOf("a.m4a"), sentFiles)
+        assertTrue(sentFiles.isEmpty())
+        azure.update { AzureSettings(localTranscript = true) }
+        processor.startAfterRecording(id)
+        assertEquals(listOf(id to false), enqueued)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(transcripts.countPhrases(id) > 0)
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+        assertFalse(call(id).sendApproved)
     }
 
     private fun sides(vararg content: String) = CallStorage(tmp.root).sidesFor(File(tmp.root, "a.m4a")).zip(content).forEach { (file, text) -> file.writeText(text) }

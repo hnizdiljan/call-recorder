@@ -38,30 +38,31 @@ class SummaryProcessor(
     private val notifier: SummaryNotifier,
     private val backUp: suspend (Long) -> Unit = {},
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val local: Summarizer? = null,
 ) : CallStep {
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
     suspend fun request(callId: Long) = withContext(NonCancellable) {
-        transcripts.approve(callId)
+        if (calls.getById(callId)?.mustNotLeave == true && !azure.current().localSummary) return@withContext
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
             scheduler.enqueue(callId, restart = true)
         }
     }
 
     /** Doplní shrnutí všem přepsaným hovorům, které ho nemají. Vrací jejich počet. */
-    suspend fun requestMissing(): Int = summaries.findMissing().onEach { request(it) }.size
+    suspend fun requestMissing(): Int = summaries.findMissing(azure.current().localSummary).onEach { request(it) }.size
 
     suspend fun recover() =
         summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { scheduler.enqueue(it, restart = false) }
 
     override suspend fun run(callId: Long): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
-        if (call.mustNotLeave) {
-            summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
-            return Outcome.DONE
-        }
         return try {
             val settings = azure.current()
-            if (!settings.isConfigured) return fail(callId, "Chybí připojení k Azure")
+            if (call.mustNotLeave && !settings.localSummary) {
+                summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
+                return Outcome.DONE
+            }
+            if (!settings.localSummary && !settings.isConfigured) return fail(callId, "Chybí připojení k Azure")
             // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
             summaries.setStatus(callId, StepStatus.RUNNING, null)
             val phrases = transcripts.getPhrases(callId)
@@ -74,7 +75,12 @@ class SummaryProcessor(
                 Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
                 summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
             )
-            save(call, phrases, summarizer.summarize(request, settings))
+            if (!settings.localSummary && calls.getById(callId)?.localOnly != false) {
+                summaries.setStatus(callId, StepStatus.NONE, null)
+                return Outcome.DONE
+            }
+            val service = if (settings.localSummary) checkNotNull(local) else summarizer
+            save(call, phrases, service.summarize(request, settings))
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { summaries.requeue(callId) }
@@ -113,7 +119,7 @@ class SummaryProcessor(
             corrections,
         )
         if (!saved) return
-        backUp(call.id)
+        if (!call.localOnly) backUp(call.id)
         if (!first) {
             notifier.clear(call.id)
         } else {

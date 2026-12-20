@@ -29,22 +29,18 @@ interface TranscriptDao {
     @Query("UPDATE calls SET transcriptStatus = :status, transcriptError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
 
-    /** Ruční pokyn platí i pro soukromý hovor. */
-    @Query("UPDATE calls SET sendApproved = 1 WHERE id = :callId AND localOnly")
-    suspend fun approve(callId: Long)
-
     /** Zařadí hovor, který ještě přepis neměl; vrací 0, když už ho někdo zařadil. */
-    @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'NONE' AND NOT localOnly")
-    suspend fun claimForAuto(callId: Long): Int
+    @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'NONE' AND (:local OR NOT localOnly)")
+    suspend fun claimForAuto(callId: Long, local: Boolean = false): Int
 
     @Query("SELECT id FROM calls WHERE transcriptStatus IN (:status)")
     suspend fun findCallIds(vararg status: StepStatus): List<Long>
 
     @Query(
         "SELECT id FROM calls WHERE transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
-            "AND audioPath IS NOT NULL AND NOT silentWarning AND NOT localOnly ORDER BY startedAt DESC",
+            "AND audioPath IS NOT NULL AND NOT silentWarning AND (:local OR NOT localOnly) ORDER BY startedAt DESC",
     )
-    suspend fun findMissing(): List<Long>
+    suspend fun findMissing(local: Boolean = false): List<Long>
 
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'RUNNING'")
@@ -94,11 +90,11 @@ interface TranscriptDao {
 
     /** Nahradí přepis novým a rovnou ho zařadí ke shrnutí; false, když hovor už neexistuje. */
     @Transaction
-    suspend fun replace(callId: Long, phrases: List<PhraseEntity>): Boolean {
+    suspend fun replace(callId: Long, phrases: List<PhraseEntity>, summarize: Boolean = true): Boolean {
         if (setStatus(callId, StepStatus.DONE, null) == 0) return false
         deletePhrases(callId)
         insertPhrases(phrases)
-        setSummaryStatus(callId, if (phrases.isEmpty()) StepStatus.NONE else StepStatus.QUEUED)
+        setSummaryStatus(callId, if (!summarize || phrases.isEmpty()) StepStatus.NONE else StepStatus.QUEUED)
         return true
     }
 }

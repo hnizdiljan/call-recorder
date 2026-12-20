@@ -31,7 +31,7 @@ val PrivacyRule?.label: String
 private val PrivacyRule?.explanation: String
     get() = when (this) {
         null -> "Přepis, shrnutí, úkoly i záloha."
-        PrivacyRule.LOCAL_ONLY -> "Nahrávka se sama nikam nepošle. Přepsat ji můžete ručně v detailu hovoru."
+        PrivacyRule.LOCAL_ONLY -> "Hovor se neodesílá. Přepis i shrnutí jsou možné pouze s místními modely."
         PrivacyRule.NO_RECORD -> "Z hovoru nezůstane nic. Když se přidá k hovoru s někým jiným, zůstane nahrávka jen v telefonu."
     }
 

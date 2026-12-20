@@ -156,7 +156,8 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         SwitchRow("Zpracovat hned po hovoru", "Přepis, shrnutí a úkoly se připraví samy.", settings.autoTranscribe) { on ->
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
-        SectionTitle("Přepis dělá")
+        SettingRow("Místní modely", processingLine(settings), onClick = { onOpen(SettingsPage.MODELS) })
+        SectionTitle(if (settings.localTranscript) "Cloudový přepis (vypnutý)" else "Přepis dělá")
         Column(Modifier.selectableGroup()) {
             ServiceOption(
                 "Azure", "Asi 0,10 USD za hodinu hovoru",
@@ -172,8 +173,8 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Přesnější, hlavně když mluvíte oba najednou, ale přepis stojí dvojnásobek.", settings.splitSides) { on ->
             scope.launch { store.update { it.copy(splitSides = on) } }
         }
-        SettingRow("Shrnutí a úkoly", "Vždy Azure, ${settings.deployment}", onClick = { onOpen(SettingsPage.AZURE) })
-        OlderCalls(container)
+        SettingRow("Shrnutí a úkoly", if (settings.localSummary) "Gemma v telefonu" else "Azure, ${settings.deployment}", onClick = { onOpen(if (settings.localSummary) SettingsPage.MODELS else SettingsPage.AZURE) })
+        OlderCalls(container, settings)
     }
 }
 
@@ -192,9 +193,9 @@ private fun ServiceOption(name: String, text: String, selected: Boolean, connect
 
 /** Doplnění přepisů a shrnutí hovorů, které je nemají. Běží na pozadí. */
 @Composable
-private fun OlderCalls(container: AppContainer) {
+private fun OlderCalls(container: AppContainer, settings: AzureSettings) {
     val scope = rememberCoroutineScope()
-    val missing by remember { container.database.summaryDao().observeMissingCount() }.collectAsStateWithLifecycle(0)
+    val missing by remember(settings) { container.database.summaryDao().observeMissingCount(settings.localTranscript, settings.localSummary) }.collectAsStateWithLifecycle(0)
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val state = message ?: if (missing == 0) "Všechny hovory jsou zpracované." else "${counted(missing, "hovor", "hovory", "hovorů")} bez přepisu nebo shrnutí"
@@ -203,8 +204,8 @@ private fun OlderCalls(container: AppContainer) {
             busy = true
             scope.launch {
                 message = when (val count = container.processMissing()) {
-                    null -> "Nejdřív připojte Azure."
-                    else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. Během několika minut budou hotové."
+                    null -> "Nejdřív vyberte místní model nebo připojte službu."
+                    else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}."
                 }
                 busy = false
             }

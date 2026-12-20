@@ -47,12 +47,12 @@ data class CallEntity(
     val backupError: String? = null,
     /** Soukromý hovor: sám se nikam neposílá, ani k přepisu, ani do zálohy, ani do otázek. */
     @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false,
-    /** Uživatel soukromý hovor přesto sám poslal ke zpracování. */
+    /** Historický příznak, který již nepovoluje odeslání. */
     @ColumnInfo(defaultValue = "0") val sendApproved: Boolean = false,
 )
 
 /** Hovor se nesmí odeslat, ani kdyby na to čekala dřív naplánovaná úloha. */
-val CallEntity.mustNotLeave: Boolean get() = localOnly && !sendApproved
+val CallEntity.mustNotLeave: Boolean get() = localOnly
 
 /**
  * Hovor nahrál mikrofon auta nebo sluchátek (vstup má místo jména bluetoothovou adresu). Druhou stranu z něj

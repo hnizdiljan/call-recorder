@@ -8,6 +8,10 @@ plugins {
 android {
     namespace = "cz.hnizdil.callrecorder"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild.cmake.path = file("src/main/cpp/CMakeLists.txt")
+    defaultConfig.ndk.abiFilters += "arm64-v8a"
+    packaging.jniLibs.useLegacyPackaging = true
 
     defaultConfig {
         applicationId = "cz.hnizdil.callrecorder"
@@ -48,6 +52,11 @@ ksp {
 }
 
 dependencies {
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0") {
+        // Používáme jen CPU a textový chat bez reflexe nástrojů.
+        exclude(module = "litert-gpu")
+        exclude(module = "kotlin-reflect")
+    }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

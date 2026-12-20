@@ -58,6 +58,7 @@ class SummaryProcessorTest {
         summarizer = { request, _ -> sent = request; answer() },
         scheduler = { id, restart -> enqueued += id to restart },
         notifier = notifier,
+        local = { _, _ -> good },
         backUp = { backedUp += it },
         zone = { ZoneId.of("Europe/Prague") },
     )
@@ -227,7 +228,7 @@ class SummaryProcessorTest {
 
     /** Přepis se stihl uložit, shrnutí soukromého hovoru už ale neodejde. */
     @Test
-    fun privateCallIsSummarizedOnlyOnRequest() = runTest {
+    fun privateSummaryRequiresLocalModelEvenAfterManualRequest() = runTest {
         val id = insertCall()
         calls.update(calls.getById(id)!!.copy(localOnly = true))
         assertEquals(Outcome.DONE, processor.run(id))
@@ -235,6 +236,10 @@ class SummaryProcessorTest {
         assertEquals(StepStatus.NONE, calls.getById(id)!!.summaryStatus)
         processor.request(id)
         processor.run(id)
-        assertEquals("Petr Malý", sent!!.otherParty)
+        assertNull(sent)
+        azure.update { AzureSettings(localSummary = true) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(summaries.hasSummary(id))
+        assertNull(sent)
     }
 }

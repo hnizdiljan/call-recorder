@@ -9,6 +9,7 @@ import cz.hnizdil.callrecorder.ui.counted
 
 /** Stránky nastavení a jejich adresy v navigaci. */
 enum class SettingsPage(val route: String) {
+    MODELS("settings/models"),
     RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"),
     BACKUP("settings/backup"), PROFILE("settings/profile"), PHONE("settings/phone"), ABOUT("settings/about"),
     DIRECT("settings/direct"), NOTICES("settings/notices"), PRIVACY("settings/privacy"),
@@ -24,7 +25,7 @@ fun settingsProblems(
     Problem("Telefon není plně nastavený", SettingsPage.PHONE).takeIf { missingSetup > 0 },
     Problem("Nahrávání je vypnuté", SettingsPage.RECORDING).takeIf { !recording.enabled },
     Problem("Přímý záznam hovoru neběží", SettingsPage.DIRECT).takeIf { recording.enabled && directStopped },
-    Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoTranscribe && !azure.isConfigured },
+    Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoTranscribe && !azure.canTranscribe },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
         ?.takeIf { backup.enabled }?.let { Problem(it, SettingsPage.BACKUP) },
 )
@@ -41,6 +42,7 @@ val AzureSettings.activeService: TranscriptService
     get() = if (geminiKey.isEmpty()) TranscriptService.AZURE else transcriptService
 
 fun processingLine(s: AzureSettings): String {
+    if (s.localTranscript || s.localSummary) return listOf(if (s.localTranscript) "Whisper" else s.activeService.name, if (s.localSummary) "Gemma" else "Azure").joinToString(" → ")
     if (!s.isConfigured) return "Nepřipojeno"
     val service = if (s.activeService == TranscriptService.GEMINI) "Gemini" else "Azure"
     return service + if (s.autoTranscribe) ", hned po hovoru" else ", jen na požádání"
