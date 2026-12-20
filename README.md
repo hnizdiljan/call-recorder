@@ -5,6 +5,14 @@ zůstávají v telefonu a posílají se jen službám, které si sami připojít
 
 *An Android app that records phone calls and turns them into transcripts, summaries and tasks. The app and its documentation are in Czech.*
 
+## Stažení
+
+1. V telefonu s Androidem 14 nebo novějším otevřete **[call-recorder.apk](https://github.com/hnizdiljan/call-recorder/releases/latest/download/call-recorder.apk)**.
+2. Stažený soubor otevřete a povolte prohlížeči instalovat aplikace.
+3. Aplikace vás pak v **Nastavení → Oprávnění telefonu** provede vším, co je potřeba povolit.
+
+Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releases](https://github.com/hnizdiljan/call-recorder/releases).
+
 ## Co umí
 
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
@@ -47,14 +55,23 @@ Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefo
 ./gradlew assembleDebug
 ```
 
-Hotová aplikace je v `app/build/outputs/apk/debug/app-debug.apk`. Po instalaci vás **Nastavení → Oprávnění telefonu**
-provede vším, co je potřeba povolit.
+Hotová aplikace je v `app/build/outputs/apk/debug/app-debug.apk`. Má jiný podpis než verze ke stažení, proto ji přes
+tu staženou nainstalovat nejde.
 
 Testy a kontrola kódu:
 
 ```
 ./gradlew testDebugUnitTest lintDebug
 ```
+
+## Vydání nové verze
+
+Podpisový klíč založí jednou `infra/release-key.ps1` a uloží ho do tajných hodnot repozitáře. Pak už stačí:
+
+1. Zvýšit `versionCode` a `versionName` v `app/build.gradle.kts`, popsat novinky v `ReleaseNotes.kt` a změny nahrát do `main`.
+2. Nahrát značku se stejným číslem, třeba `git tag v0.8.1` a `git push origin v0.8.1`.
+
+GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydání i s popisem novinek.
 
 ## Připojení služeb
 
@@ -71,9 +88,9 @@ Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
 Přehled verzí je v aplikaci v **Nastavení → O aplikaci**, jeho zdroj je
 [ReleaseNotes.kt](app/src/main/java/cz/hnizdil/callrecorder/ui/settings/ReleaseNotes.kt).
 
-## Licence
+## Autor a licence
 
-Kód je pod licencí [MIT](LICENSE).
+Autorem je [Jan Hnízdil](https://github.com/hnizdiljan). Kód je pod licencí [MIT](LICENSE).
 
 ## Použité části
 

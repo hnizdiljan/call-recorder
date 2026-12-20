@@ -8,6 +8,13 @@ data class Release(val version: String, val date: LocalDate, val news: List<Stri
 /** Novinky od nejnovější verze. S každým zvýšením `versionName` sem patří nová položka, hlídá to test. */
 val RELEASES = listOf(
     Release(
+        "0.8.1", LocalDate.of(2026, 12, 20),
+        listOf(
+            "Hotová aplikace je ke stažení na GitHubu. Odkaz na nejnovější verzi najdete v Nastavení, O aplikaci.",
+            "Aplikace je asi devětkrát menší.",
+        ),
+    ),
+    Release(
         "0.8.0", LocalDate.of(2026, 12, 19),
         listOf(
             "Přímý záznam se umí po restartu telefonu spustit sám. Zapnete to v Nastavení, Nahrávání, Přímý záznam hovoru.",
