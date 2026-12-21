@@ -14,6 +14,7 @@ import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
+import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
@@ -117,7 +118,7 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
             StepStatus.FAILED -> "Přepis se nepodařil"
         }
     },
-    warning = if (status == CallStatus.FAILED) errorMessage else qualityWarning ?: errorMessage,
+    warning = if (status == CallStatus.FAILED) errorMessage else qualityWarning(if (silentWarning) levelsCsv?.parseLevelsCsv().orEmpty() else null) ?: errorMessage,
 )
 
 /** Co seznam ukazuje; [filtered] = část hovorů je schovaná hledáním nebo filtrem. */

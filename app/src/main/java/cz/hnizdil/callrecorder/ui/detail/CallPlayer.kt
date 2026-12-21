@@ -1,15 +1,21 @@
 package cz.hnizdil.callrecorder.ui.detail
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,10 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
@@ -40,7 +50,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Conversation
 import cz.hnizdil.callrecorder.ui.components.ConversationSeekBar
+import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.SeekState
+import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.formatDuration
 import java.io.File
 import kotlinx.coroutines.delay
@@ -120,34 +132,39 @@ fun rememberCallPlayer(file: File?): CallPlayer? {
     return player
 }
 
-/** Přehrávač u spodního okraje: proužek rozhovoru jako posuvník, skoky o 10 s a rychlost. */
+/** Obě velikosti ovládají stejný přehrávač i po odrolování k přepisu. */
 @Composable
-fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>) {
+fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>, compact: Boolean = false, onInfo: () -> Unit) {
     fun time(ms: Long) = formatDuration((ms / 1000).toInt())
-    Surface(
-        Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)) {
-            val fraction = if (player.duration > 0) (player.position.toFloat() / player.duration).coerceIn(0f, 1f) else 0f
-            ConversationSeekBar(
-                conversation, levels,
-                SeekState(fraction, "${time(player.position)} z ${time(player.duration)}") { player.seekTo((it * player.duration).toLong()) },
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-                Text("${time(player.position)} / ${time(player.duration)}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = quiet)
+    val scheme = MaterialTheme.colorScheme
+    val insets = if (compact) Modifier.navigationBarsPadding() else Modifier
+    Column(insets.padding(horizontal = EDGE, vertical = 9.dp)
+        .background(Brush.linearGradient(listOf(Color(0xFF422920), scheme.surfaceContainer, scheme.surfaceContainer)), RoundedCornerShape(22.dp))
+        .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 16.dp)) {
+        val fraction = if (player.duration > 0) (player.position.toFloat() / player.duration).coerceIn(0f, 1f) else 0f
+        ConversationSeekBar(conversation, levels,
+            SeekState(fraction, "${time(player.position)} z ${time(player.duration)}") { player.seekTo((it * player.duration).toLong()) },
+            if (compact) Modifier.height(48.dp) else Modifier)
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TimeCode(time(player.position), scheme.primary)
+            TimeCode(time(player.duration))
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Informace o nahrávce jsou i v nabídce, přednost mají ovládací prvky.
+            val showInfo = maxWidth >= 206.dp + with(LocalDensity.current) { 56.sp.toDp() }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                val speed = speedLabel(player.speed)
+                TextButton(player::nextSpeed, Modifier.semantics { contentDescription = "Rychlost přehrávání $speed" },
+                    contentPadding = PaddingValues(0.dp)) {
+                    Text(speed, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, color = scheme.onSurface)
+                }
                 IconButton({ player.skip(-SKIP_MS) }) { Icon(AppIcons.Rewind, "Zpět o 10 sekund", Modifier.size(28.dp)) }
-                IconButton({ player.toggle() }, Modifier.padding(horizontal = 4.dp).size(52.dp)) {
-                    if (player.playing) Icon(AppIcons.Pause, "Pozastavit", Modifier.size(34.dp)) else Icon(AppIcons.Play, "Přehrát", Modifier.size(34.dp))
+                IconButton(player::toggle, Modifier.size(if (compact) 48.dp else 54.dp).background(scheme.primary, CircleShape)) {
+                    if (player.playing) Icon(AppIcons.Pause, "Pozastavit", Modifier.size(28.dp), tint = scheme.onPrimary)
+                    else Icon(AppIcons.Play, "Přehrát", Modifier.size(28.dp), tint = scheme.onPrimary)
                 }
                 IconButton({ player.skip(SKIP_MS) }) { Icon(AppIcons.Forward, "Dopředu o 10 sekund", Modifier.size(28.dp)) }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    val speed = speedLabel(player.speed)
-                    TextButton({ player.nextSpeed() }, Modifier.semantics { contentDescription = "Rychlost přehrávání $speed" }) {
-                        Text(speed, style = MaterialTheme.typography.labelMedium, color = quiet)
-                    }
-                }
+                if (showInfo) IconButton(onInfo) { Icon(AppIcons.Wave, "O nahrávce") }
             }
         }
     }

@@ -23,6 +23,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -36,9 +38,11 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
-import cz.hnizdil.callrecorder.ui.components.SectionTitle
+import cz.hnizdil.callrecorder.ui.components.TimeCode
+import cz.hnizdil.callrecorder.ui.formatDuration
 import cz.hnizdil.callrecorder.ui.qualityWarning
 import cz.hnizdil.callrecorder.ui.tasks.TaskRow
 import java.time.LocalDate
@@ -83,10 +87,10 @@ fun progress(
 }
 
 fun LazyListScope.state(
-    call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
+    call: CallEntity, levels: List<Int>?, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?,
 ) {
-    val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
+    val warnings = listOfNotNull(call.errorMessage, call.qualityWarning(levels))
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
@@ -116,7 +120,10 @@ private fun Warning(text: String, modifier: Modifier = Modifier) = Row(modifier,
 fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
     SelectionContainer {
         Column(Modifier.padding(start = EDGE, end = EDGE, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(summary.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(AppIcons.Spark, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Text("Shrnutí", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            }
             Text(summary.summary, style = MaterialTheme.typography.bodyLarge)
             summary.keyPoints.forEach { point ->
                 Row {
@@ -131,7 +138,7 @@ fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
 fun LazyListScope.tasks(tasks: List<TaskEntity>, who: String, today: LocalDate, onCalendar: (TaskEntity) -> Unit, onDone: (Long, Boolean) -> Unit) {
     if (tasks.isEmpty()) return
     item(key = "tasks") {
-        Surface(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Surface(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = Color(0xFF2C2421)) {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                 for (task in tasks) key(task.id) {
                     val owner = when (task.owner) {
@@ -159,24 +166,33 @@ fun activePhrase(phrases: List<PhraseEntity>, positionMs: Long): Int {
 
 /** Věty přepisu; klepnutí přehraje nahrávku od nich. Dlouhý hovor jich má tisíce, proto jsou přímo položkami seznamu. */
 fun LazyListScope.transcript(
-    phrases: List<PhraseEntity>, who: String, active: State<Int>, knowsSpeakers: Boolean = true, onPlayFrom: (Long) -> Unit,
+    phrases: List<PhraseEntity>, who: String, active: State<Int>, onPlayFrom: ((Long) -> Unit)?,
+    knowsSpeakers: Boolean, canExpand: () -> Boolean, onExpand: () -> Unit,
 ) {
     if (phrases.isEmpty()) return
-    item(key = "transcript-title") { SectionTitle("Přepis", strong = true) }
+    item(key = "transcript-title") {
+        Row(Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Přepis", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            if (phrases.size > 8 && canExpand()) ActionText("Celý přepis ›", onClick = onExpand)
+        }
+    }
     itemsIndexed(phrases, key = { _, phrase -> phrase.id }) { index, phrase ->
-        // Bez rozlišených mluvčích je přepis jeden souvislý text, jméno by lhalo.
-        val changedSpeaker = knowsSpeakers && (index == 0 || phrases[index - 1].isMe != phrase.isMe)
         val isActive = active.value == index
+        val scheme = MaterialTheme.colorScheme
+        val line = if (!knowsSpeakers || phrase.isMe) scheme.outline else scheme.primary
         Column(
             Modifier.fillMaxWidth()
-                .clickable(onClickLabel = "Přehrát od této věty") { onPlayFrom(phrase.startMs) }
-                .background(if (isActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                .padding(start = EDGE, end = EDGE, top = if (changedSpeaker) 12.dp else 2.dp, bottom = 2.dp),
+                .then(if (onPlayFrom == null) Modifier else Modifier.clickable(onClickLabel = "Přehrát od této věty") { onPlayFrom(phrase.startMs) })
+                .background(if (isActive) scheme.secondaryContainer else Color.Transparent)
+                .padding(horizontal = EDGE, vertical = 7.dp)
+                .drawBehind { drawLine(line, Offset.Zero, Offset(0f, size.height), 2.dp.toPx()) }
+                .padding(start = 12.dp),
         ) {
-            if (changedSpeaker) Text(
-                if (phrase.isMe) "Já" else who, style = MaterialTheme.typography.bodyLarge,
-                color = if (phrase.isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (knowsSpeakers) Text(if (phrase.isMe) "Já" else who, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
+                    color = if (phrase.isMe) scheme.onSurface else scheme.primary)
+                TimeCode(formatDuration((phrase.startMs / 1000).toInt()))
+            }
             Text(
                 phrase.shownText, style = MaterialTheme.typography.bodyLarge,
                 color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else Color.Unspecified,

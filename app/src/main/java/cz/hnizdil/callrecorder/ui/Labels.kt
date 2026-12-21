@@ -6,7 +6,6 @@ import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.SilenceDetector
-import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -44,13 +43,12 @@ fun callerName(contact: String?, number: String?, app: String? = null): String =
  * Varování k hotové nahrávce. Příznak ticha se ověří znovu, protože hovory z první verze
  * ho dostaly podle příliš přísného pravidla.
  */
-val CallEntity.qualityWarning: String?
-    get() = when {
-        silentWarning && SilenceDetector.isMostlySilent(levelsCsv?.parseLevelsCsv().orEmpty()) -> "V nahrávce není zvuk"
-        onlyMyVoice -> "Hovor přes Bluetooth, v nahrávce jste slyšet jen vy"
-        headsetWarning -> "Hovor přes sluchátka, druhá strana nejspíš chybí"
-        else -> null
-    }
+fun CallEntity.qualityWarning(levels: List<Int>?): String? = when {
+    silentWarning && levels != null && SilenceDetector.isMostlySilent(levels) -> "V nahrávce není zvuk"
+    onlyMyVoice -> "Hovor přes Bluetooth, v nahrávce jste slyšet jen vy"
+    headsetWarning -> "Hovor přes sluchátka, druhá strana nejspíš chybí"
+    else -> null
+}
 
 val SpeakerMethod.label: String
     get() = when (this) {
