@@ -55,7 +55,7 @@ interface ContactRuleDao {
 
     /** Co čekalo na odeslání, se odeslat nesmí; rozběhnutý krok se zastaví před dalším odesláním. Hotová záloha na Disku zůstává. */
     @Query(
-        "UPDATE calls SET localOnly = 1, sendApproved = 0, " +
+        "UPDATE calls SET localOnly = 1, sendApproved = 0, audioTo = NULL, " +
             "transcriptStatus = CASE transcriptStatus WHEN 'QUEUED' THEN 'NONE' ELSE transcriptStatus END, " +
             "summaryStatus = CASE summaryStatus WHEN 'QUEUED' THEN 'NONE' ELSE summaryStatus END, " +
             "backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') THEN backupStatus ELSE 'NONE' END, backupError = NULL WHERE id = :callId",

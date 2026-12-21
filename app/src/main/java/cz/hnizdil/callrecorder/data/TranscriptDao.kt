@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
+import cz.hnizdil.callrecorder.settings.TranscriptService
 import kotlinx.coroutines.flow.Flow
 
 /** Přepisy a jejich stav. Stav se mění cíleně po sloupcích, aby nepřepsal jiné změny hovoru. */
@@ -29,9 +30,13 @@ interface TranscriptDao {
     @Query("UPDATE calls SET transcriptStatus = :status, transcriptError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
 
-    /** Ruční pokyn platí i pro soukromý hovor. */
+    /** Souhlas s odesláním textu soukromého hovoru; zvuk se jím nepovoluje. */
     @Query("UPDATE calls SET sendApproved = 1 WHERE id = :callId AND localOnly")
-    suspend fun approve(callId: Long)
+    suspend fun approveText(callId: Long)
+
+    /** Souhlas s odesláním zvuku soukromého hovoru jen službě [to]; text z něj vzniklý jde do Azure ke shrnutí. */
+    @Query("UPDATE calls SET sendApproved = 1, audioTo = :to WHERE id = :callId AND localOnly")
+    suspend fun approveAudio(callId: Long, to: TranscriptService)
 
     /**
      * Zařadí hovor, který ještě přepis neměl; vrací 0, když už ho někdo zařadil.

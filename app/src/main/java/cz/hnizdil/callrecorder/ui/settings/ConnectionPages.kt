@@ -99,7 +99,8 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
                 store.current()
             },
             check = check,
-            success = if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
+            success = if (!saved.isConfigured) "Klíč funguje. Připojte ještě Azure, bez něj se hovory nepřepíšou."
+            else if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
         )
         if (saved.geminiKey.isNotEmpty()) TextButton({ removing = true }, Modifier.padding(horizontal = 8.dp)) {
             Text("Odebrat klíč", color = MaterialTheme.colorScheme.error)
@@ -107,7 +108,7 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
     }
     if (removing) ConfirmDialog(
         "Odebrat klíč?",
-        (if (saved.activeService == TranscriptService.GEMINI) "Hovory pak bude přepisovat Azure" else "Gemini pak nepůjde vybrat pro přepis") +
+        (if (saved.activeService == TranscriptService.GEMINI) { if (saved.isConfigured) "Hovory pak bude přepisovat Azure" else "Hovory se pak nebudou přepisovat, dokud nepřipojíte Azure" } else "Gemini pak nepůjde vybrat pro přepis") +
             "; klíč se z aplikace smaže a zpátky ho vložíte z Google AI Studia.",
         "Odebrat", onDismiss = { removing = false },
     ) { scope.launch { store.update { it.withoutGemini() } } }

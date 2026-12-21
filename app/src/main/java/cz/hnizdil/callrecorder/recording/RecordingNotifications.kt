@@ -132,8 +132,8 @@ class RecordingNotifications(private val context: Context, private val service: 
         manager.cancel(ID_HEADSET)
     }
 
-    override fun showFailure(message: String) {
-        manager.notify(ID_FAILURE, alert("Hovor se nenahrál", message, openApp(null)))
+    override fun showFailure(message: String, saved: Boolean) {
+        manager.notify(ID_FAILURE, alert(if (saved) "Nahrávka není celá" else "Hovor se nenahrál", message, openApp(null)))
     }
 
     override fun showSilent(callId: Long) {

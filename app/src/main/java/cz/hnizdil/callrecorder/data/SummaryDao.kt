@@ -47,15 +47,15 @@ interface SummaryDao {
     @Query("SELECT callId, title || ' ' || summary || ' ' || keyPoints AS text FROM summaries")
     suspend fun searchTexts(): List<CallText>
 
-    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí; [inPhone] viz [TranscriptDao.findMissing]. */
+    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí; [inPhone] viz [TranscriptDao.findMissing], [summarizes] = je kdo shrne. */
     @Query(
         "SELECT COUNT(*) FROM calls WHERE " +
             "((:inPhone OR NOT localOnly) AND transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
             "AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
-            "(NOT localOnly AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+            "(:summarizes AND NOT localOnly AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
             "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id))",
     )
-    fun observeMissingCount(inPhone: Boolean = false): Flow<Int>
+    fun observeMissingCount(inPhone: Boolean = false, summarizes: Boolean = true): Flow<Int>
 
     @Query("UPDATE tasks SET done = :done WHERE id = :taskId")
     suspend fun markTask(taskId: Long, done: Boolean)

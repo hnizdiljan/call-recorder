@@ -61,6 +61,13 @@ private fun azurePrice(s: AzureSettings) =
 
 private const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
 
+private fun geminiPrice(s: AzureSettings) =
+    "asi 0,19 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,38 USD" else ""
+
+/** Volba Gemini: cena, kam nahrávky jdou a že sama nestačí. */
+fun geminiText(s: AzureSettings): String = geminiPrice(s).replaceFirstChar(Char::uppercase) + ". Nahrávky dostane Google. Hovory od 15 minut přepíše Azure." +
+    if (s.isConfigured) "" else " Potřebuje i připojený Azure, který připraví shrnutí."
+
 /** Volba Azure: cena a kam nahrávky jdou. */
 fun azureText(s: AzureSettings): String = azurePrice(s).replaceFirstChar(Char::uppercase) + ". Nahrávky se posílají do vašeho účtu Azure."
 
@@ -74,10 +81,18 @@ fun summaryLine(s: AzureSettings): String = when {
     else -> "Vždy Azure, nepřipojeno"
 }
 
-/** Co stojí doplnění starších hovorů; null, když se přepisuje v telefonu nebo se bez připojení nic nespustí. */
+/** Kdy budou doplněné hovory hotové. */
+fun olderCallsWhen(s: AzureSettings): String = when {
+    !s.transcribesLocally -> "Během několika minut budou hotové."
+    s.inPhoneWhenCharging -> "Přepíšou se, až bude telefon nabíjet."
+    else -> "Přepíšou se postupně."
+}
+
+/** Co stojí doplnění starších hovorů; null, když nic nestojí nebo se bez připojení nic nespustí. */
 fun olderCallsCost(s: AzureSettings): String? {
-    if (s.transcribesLocally || !s.isConfigured) return null
-    val transcript = if (s.activeService == TranscriptService.GEMINI) "Gemini stojí asi 0,19 USD za hodinu hovoru" else "Azure stojí ${azurePrice(s)}"
+    if (!s.isConfigured) return null
+    if (s.transcribesLocally) return "Přepis v telefonu je zdarma. Text přepisu se pošle do Azure, shrnutí stojí $SUMMARY_PRICE."
+    val transcript = if (s.activeService == TranscriptService.GEMINI) "Gemini stojí ${geminiPrice(s)}" else "Azure stojí ${azurePrice(s)}"
     return "Doplnění je placené. Přepis přes $transcript. Shrnutí stojí $SUMMARY_PRICE."
 }
 

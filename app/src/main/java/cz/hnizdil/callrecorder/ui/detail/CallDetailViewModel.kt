@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.processing.mayHear
 import cz.hnizdil.callrecorder.processing.usesGemini
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.SummaryDao
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -50,7 +52,7 @@ class CallDetailViewModel(
     private val requestTranscript: suspend (callId: Long, approve: Boolean) -> Unit,
     private val requestSummary: suspend (callId: Long, approve: Boolean) -> Unit,
     private val clearNotifications: (Long) -> Unit,
-    settings: Flow<AzureSettings> = flowOf(AzureSettings()),
+    private val settings: Flow<AzureSettings> = flowOf(AzureSettings()),
     private val requestInPhone: suspend (Long) -> Unit = {},
     localReady: (model: String) -> Boolean = { false },
     /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
@@ -76,10 +78,6 @@ class CallDetailViewModel(
     val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
-    /** Přepisuje Gemini, nahrávka tedy jde Googlu a do Azure jen text ke shrnutí. */
-    val gemini: StateFlow<Boolean> = combine(settings, dao.observeById(callId)) { azure, call -> usesGemini(azure, call?.durationSec) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
     /** Model pro přepis v telefonu je stažený. */
     val modelReady: StateFlow<Boolean> = settings.map { localReady(it.localModel) }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -89,6 +87,14 @@ class CallDetailViewModel(
     private val phraseRows = transcripts.observePhrases(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val call: StateFlow<CallEntity?> = callRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Přepisuje Gemini, nahrávka tedy jde Googlu a do Azure jen text ke shrnutí. */
+    val gemini: StateFlow<Boolean> = combine(settings, callRow) { azure, call -> usesGemini(azure, call?.durationSec) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Zvuk hovoru smí tam, kde se teď přepisuje; false = nejdřív se zeptat. */
+    val mayHear: StateFlow<Boolean> = combine(settings, callRow) { azure, call -> call == null || azure.mayHear(call) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Průběh přepisu v telefonu jen pro tento hovor; přepis jiného hovoru obrazovku nepřekresluje. */
     val localRun: StateFlow<LocalRun?> = combine(runs, callRow) { run, call ->
@@ -132,7 +138,8 @@ class CallDetailViewModel(
 
     /** Když rozlišení mluvčích dopadlo obráceně; shrnutí se musí přepočítat. Soukromý hovor se kvůli tomu neposílá. */
     fun swapSpeakers() = viewModelScope.launch {
-        val summarize = dao.getById(callId)?.mustNotLeave != true
+        // Bez Azure by hotové shrnutí jen nahradila chyba.
+        val summarize = dao.getById(callId)?.mustNotLeave != true && settings.first().isConfigured
         transcripts.swapSpeakers(callId, summarize)
         if (summarize) requestSummary(callId, false)
     }

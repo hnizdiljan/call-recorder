@@ -49,20 +49,20 @@ data class Progress(val text: String, val working: Boolean = false, val failed: 
 
 enum class Action(val label: String) {
     TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_ONLY("Přepsat"), TRANSCRIBE_PRIVATE("Přesto přepsat a shrnout"), SUMMARIZE("Shrnout"), SUMMARIZE_PRIVATE("Přesto shrnout"),
-    RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu"), SET_UP("Nastavit přepis")
+    RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu"), SET_UP("Nastavit")
 }
 
 /** Co přesně odejde z telefonu, když uživatel povolí zpracování soukromého hovoru. */
 fun sendingText(action: Action, gemini: Boolean): String = when {
-    action == Action.SUMMARIZE_PRIVATE -> "Text přepisu se pošle do Azure ke shrnutí."
-    gemini -> "Nahrávka se pošle Googlu k přepsání a text přepisu do Azure ke shrnutí."
-    else -> "Nahrávka se pošle do Azure k přepsání a shrnutí."
+    action == Action.SUMMARIZE_PRIVATE -> "Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure ke shrnutí."
+    gemini -> "Nahrávka a jméno kontaktu se pošlou Googlu k přepsání, text přepisu se jménem nebo číslem do Azure ke shrnutí."
+    else -> "Nahrávka a jméno nebo číslo kontaktu se pošlou do Azure k přepsání a shrnutí."
 } + " Vrátit to nejde."
 
 /** Null, když je hovor hotový. */
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
-    summarizes: Boolean = true, waitsForCharger: Boolean = false, canTranscribe: Boolean = true,
+    summarizes: Boolean = true, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = inPhone || !call.localOnly,
 ): Progress? {
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
@@ -81,15 +81,18 @@ fun progress(
                         inPhone && waitsForCharger -> "Přepíše se, až bude telefon nabíjet"
                         else -> "Čeká na přepis"
                     },
-                working = canTranscribe, action = if (canTranscribe) null else Action.SET_UP,
+                // Do služby bez připojení čeká jen ruční pokus v telefonu, tomu nic nechybí.
+                working = canTranscribe || !inPhone, action = if (canTranscribe || !inPhone) null else Action.SET_UP,
             )
         call.transcriptStatus == StepStatus.RUNNING -> Progress("Přepisuje se", working = true)
-        call.transcriptStatus == StepStatus.FAILED && !canTranscribe -> Progress(setUp, failed = true, action = Action.SET_UP)
+        call.transcriptStatus == StepStatus.FAILED && !canTranscribe ->
+            Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = Action.SET_UP)
         call.transcriptStatus == StepStatus.FAILED ->
-            Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = if (call.mustNotLeave && !inPhone) Action.TRANSCRIBE_PRIVATE else Action.RETRY_TRANSCRIPT)
+            Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = if (mayHear) Action.RETRY_TRANSCRIPT else Action.TRANSCRIBE_PRIVATE)
         call.summaryStatus == StepStatus.QUEUED ->
             Progress(call.summaryError?.let { "$it, zkusím to znovu" } ?: "Čeká na shrnutí", working = true)
         call.summaryStatus == StepStatus.RUNNING -> Progress("Shrnuje se", working = true)
+        call.summaryStatus == StepStatus.FAILED && !summarizes -> Progress("Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
         call.summaryStatus == StepStatus.FAILED ->
             Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
         hasSummary -> null
@@ -98,14 +101,14 @@ fun progress(
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
         // Přepis v telefonu hovor nikam neposílá, varování by nedávalo smysl.
         !canTranscribe -> Progress(setUp, action = Action.SET_UP)
-        call.localOnly && !inPhone -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
+        !mayHear -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
         else -> Progress("Hovor zatím není přepsaný", action = if (summarizes && !call.mustNotLeave) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
     }
 }
 
 fun LazyListScope.state(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
-    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, canTranscribe: Boolean = true,
+    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = true,
     onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {},
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
@@ -113,7 +116,7 @@ fun LazyListScope.state(
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },

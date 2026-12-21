@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -193,7 +194,9 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     TopLevel.entries.filter { it != TopLevel.TASKS || showTasks }.forEach { item ->
                         NavigationBarItem(
                             selected = route == item.route, onClick = { nav.goTop(item.route) },
-                            icon = { Icon(item.icon, null) }, label = { Text(item.label, style = MaterialTheme.typography.bodySmall) },
+                            icon = { Icon(item.icon, null) }, label = {
+                                Text(item.label, style = MaterialTheme.typography.bodySmall, fontWeight = if (route == item.route) FontWeight.Bold else null)
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = scheme.onPrimaryContainer, selectedTextColor = scheme.onPrimaryContainer, indicatorColor = scheme.primaryContainer,
                                 unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant,

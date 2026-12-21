@@ -106,6 +106,25 @@ class ContactRulesTest {
         assertTrue(calls.getById(id)!!.localOnly)
     }
 
+    /** Do hovoru s Kolegou se ohlásila Maminka: pravidlo se na něj vztahuje, i když je vedený pod jiným jménem. */
+    @Test
+    fun ruleCoversCallsWhereThePersonOnlyJoined() = runTest {
+        val id = call(null, "Kolega", transcript = StepStatus.QUEUED)
+        calls.update(calls.getById(id)!!.copy(otherCallers = "Maminka"))
+        rules.set("Maminka", listOf("777"), PrivacyRule.LOCAL_ONLY)
+        assertTrue(calls.getById(id)!!.localOnly)
+        rules.set("Kolega", listOf("888"), PrivacyRule.LOCAL_ONLY)
+        rules.set("Kolega", listOf("888"), null)
+        assertTrue("Maminka má pravidlo dál", calls.getById(id)!!.localOnly)
+        rules.set("Maminka", listOf("777"), null)
+        assertFalse(calls.getById(id)!!.localOnly)
+        // Kdo se ohlásil, se neví: dokud nějaké pravidlo je, hovor zůstává v telefonu.
+        calls.update(calls.getById(id)!!.copy(otherCallers = "", localOnly = true))
+        rules.set("Eva", listOf("999"), PrivacyRule.LOCAL_ONLY)
+        rules.set("Kolega", listOf("888"), null)
+        assertTrue(calls.getById(id)!!.localOnly)
+    }
+
     /** Jméno souboru v záloze neobsahuje znaky, které vadí ve Windows. */
     @Test
     fun nameFromBackupFileIsRecognized() = runTest {

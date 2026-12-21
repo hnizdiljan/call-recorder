@@ -286,4 +286,25 @@ class SummaryProcessorTest {
         assertTrue(group(null).isEmpty())
         assertEquals(listOf(null, 1, 2), group("com.microsoft.teams").take(3))
     }
+
+    /** Na velké schůzce má každý jen malý díl; dlouhý výklad jednoho nesmí ostatní schovat. */
+    @Test
+    fun bigMeetingKeepsItsParticipants() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(app = "com.microsoft.teams"))
+        val speakers = List(200) { 1 } + (2..6).flatMap { s -> List(10) { s } }
+        transcripts.replace(id, speakers.mapIndexed { i, s -> PhraseEntity(callId = id, speaker = s, isMe = false, startMs = i * 1_000L, durationMs = 500, text = "Věta $i.") })
+        processor.run(id)
+        assertEquals(setOf<Int?>(1, 2, 3, 4, 5, 6), sent!!.voices.toSet())
+    }
+
+    /** V dlouhém hovoru dvou lidí se pár vět druhé strany omylem připíše dalšímu hlasu. */
+    @Test
+    fun fewStraySentencesAreNotAnotherParticipant() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(app = "com.whatsapp"))
+        transcripts.replace(id, List(60) { i -> PhraseEntity(callId = id, speaker = if (i < 4) 2 else 1, isMe = false, startMs = i * 1_000L, durationMs = 500, text = "Tohle je věta číslo $i.") })
+        processor.run(id)
+        assertTrue(sent!!.voices.isEmpty())
+    }
 }

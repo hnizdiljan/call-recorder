@@ -19,6 +19,9 @@ class ContactRules(private val dao: ContactRuleDao, private val calls: CallDao) 
 
     suspend fun any(): Boolean = dao.all().isNotEmpty()
 
+    private fun ContactRule.concerns(call: CallEntity) =
+        matches(call.phoneNumber, call.contactName) || call.alsoCalled.any { it.isNotEmpty() && matches(null, it) }
+
     /**
      * Nastaví pravidlo člověku i jeho uloženým hovorům; null = zase se zpracovává všechno. Pravidla ostatních nechá být,
      * i když s ním mají společné číslo; platí pak to přísnější.
@@ -27,7 +30,8 @@ class ContactRules(private val dao: ContactRuleDao, private val calls: CallDao) 
         val (old, others) = dao.all().partition { it.name == name }
         val person = ContactRule(name = name, numbers = (numbers + old.flatMap { it.numbers }).distinct(), rule = rule ?: PrivacyRule.LOCAL_ONLY)
         val theirs = calls.observeAll().first().filter { call ->
-            person.matches(call.phoneNumber, call.contactName) && (rule != null || others.none { it.matches(call.phoneNumber, call.contactName) })
+            // U hovoru, do kterého se ohlásil někdo neznámý, může platit pravidlo kohokoli.
+            person.concerns(call) && (rule != null || others.none { it.concerns(call) || "" in call.alsoCalled })
         }
         dao.replace(old, person.takeIf { rule != null }, theirs.map { it.id })
     }

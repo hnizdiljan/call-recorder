@@ -93,7 +93,7 @@ class FakeNotifier(private val events: MutableList<String> = mutableListOf()) : 
     var hideCount = 0
     override fun showRecording(callId: Long) { events += "notifier.showRecording" }
     override fun hideRecording() { hideCount++ }
-    override fun showFailure(message: String) { failures += message }
+    override fun showFailure(message: String, saved: Boolean) { failures += message }
     override fun showSilent(callId: Long) { silent += callId }
     var headsetCount = 0
     override fun showHeadset() { headsetCount++ }

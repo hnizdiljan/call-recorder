@@ -6,6 +6,7 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
@@ -173,16 +174,21 @@ class RecordingFinalizer(
         // U hovoru z aplikace je číslo neznámé, zato jméno z jejího oznámení platí víc než výpis běžných hovorů.
         val inApp = if (call.app != null && call.phoneNumber == null) call.contactName?.let { ruleFor(null, it) } else null
         if (inApp != null) {
-            val joined = info != null && (info.certain && info.number != null || info.others.isNotEmpty())
+            // Smazat jde jen hovor, ve kterém nikdo jiný být nemohl.
+            val joined = call.alsoCalled.isNotEmpty() || info != null && (info.certain || info.others.isNotEmpty())
             return if (inApp == PrivacyRule.NO_RECORD && !call.localOnly && !joined) inApp else PrivacyRule.LOCAL_ONLY
         }
         val rule = if (call.phoneNumber != null) ruleFor(call.phoneNumber, call.contactName) else info?.let { ruleFor(it.number, it.contactName) }
+        val others = others(call, info)
+        // Smazat jde jen hovor, ve kterém určitě nebyl nikdo jiný. Opakovaný pokus už má číslo z výpisu uložené; jednou
+        // nejistý hovor zůstává nejistý.
+        val shared = call.localOnly || others.isNotEmpty() || call.alsoCalled.isNotEmpty() || call.phoneNumber == null && (info?.certain == false || call.app != null)
         return when {
-            // Opakovaný pokus už má číslo z výpisu uložené; jednou nejistý hovor zůstává nejistý.
-            rule == PrivacyRule.NO_RECORD && (call.localOnly || call.phoneNumber == null && info?.certain == false) -> PrivacyRule.LOCAL_ONLY
+            rule == PrivacyRule.NO_RECORD && shared -> PrivacyRule.LOCAL_ONLY
             rule != null -> rule
             call.localOnly -> PrivacyRule.LOCAL_ONLY
-            others(call, info).any { ruleFor(it.number, it.name) != null } -> PrivacyRule.LOCAL_ONLY
+            others.any { ruleFor(it.number, it.name) != null } -> PrivacyRule.LOCAL_ONLY
+            call.alsoCalled.any { if (it.isEmpty()) anyRules() else ruleFor(null, it) != null } -> PrivacyRule.LOCAL_ONLY
             call.phoneNumber == null && (info == null || !info.certain) && anyRules() -> PrivacyRule.LOCAL_ONLY
             else -> null
         }

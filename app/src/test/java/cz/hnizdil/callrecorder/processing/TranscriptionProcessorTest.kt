@@ -919,6 +919,41 @@ class TranscriptionProcessorTest {
         assertTrue(speakersKnown(transcripts.getPhrases(id), call(id).micMode))
     }
 
+    /** Souhlas s odesláním textu ke shrnutí nedovoluje poslat zvuk, a souhlas pro Azure neplatí pro Google. */
+    @Test
+    fun audioNeedsItsOwnApprovalForEachService() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true, durationSec = 60))
+        transcripts.approveText(id)
+        processor.request(id)
+        processor.run(id)
+        assertTrue("text není zvuk", sentFiles.isEmpty() && enqueued.isEmpty())
+        processor.request(id, approve = true)
+        assertEquals(TranscriptService.AZURE, call(id).audioTo)
+        azure.update { it.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "g") }
+        processor.run(id)
+        assertTrue("Google souhlas nemá", sentFiles.isEmpty())
+        assertEquals(StepStatus.NONE, call(id).transcriptStatus)
+        azure.update { it.copy(transcriptService = TranscriptService.AZURE) }
+        processor.run(id)
+        assertEquals(listOf("a.m4a"), sentFiles)
+    }
+
+    /** Hovory čekají, až na ně přijde řada; vzdaný hovor nesmí ostatní nechat stát, dočasná chyba je nemá budit. */
+    @Test
+    fun givenUpCallLetsTheNextOneGo() = runTest {
+        useLocal()
+        val first = insertCall()
+        val second = insertCall()
+        transcripts.setStatus(first, StepStatus.QUEUED, null)
+        transcripts.setStatus(second, StepStatus.QUEUED, null)
+        answer = { throw ServiceException.Temporary("Málo paměti") }
+        assertEquals(Outcome.RETRY, processor.run(first))
+        assertTrue(queuedLocally.isEmpty())
+        processor.giveUp(first)
+        assertEquals(listOf(second), queuedLocally)
+    }
+
     /** „Zkusit znovu“ v seznamu není souhlas: soukromý hovor zůstane, jak je, a nic se nenaplánuje. */
     @Test
     fun plainRequestLeavesPrivateCallAlone() = runTest {

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +76,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Kdo je v nahrávce druhý; „Jen Skryté číslo“ by nedávalo smysl. */
+private val CallEntity.otherSide: String get() = contactName ?: phoneNumber ?: "druhá strana"
+
 /** Vše o hovoru na jedné stránce: shrnutí, úkoly, přepis; přehrávač zůstává dole pod rukou. [startAt] je místo, na které se má otevřít. */
 @Composable
 fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerson: () -> Unit, onOpenModels: () -> Unit, onSetUp: () -> Unit, onBack: () -> Unit) {
@@ -88,6 +93,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val waitsForCharger by viewModel.waitsForCharger.collectAsStateWithLifecycle()
     val summarizes by viewModel.summarizes.collectAsStateWithLifecycle()
     val serviceReady by viewModel.canTranscribe.collectAsStateWithLifecycle()
+    val mayHear by viewModel.mayHear.collectAsStateWithLifecycle()
     val gemini by viewModel.gemini.collectAsStateWithLifecycle()
     val modelReady by viewModel.modelReady.collectAsStateWithLifecycle()
     val localRun by viewModel.localRun.collectAsStateWithLifecycle()
@@ -176,7 +182,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                     if (summary != null) DropdownMenuItem({ Text("Sdílet shrnutí") }, action { share() })
                     playing?.let { f -> DropdownMenuItem({ Text("Sdílet nahrávku") }, action { context.shareAudio(f) }) }
                     if (transcribes && canTranscribe && call.transcriptStatus != StepStatus.NONE && !transcribing) {
-                        val private = call.mustNotLeave && !inPhone
+                        val private = !mayHear
                         DropdownMenuItem({ Text(if (private) Action.TRANSCRIBE_PRIVATE.label else "Přepsat znovu") }, action {
                             if (!serviceReady) onSetUp()
                             else if (private) confirmSending = Action.TRANSCRIBE_PRIVATE
@@ -185,7 +191,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                         })
                     }
                     if (phrases.isNotEmpty() && !transcribing) {
-                        if (transcribes && summary != null) DropdownMenuItem({ Text(if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE.label else "Shrnout znovu") }, action {
+                        if (transcribes && summarizes && summary != null) DropdownMenuItem({ Text(if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE.label else "Shrnout znovu") }, action {
                             if (call.mustNotLeave) confirmSending = Action.SUMMARIZE_PRIVATE else viewModel.summarize()
                         })
                         if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers() })
@@ -228,6 +234,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
                 waitsForCharger = waitsForCharger,
                 canTranscribe = serviceReady,
+                mayHear = mayHear,
             )
             inPhone(
                 localRun, modelReady,
@@ -238,12 +245,12 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
             summary?.let { summary(it) }
             tasks(tasks, call.who, today, onCalendar = { context.addToCalendar(it, call.who, call.startedAt) }) { id, done -> viewModel.setTaskDone(id, done) }
             if (sides != null && player != null && phrases.isNotEmpty()) item(key = "listening") {
-                Speakers(call.who, listening) { playOriginal = false; listening = it }
+                Speakers(call.otherSide, listening) { playOriginal = false; listening = it }
             }
             transcript(phrases, call.who, active, knowsSpeakers = speakersKnown(phrases, call.micMode)) { player?.playFrom(it) }
             val shownTracks = tracks
             if (shownTracks != null && player != null && call.status == CallStatus.RECORDED) trackRows(
-                shownTracks, call.who, if (sides == null) null else listening, position = { player.position },
+                shownTracks, call.otherSide, if (sides == null) null else listening, position = { player.position },
                 onListen = { playOriginal = false; listening = it },
             ) { player.playFrom(it) }
         }
@@ -281,7 +288,10 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         AlertDialog(
             onDismissRequest = { confirmSending = null },
             title = { Text("Poslat soukromý hovor?") },
-            text = { Text(sendingText(action, gemini)) },
+            text = {
+                val replaces = if (action == Action.TRANSCRIBE_PRIVATE && phrases.isNotEmpty()) " Nový přepis nahradí ten současný." else ""
+                Text(sendingText(action, gemini) + replaces, Modifier.verticalScroll(rememberScrollState()))
+            },
             confirmButton = {
                 TextButton({
                     confirmSending = null

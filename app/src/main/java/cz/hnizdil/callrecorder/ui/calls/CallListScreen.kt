@@ -79,6 +79,8 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     val directTip by viewModel.directTip.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val transcribes by viewModel.transcribes.collectAsStateWithLifecycle()
+    val asks by viewModel.asks.collectAsStateWithLifecycle()
+    val recording by viewModel.recordingEnabled.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val checker = remember { SetupChecker(context) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.missingSetup.value = checker.check().missing.size }
@@ -93,7 +95,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                 SearchBar(query, { viewModel.query.value = it }, ::stopSearching)
             } else {
                 AppBar("Hovory") {
-                    if (transcribes) IconButton(onAsk) { Icon(AppIcons.Message, "Zeptat se na hovory") }
+                    if (asks) IconButton(onAsk) { Icon(AppIcons.Message, "Zeptat se na hovory") }
                     IconButton({ searching = true }) { Icon(AppIcons.Search, "Hledat v hovorech") }
                 }
             }
@@ -123,7 +125,11 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                     EmptyState(AppIcons.Search, "Nic se nenašlo", "Zkuste jiné slovo nebo vypněte filtr.")
                 } else {
                     val ready = problem?.page != SettingsPage.PHONE
-                    EmptyState(AppIcons.Phone, "Zatím žádné hovory", if (ready) "Až dotelefonujete, nahrávka se tu sama objeví." else "Nejdřív dokončete nastavení telefonu, pak se hovory nahrají samy.")
+                    EmptyState(AppIcons.Phone, "Zatím žádné hovory", when {
+                        !recording -> "Nahrávání je vypnuté. Zapněte ho nahoře."
+                        ready -> "Až dotelefonujete, nahrávka se tu sama objeví."
+                        else -> "Nejdřív dokončete nastavení telefonu, pak se hovory nahrají samy."
+                    })
                 }
             }
             loaded.sections.forEach { section ->

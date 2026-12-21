@@ -6,6 +6,7 @@ import androidx.room.PrimaryKey
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.TranscriptService
 
 enum class CallStatus { RECORDING, FINALIZING, RECORDED, FAILED }
 
@@ -47,13 +48,26 @@ data class CallEntity(
     val backupError: String? = null,
     /** Soukromý hovor: sám se nikam neposílá, ani k přepisu, ani do zálohy, ani do otázek. */
     @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false,
-    /** Uživatel soukromý hovor přesto sám poslal ke zpracování. */
+    /** Uživatel dovolil poslat text soukromého hovoru do Azure (shrnutí, otázky). Zvuk má vlastní souhlas [audioTo]. */
     @ColumnInfo(defaultValue = "0") val sendApproved: Boolean = false,
     /** Balíček aplikace, přes kterou hovor šel (Teams, Messenger…); null = běžný hovor. */
     val app: String? = null,
+    /** Služba, které uživatel dovolil poslat zvuk soukromého hovoru; pro jinou službu se aplikace zeptá znovu. */
+    val audioTo: TranscriptService? = null,
+    /** Viz [alsoCalled], po řádcích. */
+    val otherCallers: String? = null,
 )
 
-/** Hovor se nesmí odeslat, ani kdyby na to čekala dřív naplánovaná úloha. */
+/**
+ * Kdo další se během nahrávky ohlásil z aplikací pro volání; prázdné jméno = neví se kdo. Jestli byl opravdu slyšet,
+ * se nepozná: nahrávka se proto kvůli pravidlu jednoho z nich nemaže a nikam sama neodejde.
+ */
+val CallEntity.alsoCalled: List<String> get() = otherCallers?.split('\n').orEmpty()
+
+fun CallEntity.withAlsoCalled(names: List<String>): CallEntity =
+    copy(otherCallers = names.distinct().joinToString("\n").takeIf { names.isNotEmpty() })
+
+/** Text hovoru se nesmí odeslat, ani kdyby na to čekala dřív naplánovaná úloha. */
 val CallEntity.mustNotLeave: Boolean get() = localOnly && !sendApproved
 
 /**

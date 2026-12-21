@@ -208,6 +208,7 @@ class SummaryDaoTest {
         insertCall() // shrnutí už čeká
         assertEquals(transcripts.findMissing().size + dao.findMissing().size, dao.observeMissingCount().first())
         assertEquals(2, dao.observeMissingCount().first())
+        assertEquals("bez Azure nemá kdo shrnovat", transcripts.findMissing().size, dao.observeMissingCount(summarizes = false).first())
     }
 
     /** Přepis v telefonu smí i k hovorům, které telefon nesmí opustit; shrnutí z Azure ne. */

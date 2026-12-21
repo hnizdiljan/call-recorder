@@ -16,6 +16,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.processing.mayHear
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
@@ -72,17 +73,17 @@ data class CallDaySection(val dayLabel: String, val items: List<CallListItem>)
 
 fun groupCalls(
     calls: List<CallEntity>, today: LocalDate, zone: ZoneId, titles: Map<Long, String> = emptyMap(), openTasks: Map<Long, Int> = emptyMap(),
-    transcribes: Boolean = true, inPhone: Boolean = false,
+    transcribes: Boolean = true, inPhone: Boolean = false, mayHear: (CallEntity) -> Boolean = { inPhone || !it.localOnly },
 ): List<CallDaySection> =
     calls.sortedByDescending { it.startedAt }
         .groupBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
-        .map { (day, dayCalls) -> CallDaySection(dayLabel(day, today), dayCalls.map { it.toItem(zone, titles[it.id], openTasks[it.id] ?: 0, transcribes, inPhone) }) }
+        .map { (day, dayCalls) -> CallDaySection(dayLabel(day, today), dayCalls.map { it.toItem(zone, titles[it.id], openTasks[it.id] ?: 0, transcribes, mayHear(it)) }) }
 
 /** Bez přepisů nepovedený přepis nikoho nezajímá. */
 private fun CallEntity.failed(transcribes: Boolean) = status == CallStatus.FAILED ||
     transcribes && (transcriptStatus == StepStatus.FAILED || transcriptStatus == StepStatus.DONE && summaryStatus == StepStatus.FAILED)
 
-private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int, transcribes: Boolean, inPhone: Boolean) = CallListItem(
+private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int, transcribes: Boolean, mayHear: Boolean) = CallListItem(
     id = id,
     title = who,
     time = timeLabel(startedAt, zone),
@@ -95,7 +96,7 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     // Přímý záznam ukáže, kdo kdy mluvil, i bez přepisu.
     hasStrip = transcriptStatus == StepStatus.DONE || micMode == MicMode.DIRECT && status == CallStatus.RECORDED && audioPath != null,
     failed = failed(transcribes),
-    canRetry = if (status == CallStatus.FAILED) wavPath != null else failed(transcribes) && !(mustNotLeave && !(inPhone && transcriptStatus == StepStatus.FAILED)),
+    canRetry = if (status == CallStatus.FAILED) wavPath != null else failed(transcribes) && if (transcriptStatus == StepStatus.FAILED) mayHear else !mustNotLeave,
     statusLabel = when (status) {
         CallStatus.RECORDING -> "Nahrává se"
         CallStatus.FINALIZING -> "Zpracovává se"
@@ -157,6 +158,10 @@ class CallListViewModel(
     val transcribes: StateFlow<Boolean> = azure.settings.map { it.transcribes }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    /** Na hovory jde se ptát; odpovídá jen připojený Azure. */
+    val asks: StateFlow<Boolean> = azure.settings.map { it.transcribes && it.isConfigured }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** null, dokud se hovory nenačtou. */
     val state: StateFlow<CallListState?> =
         combine(calls, summaries.observeTitles(), summaries.observeOpenTaskCounts(), found, combine(onlyWithTasks, azure.settings, ::Pair)) { calls, titles, counts, found, (onlyTasks, azure) ->
@@ -164,7 +169,7 @@ class CallListViewModel(
             val open = counts.associate { it.callId to it.count }
             val shown = calls.filter { (found == null || it.id in found) && (!withTasks || it.id in open) }
             CallListState(
-                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open, azure.transcribes, azure.transcribesLocally),
+                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open, azure.transcribes, azure.transcribesLocally, azure::mayHear),
                 filtered = found != null || withTasks,
             )
         }

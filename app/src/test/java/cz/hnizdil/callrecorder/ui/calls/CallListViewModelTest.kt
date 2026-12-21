@@ -126,7 +126,8 @@ class CallListViewModelTest {
         fun canRetry(call: CallEntity, inPhone: Boolean) = groupCalls(listOf(call), today, zone, inPhone = inPhone).single().items.single().canRetry
         assertEquals(listOf(false, true), listOf(false, true).map { canRetry(failed, it) })
         assertEquals("shrnutí jde vždy do Azure", listOf(false, false), listOf(false, true).map { canRetry(noSummary, it) })
-        assertEquals(true, canRetry(failed.copy(sendApproved = true), false))
+        assertEquals("souhlas s textem není souhlas se zvukem", false, canRetry(failed.copy(sendApproved = true), false))
+        assertEquals(true, canRetry(noSummary.copy(sendApproved = true), false))
     }
 
     /** Hovor z první verze: příznak ticha má, ale zvuk v něm je. */

@@ -27,6 +27,8 @@ data class SummaryRequest(
     val onlyUser: Boolean = false,
     /** false = přepis nerozlišuje mluvčí. */
     val speakersKnown: Boolean = true,
+    /** Hovor přes Teams, WhatsApp…, může být skupinový. */
+    val inApp: Boolean = false,
     /** Číslo ostatního účastníka u každé věty; prázdné = druhá strana je jeden člověk. */
     val voices: List<Int?> = emptyList(),
     /** Jména a pojmy, které přepis komolí. */
@@ -83,7 +85,8 @@ class AzureSummarizer(http: AzureHttp) : Summarizer {
         val known = request.vocabulary.take(MAX_WORDS)
         if (known.isNotEmpty()) append("Známá jména a pojmy: ${known.joinToString()}\n")
         append("\n")
-        if (request.voices.isNotEmpty()) append("V hovoru je víc účastníků, „Mluvčí 1, 2…“ je rozlišuje podle hlasu. Jméno druhé strany může být jen název schůzky; kdo je kdo, poznáš leda z obsahu.\n\n")
+        if (request.voices.isNotEmpty()) append("V hovoru je víc účastníků, „Mluvčí 1, 2…“ je rozlišuje podle hlasu. Jméno druhé strany může být jen název schůzky; kdo je kdo, poznáš leda z obsahu. Označení „Mluvčí 1“ do výstupu nepiš: použij jméno, když zaznělo, jinak „jeden z účastníků“. U úkolu někoho z ostatních napiš do textu, kdo ho má udělat.\n\n")
+        else if (request.inApp) append("Hovor šel přes aplikaci: jméno druhé strany může být název schůzky a mluvit za ni může víc lidí.\n\n")
         if (request.onlyUser) append("V nahrávce je jen uživatel, druhou stranu není slyšet. Shrň, co plyne z jeho slov, a její odpovědi si nedomýšlej.\n\n")
         if (request.doneTasks.isNotEmpty()) {
             append("Už splněné úkoly:\n")
@@ -165,10 +168,10 @@ Zpracováváš automatický přepis českého telefonního hovoru pro jeho úča
 
 Vrať:
 - title: výstižný název hovoru do 60 znaků, o čem se mluvilo; bez jména volajícího a bez slova „hovor“.
-- summary: 1–4 věty, co se řešilo a jak to dopadlo. O uživateli piš ve druhé osobě („Domluvili jste…“, „Pošlete…“), o druhé straně piš jménem, které je uvedené nahoře nebo zaznělo v hovoru. Nikdy nepiš „protistrana“ ani „druhá strana“; když jméno neznáš, piš „volající“ u příchozího a „volaný“ u odchozího hovoru. Totéž platí pro key_points a tasks.
+- summary: 1–4 věty, co se řešilo a jak to dopadlo. O uživateli piš ve druhé osobě („Domluvili jste…“, „Pošlete…“), o druhé straně piš jménem, které je uvedené nahoře nebo zaznělo v hovoru. Nikdy nepiš „protistrana“ ani „druhá strana“; když jméno neznáš, piš „volající“ u příchozího a „volaný“ u odchozího hovoru, u neznámého směru „druhý účastník“. Totéž platí pro key_points a tasks.
 - key_points: konkrétní fakta, která se hodí dohledat (částky, data, časy, jména, rozhodnutí). Neopakuj úkoly. Když nic takového nezaznělo, vrať prázdný seznam.
 - tasks: jen to, co někdo opravdu slíbil nebo co po něm druhý chtěl a on to neodmítl. Nepatří sem nezávazné úvahy, zdvořilosti, hotové věci ani to, co bylo vzápětí odvoláno. text začíná slovesem v infinitivu a dává smysl i bez přepisu. owner: me = má to udělat uživatel, other = druhá strana, unknown = není jasné kdo.
-  due: datum ve tvaru RRRR-MM-DD, jen když v hovoru zaznělo; relativní údaje („příští úterý“, „do pondělí“) najdi v kalendáři nahoře: „v úterý“ je nejbližší úterý po hovoru, „příští úterý“ úterý v příštím týdnu. Jinak null.
+  due: datum ve tvaru RRRR-MM-DD, jen když v hovoru zaznělo; relativní údaje („příští úterý“, „do pondělí“) najdi v kalendáři nahoře: „v úterý“ je nejbližší úterý po hovoru, „příští úterý“ úterý v příštím týdnu; co v kalendáři není („za měsíc“), spočítej od začátku hovoru. Jinak null.
   time: hodina ve tvaru HH:MM, jen když u termínu zazněla. Jinak null.
   Úkol je i domluvená schůzka, návštěva nebo hovor („Sejít se s Petrem Malým v kanceláři“); owner je me.
   Když jsou před přepisem uvedené už splněné úkoly a z hovoru pořád plynou, vrať je také, s doslova stejným textem a ownerem; stejný úkol nevracej podruhé jinými slovy.

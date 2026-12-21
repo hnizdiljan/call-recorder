@@ -103,7 +103,9 @@ class SettingsOverviewTest {
     fun olderCallsAskOnlyWhenPaid() {
         assertTrue("0,10 USD" in olderCallsCost(azure)!!)
         assertTrue("0,19 USD" in olderCallsCost(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k"))!!)
-        assertNull(olderCallsCost(azure.copy(transcriptService = TranscriptService.LOCAL)))
+        assertTrue("obě strany stojí dvakrát tolik i u Gemini", "0,38 USD" in olderCallsCost(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k"))!!)
+        assertTrue("shrnutí je placené i u přepisu v telefonu", "do Azure" in olderCallsCost(azure.copy(transcriptService = TranscriptService.LOCAL))!!)
+        assertNull(olderCallsCost(AzureSettings(transcriptService = TranscriptService.LOCAL)))
         assertNull("bez připojení se nic nespustí", olderCallsCost(AzureSettings()))
     }
 
@@ -122,8 +124,8 @@ class SettingsOverviewTest {
     fun restoreAndModelTextsAreAccurate() {
         assertEquals(listOf("Zbývá 1 hovor", "Zbývají 3 hovory", "Zbývá 5 hovorů"), listOf(1, 3, 5).map(::restoreLeftText))
         val model = LocalModels.all.first()
-        assertEquals("Přepis v telefonu bez něj nepůjde. Znovu se stáhne ${sizeLabel(model.bytes)}.", deleteModelText(model, chosen = true))
-        assertEquals("Znovu se stáhne ${sizeLabel(model.bytes)}.", deleteModelText(model, chosen = false))
+        assertEquals("Přepis v telefonu bez něj nepůjde. Pro další použití ho budete muset znovu stáhnout (${sizeLabel(model.bytes)}).", deleteModelText(model, chosen = true))
+        assertEquals("Pro další použití ho budete muset znovu stáhnout (${sizeLabel(model.bytes)}).", deleteModelText(model, chosen = false))
     }
 
     @Test

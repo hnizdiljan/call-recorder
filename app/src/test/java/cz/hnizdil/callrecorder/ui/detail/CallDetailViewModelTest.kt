@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.recording.FakeCallDao
 import cz.hnizdil.callrecorder.recording.FakeFinalizer
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -53,10 +54,10 @@ class CallDetailViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() { Dispatchers.resetMain(); db.close() }
 
-    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer()) = CallDetailViewModel(
+    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer(), settings: AzureSettings = AzureSettings("https://a", "k", "m")) = CallDetailViewModel(
         id, FakeCallDao(), CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
         requestTranscript = { id, _ -> requested += id }, requestSummary = { id, _ -> summaryRequested += id },
-        clearNotifications = { cleared += it },
+        clearNotifications = { cleared += it }, settings = kotlinx.coroutines.flow.flowOf(settings),
     )
 
     private fun call(audio: String? = null, wav: String? = null) = CallEntity(
@@ -129,6 +130,9 @@ class CallDetailViewModelTest {
         viewModel(id).swapSpeakers().join()
         assertEquals(false, transcripts.observePhrases(id).first { !it.single().isMe }.single().isMe)
         // „Moje“ úkoly a úkoly druhé strany se tím také prohodily.
+        assertEquals(listOf(id), summaryRequested)
+        // Bez Azure by hotové shrnutí jen nahradila chyba.
+        viewModel(id, settings = AzureSettings()).swapSpeakers().join()
         assertEquals(listOf(id), summaryRequested)
     }
 
@@ -205,7 +209,7 @@ class CallDetailViewModelTest {
     fun sendingNamesTheRecipient() {
         assertTrue("Googlu" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = true))
         assertFalse("Googlu" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = false))
-        assertTrue(sendingText(Action.SUMMARIZE_PRIVATE, gemini = true).startsWith("Text přepisu se pošle do Azure"))
+        assertTrue(sendingText(Action.SUMMARIZE_PRIVATE, gemini = true).startsWith("Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure"))
     }
 
     /** Model pro přepis v telefonu ještě není: hovor ve frontě řekne, že čeká na něj. */
@@ -213,6 +217,7 @@ class CallDetailViewModelTest {
     fun queuedInPhoneWaitsForModel() {
         val queued = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.QUEUED)
         assertEquals("Přepíše se, až se stáhne model", progress(queued, false, false, inPhone = true, canTranscribe = false)!!.text)
+        assertNull("ruční pokus čeká, i když Azure připojený není", progress(queued, false, false, canTranscribe = false)!!.action)
     }
 
     /** Opakování nepovedeného shrnutí soukromého hovoru se nejdřív zeptá; obyčejné „Zkusit znovu“ by ho tiše poslalo. */
@@ -252,7 +257,7 @@ class CallDetailViewModelTest {
         val failed = private.copy(transcriptStatus = StepStatus.FAILED)
         assertEquals(Action.TRANSCRIBE_PRIVATE, progress(failed, false, false)?.action)
         assertEquals("v telefonu se nic neposílá", Action.RETRY_TRANSCRIPT, progress(failed, false, false, inPhone = true)?.action)
-        assertEquals("odeslání už je potvrzené", Action.RETRY_TRANSCRIPT, progress(failed.copy(sendApproved = true), false, false)?.action)
+        assertEquals("odeslání už je potvrzené", Action.RETRY_TRANSCRIPT, progress(failed.copy(sendApproved = true), false, false, mayHear = true)?.action)
         val transcribed = private.copy(transcriptStatus = StepStatus.DONE)
         assertEquals(Action.SUMMARIZE_PRIVATE, progress(transcribed, true, false)?.action)
         assertEquals("shrnutí dělá vždy Azure", Action.SUMMARIZE_PRIVATE, progress(transcribed, true, false, inPhone = true)?.action)

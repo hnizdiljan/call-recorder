@@ -71,7 +71,7 @@ class TranscriptionProcessor(
     }
 
     /** Hovor, který nesmí z telefonu, jde přepsat jen v telefonu. */
-    private fun forbidden(call: CallEntity, settings: AzureSettings) = call.mustNotLeave && !settings.transcribesLocally
+    private fun forbidden(call: CallEntity, settings: AzureSettings) = !settings.mayHear(call)
 
     /** Po dokončení nahrávky; tiché nahrávky se neposílají, jejich přepis by byl zbytečný. */
     suspend fun startAfterRecording(callId: Long) {
@@ -108,7 +108,7 @@ class TranscriptionProcessor(
         val call = calls.getById(callId) ?: return@withContext
         if (settings.transcribes && forbidden(call, settings)) {
             if (!approve) return@withContext
-            transcripts.approve(callId)
+            transcripts.approveAudio(callId, settings.recipient(call))
         }
         if (transcripts.setStatus(callId, StepStatus.QUEUED, null) == 1) queueFor(settings).enqueue(callId, restart = true)
     }

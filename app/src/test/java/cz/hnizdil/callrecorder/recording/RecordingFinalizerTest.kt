@@ -34,9 +34,11 @@ class RecordingFinalizerTest {
     private val encoder = object : AudioEncoder {
         var failWith: Exception? = null
         var onEncode: () -> Unit = {}
+        var beforeRead: () -> Unit = {}
         var samples = shortArrayOf()
         override fun encode(source: PcmSource, out: File) {
             failWith?.let { throw it }
+            beforeRead()
             samples = source.readAll()
             onEncode()
             out.writeBytes(byteArrayOf(1, 2, 3))
@@ -494,6 +496,55 @@ class RecordingFinalizerTest {
         }
     }
 
+    /** Nenahrávaný kontakt jen zazvonil během schůzky (nebo hovoru ze skrytého čísla): nahrávka patří někomu jinému. */
+    @Test
+    fun ringingContactDoesNotDeleteAnotherCall() = runTest {
+        nameRules["Maminka"] = PrivacyRule.NO_RECORD
+        suspend fun finalized(name: String, found: CallInfo, change: (CallEntity) -> CallEntity): CallEntity? {
+            info = found
+            val id = insertCall(loudWav("$name.wav"), "-20,-20")
+            dao.update(change(dao.getById(id)!!).copy(app = "com.whatsapp"))
+            finalizer.finalize(id)
+            return dao.getById(id)
+        }
+        val nothing = CallInfo(null, null, CallDirection.UNKNOWN)
+        val meeting = finalized("a", nothing) { it.copy(contactName = "Maminka", otherCallers = "Porada týmu") }
+        assertTrue("schůzka zůstane v telefonu", meeting!!.localOnly)
+        val hidden = finalized("b", CallInfo(null, null, CallDirection.INCOMING)) { it.copy(contactName = "Maminka") }
+        assertTrue("hovor ze skrytého čísla", hidden!!.localOnly)
+        val renamed = finalized("c", CallInfo(null, null, CallDirection.INCOMING)) { it.copy(contactName = "Kolega", otherCallers = "Maminka") }
+        assertTrue("soukromý hovor přejmenovalo další zvonění", renamed!!.localOnly)
+        nameRules.clear()
+        val free = finalized("d", nothing) { it.copy(contactName = "Kolega", otherCallers = "Porada týmu") }
+        assertFalse("bez pravidel se nic nemění", free!!.localOnly)
+    }
+
+    /** Volal nenahrávaný kontakt a do hovoru se přidal Petr: jeho část se nesmí smazat s ní. */
+    @Test
+    fun unrecordedContactJoinedByAnotherIsKept() = runTest {
+        rules["+420777"] = PrivacyRule.NO_RECORD
+        info = CallInfo("+420777", null, CallDirection.INCOMING, others = listOf(Caller("+420888", "Petr")))
+        val logged = insertCall(loudWav("a.wav"), "-20,-20")
+        finalizer.finalize(logged)
+        assertTrue(dao.getById(logged)!!.localOnly)
+        info = CallInfo("+420777", null, CallDirection.INCOMING)
+        val fromApp = insertCall(loudWav("b.wav"), "-20,-20")
+        dao.update(dao.getById(fromApp)!!.copy(phoneNumber = "+420777", otherCallers = "Petr"))
+        finalizer.finalize(fromApp)
+        assertTrue(dao.getById(fromApp)!!.localOnly)
+    }
+
+    /** Během schůzky v Teams se krátce mluvilo s nenahrávaným kontaktem: schůzka se kvůli tomu nesmí smazat. */
+    @Test
+    fun phoneCallDuringMeetingDoesNotDeleteTheMeeting() = runTest {
+        rules["+420111"] = PrivacyRule.NO_RECORD
+        info = CallInfo("+420111", null, CallDirection.INCOMING)
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(app = "com.microsoft.teams", contactName = "Porada týmu"))
+        finalizer.finalize(id)
+        assertTrue(dao.getById(id)!!.localOnly)
+    }
+
     /** Pravidlo přidané až po hovoru dosavadní nahrávky nemaže; platí to i při opakovaném zpracování. */
     @Test
     fun laterRuleDoesNotDeleteOldAppCall() = runTest {
@@ -511,8 +562,9 @@ class RecordingFinalizerTest {
         val wav = loudWav()
         val id = insertCall(wav, "-20,-20")
         val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { finalizer.finalize(id) }
-        encoder.onEncode = { job.cancel() }
+        encoder.beforeRead = { job.cancel() }
         job.join()
+        assertTrue("převod k poslechu dál nečte", encoder.samples.isEmpty())
         assertTrue(wav.exists())
         assertEquals(CallStatus.FINALIZING, dao.getById(id)!!.status)
         assertTrue("záloha se už nepřevádí", backup.samples.isEmpty())

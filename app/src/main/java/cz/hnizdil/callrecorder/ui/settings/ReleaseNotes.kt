@@ -11,6 +11,9 @@ val RELEASES = listOf(
         "0.9.0", LocalDate.of(2026, 12, 20),
         listOf(
             "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.",
+            "Soukromý hovor se odešle, až když to potvrdíte. Potvrzuje se i zahození nahrávky.",
+            "U přepisu a shrnutí je vidět přibližná cena a doplnění starších hovorů se na placené nejdřív zeptá.",
+            "Shrnutí lépe určí termíny a zná váš slovník. Otázky na hovory najdou odpověď i uprostřed dlouhého hovoru.",
             "Aplikace umí hovory i jen nahrávat, bez připojení ke službám. Zapnete to tamtéž.",
             "Hovor bez přepisu ukáže svůj průběh. Klepnutím si ho pustíte od kteréhokoli místa.",
             "Přepis po stranách se střídá jako skutečný rozhovor, už nejsou za sebou dlouhé bloky každé strany. Starší hovor opravíte v menu hovoru, Přepsat znovu.",

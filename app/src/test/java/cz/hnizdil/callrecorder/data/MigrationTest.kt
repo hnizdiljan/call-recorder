@@ -102,4 +102,13 @@ class MigrationTest {
         }
         assertFalse(call.localOnly)
     }
+
+    /** Dřívější souhlas neříkal, komu zvuk odejde; po převodu se aplikace zeptá znovu. */
+    @Test
+    fun version7ApprovalDoesNotCoverAudio() = runTest {
+        val call = upgradeFrom(7, listOf("UPDATE calls SET localOnly = 1, sendApproved = 1"))
+        assertEquals(true, call.sendApproved)
+        assertNull(call.audioTo)
+        assertNull(call.otherCallers)
+    }
 }

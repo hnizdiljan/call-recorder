@@ -65,7 +65,7 @@ fun downloadLine(state: DownloadState): String = when {
 
 /** Co smazání modelu znamená; [chosen] = přepisuje se právě jím. */
 fun deleteModelText(model: LocalModel, chosen: Boolean): String =
-    (if (chosen) "Přepis v telefonu bez něj nepůjde. " else "") + "Znovu se stáhne ${sizeLabel(model.bytes)}."
+    (if (chosen) "Přepis v telefonu bez něj nepůjde. " else "") + "Pro další použití ho budete muset znovu stáhnout (${sizeLabel(model.bytes)})."
 
 /** Výběr a stažení modelu pro přepis přímo v telefonu. */
 @Composable

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -94,7 +95,7 @@ fun Panel(modifier: Modifier = Modifier, selected: Boolean = false, content: @Co
 fun Pill(text: String, checked: Boolean, alert: Boolean? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        checked = checked, onCheckedChange = { onClick() }, shape = CircleShape,
+        checked = checked, onCheckedChange = { onClick() }, shape = RoundedCornerShape(18.dp),
         color = when { alert == true -> scheme.errorContainer; checked -> scheme.primaryContainer; else -> scheme.surfaceContainer },
         contentColor = when { alert == true -> scheme.onErrorContainer; checked -> scheme.onPrimaryContainer; else -> scheme.onSurfaceVariant },
     ) {

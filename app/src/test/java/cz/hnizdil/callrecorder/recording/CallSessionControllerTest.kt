@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.recording
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
@@ -363,6 +364,60 @@ class CallSessionControllerTest {
         now = 500_000L
         c.onCallState(OFFHOOK)
         assertNull(dao.rows.values.last().app)
+    }
+
+    /** Během schůzky zazvoní WhatsApp: jméno se přepíše, ale kdo byl v hovoru před tím, se nesmí ztratit. */
+    @Test
+    fun anotherAppCallKeepsTheFirstCaller() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        c.onAppCall(teams)
+        assertNull("jeden volající", dao.rows.values.single().otherCallers)
+        c.onAppCall(AppCall("com.whatsapp", "Eva"))
+        assertEquals("Porada týmu", dao.rows.values.single().otherCallers)
+        c.onAppCall(teams)
+        assertEquals("Porada týmu\nEva", dao.rows.values.single().otherCallers)
+    }
+
+    /** Jméno doplněné k témuž hovoru není další volající. */
+    @Test
+    fun lateNameIsNotAnotherCaller() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        c.onAppCall(AppCall("com.microsoft.teams", null))
+        c.onAppCall(teams)
+        assertNull(dao.rows.values.single().otherCallers)
+        c.onAppCall(AppCall("com.whatsapp", null))
+        c.onAppCall(AppCall("com.whatsapp", "Eva"))
+        assertEquals("Porada týmu", dao.rows.values.single().otherCallers)
+    }
+
+    /** Jen zazvonění nedokazuje, s kým hovor byl: jisté je až upozornění hned po zvednutí. */
+    @Test
+    fun ringAloneDoesNotProveTheCaller() = runTest {
+        val (_, c) = controller()
+        c.onAppCall(teams)
+        c.onCallState(OFFHOOK)
+        assertEquals("možná odmítnutý hovor před tímto", listOf(""), dao.rows.values.last().alsoCalled)
+        c.onAppCall(teams)
+        assertEquals("aplikace hovor potvrdila", emptyList<String>(), dao.rows.values.last().alsoCalled)
+        c.onCallState(IDLE)
+        c.onCallState(OFFHOOK)
+        now += 60_000L
+        c.onAppCall(AppCall("com.whatsapp", "Eva"))
+        assertEquals("zvonění uprostřed neznámého hovoru", listOf(""), dao.rows.values.last().alsoCalled)
+    }
+
+    /** Během běžného hovoru se ozval někdo přes aplikaci: jméno hovoru zůstává, ale ví se o něm. */
+    @Test
+    fun appCallerDuringPhoneCallIsRemembered() = runTest {
+        caller = FakeCaller()
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        c.onAppCall(AppCall("com.whatsapp", "Eva"))
+        val row = dao.rows.values.single()
+        assertEquals("Jan", row.contactName)
+        assertEquals(listOf("Eva"), row.alsoCalled)
     }
 
     /** Běžný hovor s číslem: upozornění jiné aplikace ho nepřejmenuje. */

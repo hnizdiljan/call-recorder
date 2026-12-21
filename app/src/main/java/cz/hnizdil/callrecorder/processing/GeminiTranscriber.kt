@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.audioMimeType
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
@@ -20,6 +21,13 @@ private const val GEMINI_LIMIT_SEC = 15 * 60
 fun usesGemini(settings: AzureSettings, durationSec: Int?): Boolean =
     settings.transcriptService == TranscriptService.GEMINI && settings.geminiKey.isNotEmpty() &&
         durationSec != null && durationSec < GEMINI_LIMIT_SEC
+
+/** Smí zvuk hovoru tam, kde se teď přepisuje? Souhlas u soukromého platí jen pro službu, kterou uživatel viděl v dotazu. */
+fun AzureSettings.mayHear(call: CallEntity): Boolean = transcribesLocally || !call.localOnly || call.audioTo == recipient(call)
+
+/** Služba, která dostane zvuk hovoru, když se nepřepisuje v telefonu. */
+fun AzureSettings.recipient(call: CallEntity): TranscriptService =
+    if (usesGemini(this, call.durationSec)) TranscriptService.GEMINI else TranscriptService.AZURE
 
 /** Přepis přes Gemini Transcribe. Google nahrávku ani přepis neukládá (`store: false`). */
 class GeminiTranscriber(

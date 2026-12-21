@@ -166,7 +166,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
             )
             ServiceOption(
-                "Gemini", "Asi 0,19 USD za hodinu. Nahrávky dostane Google. Hovory od 15 minut přepíše Azure.",
+                "Gemini", geminiText(settings),
                 selected = settings.activeService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
                 onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
             )
@@ -235,7 +235,8 @@ private fun OlderCalls(container: AppContainer) {
     val settings = container.azureStore.settings.collectAsStateWithLifecycle(null).value
     val inPhone = settings?.transcribesLocally == true
     val cost = settings?.let(::olderCallsCost)
-    val missing by remember(inPhone) { container.database.summaryDao().observeMissingCount(inPhone) }.collectAsStateWithLifecycle(0)
+    val summarizes = settings?.isConfigured == true
+    val missing by remember(inPhone, summarizes) { container.database.summaryDao().observeMissingCount(inPhone, summarizes || !inPhone) }.collectAsStateWithLifecycle(0)
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
@@ -246,7 +247,7 @@ private fun OlderCalls(container: AppContainer) {
         scope.launch {
             message = when (val count = container.processMissing()) {
                 null -> if (container.azureStore.current().transcribesLocally) "Nejdřív stáhněte model." else "Nejdřív připojte Azure."
-                else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. Během několika minut budou hotové."
+                else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. " + olderCallsWhen(container.azureStore.current())
             }
             busy = false
         }

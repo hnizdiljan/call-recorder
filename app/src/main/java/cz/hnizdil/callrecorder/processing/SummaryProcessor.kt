@@ -22,17 +22,21 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
- * Kdo z ostatních mluví v které větě, když je jich v hovoru víc; prázdné = druhá strana je jeden člověk. Kdo řekl
- * jen pár slov, je spíš chyba rozpoznání hlasu.
+ * Kdo z ostatních mluví v které větě, když je jich v hovoru víc; prázdné = druhá strana je jeden člověk. Komu patří jen
+ * pár vět nebo malý díl hovoru, je spíš chyba rozpoznání hlasu.
  */
 private fun participants(phrases: List<PhraseEntity>): List<Int?> {
-    val others = phrases.filter { !it.isMe && it.speaker != null }.groupingBy { it.speaker!! }.eachCount().filterValues { it >= MIN_SENTENCES }.keys
+    val counts = phrases.filter { !it.isMe && it.speaker != null }.groupingBy { it.speaker!! }.eachCount()
+    val others = counts.filterValues { it >= (counts.values.sum() * MIN_PERCENT / 100).coerceIn(MIN_SENTENCES, ENOUGH_SENTENCES) }.keys
     if (others.size < 2) return emptyList()
     val numbers = others.withIndex().associate { (i, speaker) -> speaker to i + 1 }
     return phrases.map { if (it.isMe) null else numbers[it.speaker] }
 }
 
 private const val MIN_SENTENCES = 3
+private const val MIN_PERCENT = 12
+/** Tolik vět už na schůzce řekne i ten, kdo mluví málo. */
+private const val ENOUGH_SENTENCES = 8
 
 interface SummaryNotifier {
     fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int)
@@ -58,7 +62,7 @@ class SummaryProcessor(
         // Shrnutí vždy opouští telefon; soukromý hovor ho dostane, jen když to uživatel výslovně potvrdil.
         if (calls.getById(callId)?.mustNotLeave == true) {
             if (!approve) return@withContext
-            transcripts.approve(callId)
+            transcripts.approveText(callId)
         }
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
             scheduler.enqueue(callId, restart = true)
@@ -97,6 +101,7 @@ class SummaryProcessor(
                 Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
                 summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
                 speakersKnown = speakersKnown(phrases, call.micMode),
+                inApp = call.app != null,
                 voices = if (call.app == null) emptyList() else participants(phrases),
                 vocabulary = settings.vocabulary,
             )

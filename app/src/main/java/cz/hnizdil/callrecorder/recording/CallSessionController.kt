@@ -4,6 +4,8 @@ import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.alsoCalled
+import cz.hnizdil.callrecorder.data.withAlsoCalled
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -19,7 +21,8 @@ interface RecordingNotifier {
     /** V produkci startForeground(type MICROPHONE) – volá se PŘED spuštěním záznamu. */
     fun showRecording(callId: Long)
     fun hideRecording()
-    fun showFailure(message: String)
+    /** [saved]: část hovoru se nahrála a je v seznamu. */
+    fun showFailure(message: String, saved: Boolean = false)
     fun showSilent(callId: Long)
     fun showHeadset()
 }
@@ -89,12 +92,13 @@ class CallSessionController(
         notifier.hideRecording()
         // Řádek zůstal RECORDING/FINALIZING – finalizace zachrání, co se nahrálo.
         if (id != null) runCatching { finalizer.enqueue(id) }
-        notifier.showFailure("Nahrávání se přerušilo. Co se stihlo nahrát, najdete v seznamu hovorů.")
+        if (id != null) notifier.showFailure("Nahrávání se přerušilo. Co se stihlo nahrát, najdete v seznamu hovorů.", saved = true)
+        else notifier.showFailure("Nahrávání se nepodařilo spustit (${e.javaClass.simpleName})")
     }
 
     /**
      * Upozornění aplikace na hovor (Teams, Messenger…). Přijde při vyzvánění, nebo až během hovoru;
-     * běžný hovor s číslem nepřepíše.
+     * běžný hovor s číslem nepřepíše. Platí poslední; všichni ostatní zůstanou v [CallEntity.alsoCalled].
      */
     suspend fun onAppCall(call: AppCall) = mutex.withLock {
         val id = currentCallId
@@ -106,10 +110,14 @@ class CallSessionController(
     }
 
     private fun withApp(row: CallEntity, call: AppCall): CallEntity? {
-        if (row.phoneNumber != null) return null
+        if (row.phoneNumber != null) return row.withAlsoCalled(row.alsoCalled + call.name.orEmpty()).takeIf { it != row }
+        // Upozornění hned po zvednutí patří k nahrávce. Později mohl jen někdo další zazvonit do hovoru, který se neohlásil.
+        val confirmed = clock() - row.startedAt <= CONFIRM_MS
         val name = call.name ?: row.contactName.takeIf { row.app == call.app }
-        if (row.app == call.app && row.contactName == name) return null
-        return row.copy(app = call.app, contactName = name)
+        val others = if (confirmed && row.app == call.app && row.alsoCalled == UNCONFIRMED) emptyList() else row.alsoCalled
+        if (row.app == call.app && row.contactName == name) return row.withAlsoCalled(others).takeIf { it != row }
+        val replaced = row.contactName.orEmpty().takeIf { row.app != null && (row.app != call.app || row.contactName != null) }
+        return row.copy(app = call.app, contactName = name).withAlsoCalled(others + (replaced?.let(::listOf) ?: if (confirmed) emptyList() else UNCONFIRMED))
     }
 
     suspend fun discardCurrent() = mutex.withLock {
@@ -147,7 +155,10 @@ class CallSessionController(
         )
         val id = dao.insert(row)
         // Hovor z aplikace ohlásila už při vyzvánění; starší upozornění patří jinému hovoru.
-        pendingApp?.takeIf { (_, at) -> startedAt - at <= APP_CALL_MS }?.let { (call, _) -> withApp(row.copy(id = id), call)?.let { dao.update(it) } }
+        // Než ho aplikace potvrdí, mohl i ten čerstvý odmítnutý hovor patřit někomu jinému.
+        pendingApp?.takeIf { (_, at) -> startedAt - at <= APP_CALL_MS }?.let { (call, _) ->
+            withApp(row.copy(id = id), call)?.let { dao.update(it.withAlsoCalled(UNCONFIRMED)) }
+        }
         pendingApp = null
         notifier.showRecording(id)
         val usedMic = try {
@@ -179,7 +190,10 @@ class CallSessionController(
             val who = runCatching { caller?.identify() }.getOrNull()?.takeIf { it.number != null } ?: return@launch
             mutex.withLock {
                 // Běžný hovor s číslem: upozornění jiné aplikace k němu nepatří.
-                if (currentCallId == id) dao.getById(id)?.let { dao.update(it.copy(phoneNumber = who.number, contactName = who.name, app = null)) }
+                if (currentCallId == id) dao.getById(id)?.let {
+                    val others = if (it.app == null) it.alsoCalled else it.alsoCalled - UNCONFIRMED.toSet() + it.contactName.orEmpty()
+                    dao.update(it.copy(phoneNumber = who.number, contactName = who.name, app = null).withAlsoCalled(others))
+                }
             }
         }
         if (method != SpeakerMethod.OFF && !direct) {
@@ -215,7 +229,7 @@ class CallSessionController(
         }
         currentCallId = null
         notifier.hideRecording()
-        interruption?.let(notifier::showFailure)
+        interruption?.let { notifier.showFailure(it, saved = true) }
         finalizer.enqueue(id)
     }
 
@@ -224,5 +238,9 @@ class CallSessionController(
         const val STATE_OFFHOOK = 2
         /** Vyzvánění trvá nejvýš minutu, s rezervou. */
         private const val APP_CALL_MS = 120_000L
+        /** Do kdy po zvednutí ukáže aplikace upozornění na probíhající hovor. */
+        private const val CONFIRM_MS = 15_000L
+        /** Kromě známého jména mohl být v hovoru kdokoli. */
+        private val UNCONFIRMED = listOf("")
     }
 }
