@@ -143,7 +143,8 @@ class RestoreProcessor(
         val saved = there.data[startedAt]?.let { CallBackup.parse(drive.readText(token, it.id)) }?.copy(startedAt = startedAt)
             ?: CallBackup.fromFileName(startedAt, (there.audio[startedAt] ?: there.data[startedAt])?.name.orEmpty())
         // Kontakt mohl být mezitím označený za soukromý.
-        backups.insertRestored(saved.call(localOnly = ruleFor(saved.number, saved.name) != null), saved)
+        val people = listOf(saved.number to saved.name) + saved.alsoCalled.filter { it.isNotEmpty() }.map { it to it }
+        backups.insertRestored(saved.call(localOnly = people.any { (number, name) -> ruleFor(number, name) != null }), saved)
     }
 
     /** false = stažený soubor neodpovídá tomu na Disku. */

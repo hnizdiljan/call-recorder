@@ -110,11 +110,18 @@ class CallSessionController(
     }
 
     private fun withApp(row: CallEntity, call: AppCall): CallEntity? {
-        if (row.phoneNumber != null) return row.withAlsoCalled(row.alsoCalled + call.name.orEmpty()).takeIf { it != row }
-        // Upozornění hned po zvednutí patří k nahrávce. Později mohl jen někdo další zazvonit do hovoru, který se neohlásil.
-        val confirmed = clock() - row.startedAt <= CONFIRM_MS
+        if (row.phoneNumber != null) {
+            // Zvonění beze jména se běžného hovoru netýká; přijatý hovor beze jména znamená, že se mluvilo s někým neznámým.
+            val who = call.name ?: "".takeIf { call.ongoing } ?: return null
+            return row.withAlsoCalled(row.alsoCalled + who).takeIf { it != row }
+        }
+        // Jen upozornění na probíhající hovor hned po zvednutí dokazuje, čí nahrávka je. Jindy mohl někdo pouze
+        // zazvonit do hovoru, který se neohlásil.
+        val confirmed = call.ongoing && clock() - row.startedAt <= CONFIRM_MS
         val name = call.name ?: row.contactName.takeIf { row.app == call.app }
-        val others = if (confirmed && row.app == call.app && row.alsoCalled == UNCONFIRMED) emptyList() else row.alsoCalled
+        // Upozornění beze jména nepotvrdí jméno, které je jen ze zvonění.
+        val sure = confirmed && (call.name != null || row.contactName == null)
+        val others = if (sure && row.app == call.app && row.alsoCalled == UNCONFIRMED) emptyList() else row.alsoCalled
         if (row.app == call.app && row.contactName == name) return row.withAlsoCalled(others).takeIf { it != row }
         val replaced = row.contactName.orEmpty().takeIf { row.app != null && (row.app != call.app || row.contactName != null) }
         return row.copy(app = call.app, contactName = name).withAlsoCalled(others + (replaced?.let(::listOf) ?: if (confirmed) emptyList() else UNCONFIRMED))
@@ -191,7 +198,7 @@ class CallSessionController(
             mutex.withLock {
                 // Běžný hovor s číslem: upozornění jiné aplikace k němu nepatří.
                 if (currentCallId == id) dao.getById(id)?.let {
-                    val others = if (it.app == null) it.alsoCalled else it.alsoCalled - UNCONFIRMED.toSet() + it.contactName.orEmpty()
+                    val others = if (it.app == null) it.alsoCalled else it.alsoCalled - UNCONFIRMED.toSet() + listOfNotNull(it.contactName)
                     dao.update(it.copy(phoneNumber = who.number, contactName = who.name, app = null).withAlsoCalled(others))
                 }
             }

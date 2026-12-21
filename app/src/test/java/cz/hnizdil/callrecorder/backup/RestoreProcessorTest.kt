@@ -77,14 +77,14 @@ class RestoreProcessorTest {
     @Before fun start() { server.dispatcher = drive; server.start() }
     @After fun stop() { server.close(); old.db.close(); new.db.close() }
 
-    private suspend fun backedUpCall(day: Long = 99, name: String? = "Jan Novák", transcript: Boolean = true): CallEntity {
+    private suspend fun backedUpCall(day: Long = 99, name: String? = "Jan Novák", transcript: Boolean = true, alsoCalled: String? = null): CallEntity {
         old.root.mkdirs()
         val id = old.db.callDao().insert(
             CallEntity(
                 startedAt = day * DAY, endedAt = day * DAY + 60_000, durationSec = 60, phoneNumber = "+420777123456", contactName = name,
                 direction = CallDirection.INCOMING, audioPath = File(old.root, "a$day.m4a").apply { writeText("zvuk $day") }.path,
                 audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF, status = CallStatus.RECORDED,
-                levelsCsv = "-20,-30", micMode = MicMode.DIRECT,
+                levelsCsv = "-20,-30", micMode = MicMode.DIRECT, otherCallers = alsoCalled,
             ),
         )
         if (transcript) {
@@ -157,6 +157,16 @@ class RestoreProcessorTest {
         rules["Jan Novák"] = PrivacyRule.LOCAL_ONLY
         new.restoreAll()
         assertTrue(new.calls().single().localOnly)
+    }
+
+    /** Soukromý se kontakt stal až po záloze a do hovoru se jen přidal; obnova ho nesmí pustit dál. */
+    @Test
+    fun callJoinedByPrivateContactStaysPrivate() = runBlocking {
+        backedUpCall(alsoCalled = "Maminka")
+        rules["Maminka"] = PrivacyRule.LOCAL_ONLY
+        new.restoreAll()
+        assertTrue(new.calls().single().localOnly)
+        assertEquals("Maminka", new.calls().single().otherCallers)
     }
 
     private fun isAudio(path: String) = drive.items.any { path.endsWith("/" + it.id) && it.mime == "audio/mp4" }

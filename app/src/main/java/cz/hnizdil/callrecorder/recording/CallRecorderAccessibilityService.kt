@@ -203,6 +203,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             isCall = notification.category == Notification.CATEGORY_CALL || notification.extras.containsKey(Notification.EXTRA_CALL_TYPE),
             person = notification.extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)?.name,
             title = notification.extras.getCharSequence(Notification.EXTRA_TITLE),
+            ongoing = notification.extras.getInt(Notification.EXTRA_CALL_TYPE) == Notification.CallStyle.CALL_TYPE_ONGOING,
         ) ?: return
         scope.launch { runCatching { controller.onAppCall(call) } }
     }

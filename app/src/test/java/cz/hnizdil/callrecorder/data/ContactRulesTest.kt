@@ -118,6 +118,10 @@ class ContactRulesTest {
         assertTrue("Maminka má pravidlo dál", calls.getById(id)!!.localOnly)
         rules.set("Maminka", listOf("777"), null)
         assertFalse(calls.getById(id)!!.localOnly)
+        calls.update(calls.getById(id)!!.copy(otherCallers = "+420777111222"))
+        rules.set("Máma", listOf("777 111 222"), PrivacyRule.LOCAL_ONLY)
+        assertTrue("číslo bez jména", calls.getById(id)!!.localOnly)
+        rules.set("Máma", emptyList(), null)
         // Kdo se ohlásil, se neví: dokud nějaké pravidlo je, hovor zůstává v telefonu.
         calls.update(calls.getById(id)!!.copy(otherCallers = "", localOnly = true))
         rules.set("Eva", listOf("999"), PrivacyRule.LOCAL_ONLY)

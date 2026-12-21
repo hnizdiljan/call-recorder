@@ -8,6 +8,7 @@ import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.sameNumber
+import cz.hnizdil.callrecorder.data.withAlsoCalled
 import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -156,8 +157,17 @@ class RecordingFinalizer(
         null
     }
 
-    /** Číslo, které telefon ukázal během hovoru, patří k nahrávce určitě; výpis ho jen doplňuje. */
-    private fun CallEntity.with(info: CallInfo) =
+    /**
+     * Číslo, které telefon ukázal během hovoru, patří k nahrávce určitě; výpis ho jen doplňuje. Další lidé z výpisu
+     * a přepsané jméno z aplikace se uloží také, ať se na ně vztahuje i pravidlo změněné později.
+     */
+    private fun CallEntity.with(info: CallInfo): CallEntity {
+        val known = named(info)
+        val more = others(this, info).flatMap { listOfNotNull(it.name, it.number) } + listOfNotNull(contactName.takeIf { it != known.contactName })
+        return known.withAlsoCalled(alsoCalled + more)
+    }
+
+    private fun CallEntity.named(info: CallInfo) =
         if (phoneNumber != null) copy(
             contactName = contactName ?: info.contactName.takeIf { info.number != null && sameNumber(info.number, phoneNumber) }, direction = info.direction,
         )
@@ -188,7 +198,7 @@ class RecordingFinalizer(
             rule != null -> rule
             call.localOnly -> PrivacyRule.LOCAL_ONLY
             others.any { ruleFor(it.number, it.name) != null } -> PrivacyRule.LOCAL_ONLY
-            call.alsoCalled.any { if (it.isEmpty()) anyRules() else ruleFor(null, it) != null } -> PrivacyRule.LOCAL_ONLY
+            call.alsoCalled.any { if (it.isEmpty()) anyRules() else ruleFor(it, it) != null } -> PrivacyRule.LOCAL_ONLY
             call.phoneNumber == null && (info == null || !info.certain) && anyRules() -> PrivacyRule.LOCAL_ONLY
             else -> null
         }

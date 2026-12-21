@@ -9,7 +9,9 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.data.withAlsoCalled
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -41,6 +43,8 @@ data class CallBackup(
     val tasks: List<Task> = emptyList(),
     /** Aplikace, přes kterou hovor šel (Teams…). */
     val app: String? = null,
+    /** Kdo další mohl být v nahrávce. */
+    val alsoCalled: List<String> = emptyList(),
 ) {
     @Serializable
     data class Phrase(
@@ -65,7 +69,7 @@ data class CallBackup(
         transcriptStatus = if (phrases.isEmpty()) StepStatus.NONE else StepStatus.DONE,
         summaryStatus = if (summary == null) StepStatus.NONE else StepStatus.DONE,
         backupStatus = StepStatus.DONE, localOnly = localOnly, app = app,
-    )
+    ).withAlsoCalled(alsoCalled)
 
     fun phrases(callId: Long) = phrases.map { PhraseEntity(0, callId, it.speaker, it.isMe, it.startMs, it.durationMs, it.text, it.corrected, it.uncertain) }
     fun summary(callId: Long) = summary?.let { SummaryEntity(callId, it.title, it.text, it.keyPoints) }
@@ -82,7 +86,7 @@ data class CallBackup(
             phrases.map { Phrase(it.speaker, it.isMe, it.startMs, it.durationMs, it.text, it.correctedText, it.uncertain) },
             summary?.let { Summary(it.title, it.summary, it.keyPoints) },
             tasks.map { Task(it.text, it.owner, it.due, it.time, it.done) },
-            call.app,
+            call.app, call.alsoCalled,
         )
 
         /** null, když soubor někdo přepsal něčím jiným. */

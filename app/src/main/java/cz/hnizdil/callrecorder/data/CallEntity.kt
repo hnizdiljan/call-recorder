@@ -59,8 +59,8 @@ data class CallEntity(
 )
 
 /**
- * Kdo další se během nahrávky ohlásil z aplikací pro volání; prázdné jméno = neví se kdo. Jestli byl opravdu slyšet,
- * se nepozná: nahrávka se proto kvůli pravidlu jednoho z nich nemaže a nikam sama neodejde.
+ * Kdo další mohl být v nahrávce: jména a čísla z upozornění aplikací pro volání a z výpisu hovorů; prázdné = neví se
+ * kdo. Jestli byl opravdu slyšet, se vždy nepozná: nahrávka se proto kvůli pravidlu jednoho z nich nemaže a nikam sama neodejde.
  */
 val CallEntity.alsoCalled: List<String> get() = otherCallers?.split('\n').orEmpty()
 

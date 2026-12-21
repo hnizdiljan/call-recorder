@@ -20,7 +20,7 @@ class ContactRules(private val dao: ContactRuleDao, private val calls: CallDao) 
     suspend fun any(): Boolean = dao.all().isNotEmpty()
 
     private fun ContactRule.concerns(call: CallEntity) =
-        matches(call.phoneNumber, call.contactName) || call.alsoCalled.any { it.isNotEmpty() && matches(null, it) }
+        matches(call.phoneNumber, call.contactName) || call.alsoCalled.any { matches(it, it) }
 
     /**
      * Nastaví pravidlo člověku i jeho uloženým hovorům; null = zase se zpracovává všechno. Pravidla ostatních nechá být,

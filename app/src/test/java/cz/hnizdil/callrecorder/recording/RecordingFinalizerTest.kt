@@ -5,6 +5,7 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -532,6 +533,17 @@ class RecordingFinalizerTest {
         dao.update(dao.getById(fromApp)!!.copy(phoneNumber = "+420777", otherCallers = "Petr"))
         finalizer.finalize(fromApp)
         assertTrue(dao.getById(fromApp)!!.localOnly)
+    }
+
+    /** Kdo se přidal podle výpisu hovorů, se uloží: pravidlo pro něj může přibýt nebo se změnit až po hovoru. */
+    @Test
+    fun peopleFromCallLogAreRemembered() = runTest {
+        info = CallInfo("+420777", "Jan", CallDirection.INCOMING, others = listOf(Caller("+420888", "Maminka"), Caller(null, null)))
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(app = "com.whatsapp", contactName = "Eva"))
+        finalizer.finalize(id)
+        assertEquals("Jan", dao.getById(id)!!.contactName)
+        assertEquals(listOf("Maminka", "+420888", "Eva"), dao.getById(id)!!.alsoCalled)
     }
 
     /** Během schůzky v Teams se krátce mluvilo s nenahrávaným kontaktem: schůzka se kvůli tomu nesmí smazat. */

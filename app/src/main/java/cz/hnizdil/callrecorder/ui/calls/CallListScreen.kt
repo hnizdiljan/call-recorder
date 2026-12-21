@@ -209,7 +209,8 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
             }
             val progress = call.statusLabel.takeIf { !call.failed }
             Text(
-                listOf(call.app?.let(AppCalls::label).orEmpty(), call.duration, progress.orEmpty()).filter { it.isNotEmpty() }.joinToString(", "),
+                listOf(call.app?.let(AppCalls::label).orEmpty(), call.duration, progress.orEmpty()).filter { it.isNotEmpty() }
+                    .mapIndexed { i, part -> if (i > 0 && part == progress) part.replaceFirstChar(Char::lowercase) else part }.joinToString(", "),
                 Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = quiet,
             )
             if (call.openTasks > 0) Text(

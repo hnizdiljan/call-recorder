@@ -371,7 +371,7 @@ class CallSessionControllerTest {
     fun anotherAppCallKeepsTheFirstCaller() = runTest {
         val (_, c) = controller()
         c.onCallState(OFFHOOK)
-        c.onAppCall(teams)
+        c.onAppCall(teams.copy(ongoing = true))
         assertNull("jeden volající", dao.rows.values.single().otherCallers)
         c.onAppCall(AppCall("com.whatsapp", "Eva"))
         assertEquals("Porada týmu", dao.rows.values.single().otherCallers)
@@ -384,11 +384,11 @@ class CallSessionControllerTest {
     fun lateNameIsNotAnotherCaller() = runTest {
         val (_, c) = controller()
         c.onCallState(OFFHOOK)
-        c.onAppCall(AppCall("com.microsoft.teams", null))
-        c.onAppCall(teams)
+        c.onAppCall(AppCall("com.microsoft.teams", null, ongoing = true))
+        c.onAppCall(teams.copy(ongoing = true))
         assertNull(dao.rows.values.single().otherCallers)
-        c.onAppCall(AppCall("com.whatsapp", null))
-        c.onAppCall(AppCall("com.whatsapp", "Eva"))
+        c.onAppCall(AppCall("com.whatsapp", null, ongoing = true))
+        c.onAppCall(AppCall("com.whatsapp", "Eva", ongoing = true))
         assertEquals("Porada týmu", dao.rows.values.single().otherCallers)
     }
 
@@ -400,11 +400,15 @@ class CallSessionControllerTest {
         c.onCallState(OFFHOOK)
         assertEquals("možná odmítnutý hovor před tímto", listOf(""), dao.rows.values.last().alsoCalled)
         c.onAppCall(teams)
+        assertEquals("opakované zvonění", listOf(""), dao.rows.values.last().alsoCalled)
+        c.onAppCall(AppCall("com.microsoft.teams", null, ongoing = true))
+        assertEquals("probíhá hovor, ale neví se s kým", listOf(""), dao.rows.values.last().alsoCalled)
+        c.onAppCall(teams.copy(ongoing = true))
         assertEquals("aplikace hovor potvrdila", emptyList<String>(), dao.rows.values.last().alsoCalled)
         c.onCallState(IDLE)
         c.onCallState(OFFHOOK)
         now += 60_000L
-        c.onAppCall(AppCall("com.whatsapp", "Eva"))
+        c.onAppCall(AppCall("com.whatsapp", "Eva", ongoing = true))
         assertEquals("zvonění uprostřed neznámého hovoru", listOf(""), dao.rows.values.last().alsoCalled)
     }
 
@@ -418,6 +422,10 @@ class CallSessionControllerTest {
         val row = dao.rows.values.single()
         assertEquals("Jan", row.contactName)
         assertEquals(listOf("Eva"), row.alsoCalled)
+        c.onAppCall(AppCall("com.whatsapp", null))
+        assertEquals("zvonění beze jména nic nepřidá", listOf("Eva"), dao.rows.values.single().alsoCalled)
+        c.onAppCall(AppCall("com.whatsapp", null, ongoing = true))
+        assertEquals("přijatý hovor s někým neznámým", listOf("Eva", ""), dao.rows.values.single().alsoCalled)
     }
 
     /** Běžný hovor s číslem: upozornění jiné aplikace ho nepřejmenuje. */
