@@ -593,4 +593,102 @@ class TranscriptionProcessorTest {
         assertEquals(2, sentLocally.size)
         assertEquals(setOf(true, false), texts(id).map { it.first }.toSet())
     }
+
+    /** Hromadné doplnění nesmí spustit stovky úloh najednou; průběžně posouvá další z fronty. */
+    @Test
+    fun requestMissingBoundsInitialJobsAndDrainsQueue() = runTest {
+        val ids = (1..8).map { insertCall() }
+        assertEquals(8, processor.requestMissing())
+        assertTrue(ids.all { call(it).transcriptStatus == StepStatus.QUEUED })
+        assertEquals(TranscriptionProcessor.MAX_ACTIVE_CLOUD, enqueued.size)
+        val processed = mutableSetOf<Long>()
+        while (true) {
+            val next = enqueued.map { it.first }.firstOrNull { it !in processed } ?: break
+            processed += next
+            assertEquals(Outcome.DONE, processor.run(next))
+        }
+        assertEquals(ids.toSet(), processed)
+
+        // Lokální přepis v telefonu spouští nejvýš jeden hovor naráz.
+        useLocal()
+        queuedLocally.clear()
+        val localIds = (1..4).map { insertCall() }
+        assertEquals(4, processor.requestMissing())
+        assertEquals(TranscriptionProcessor.MAX_ACTIVE_LOCAL, queuedLocally.size)
+        assertEquals(localIds.first(), queuedLocally.single())
+    }
+
+    /** H2: Vyčerpání pokusů prvního hovoru nesmí zaseknout zbytek cloudové dávky. */
+    @Test
+    fun retryExhaustionDrainsRemainingCloudBatch() = runTest {
+        val cloudIds = (1..5).map { insertCall() }
+        assertEquals(5, processor.requestMissing())
+        val first = enqueued.first().first
+        answer = { throw ServiceException.Temporary("429") }
+        assertEquals(Outcome.RETRY, processor.run(first))
+        processor.giveUp(first)
+        assertEquals(StepStatus.FAILED, call(first).transcriptStatus)
+        assertTrue(
+            "giveUp() musí posunout další hovor z fronty",
+            enqueued.map { it.first }.toSet().size > TranscriptionProcessor.MAX_ACTIVE_CLOUD,
+        )
+        answer = { listOf(TranscribedPhrase(null, 0, 500, "ok")) }
+        val processed = mutableSetOf(first)
+        while (true) {
+            val next = enqueued.map { it.first }.firstOrNull { it !in processed } ?: break
+            processed += next
+            assertEquals(Outcome.DONE, processor.run(next))
+        }
+        assertEquals(cloudIds.toSet(), processed)
+    }
+
+    /** H2: Vyčerpání pokusů v lokální dávce (MAX_ACTIVE_LOCAL = 1) nesmí zaseknout další hovory. */
+    @Test
+    fun retryExhaustionDrainsRemainingLocalBatch() = runTest {
+        useLocal()
+        val localIds = (1..3).map { insertCall() }
+        assertEquals(3, processor.requestMissing())
+        assertEquals(listOf(localIds[0]), queuedLocally)
+        answer = { throw ServiceException.Temporary("chyba modelu") }
+        assertEquals(Outcome.RETRY, processor.run(localIds[0]))
+        processor.giveUp(localIds[0])
+        assertEquals(StepStatus.FAILED, call(localIds[0]).transcriptStatus)
+        assertTrue("lokální dávka se nezasekne", localIds[1] in queuedLocally)
+        answer = { listOf(TranscribedPhrase(null, 0, 500, "lokální ok")) }
+        val processed = mutableSetOf(localIds[0])
+        while (true) {
+            val next = queuedLocally.firstOrNull { it !in processed } ?: break
+            processed += next
+            assertEquals(Outcome.DONE, processor.run(next))
+        }
+        assertEquals(localIds.toSet(), processed)
+    }
+
+    /** H4: Hromadný ani ruční lokální přepis nesmí udělit sendApproved=1 soukromému hovoru pro cloudové shrnutí. */
+    @Test
+    fun batchLocalTranscriptionDoesNotApprovePrivateCallForCloudSummary() = runTest {
+        useLocal()
+        azure.update { it.copy(endpoint = "https://a.cognitiveservices.azure.com", key = "klic") }
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        assertEquals(1, processor.requestMissing())
+        assertFalse("lokální dávka nesmí nastavit sendApproved", call(id).sendApproved)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertFalse("po lokálním přepisu zůstává soukromý", call(id).sendApproved)
+
+        var cloudCalled = false
+        val summaryProcessor = SummaryProcessor(
+            calls, transcripts, db.summaryDao(), azure,
+            summarizer = { _, _ -> cloudCalled = true; error("nesmí se zavolat") },
+            scheduler = { _, _ -> },
+            notifier = object : SummaryNotifier {
+                override fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int) = Unit
+                override fun showSummaryFailed(callId: Long, message: String) = Unit
+                override fun clear(callId: Long) = Unit
+            },
+        )
+        assertEquals(Outcome.DONE, summaryProcessor.run(id))
+        assertFalse("soukromý hovor nesmí odejít do cloudového Azure shrnutí", cloudCalled)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+    }
 }

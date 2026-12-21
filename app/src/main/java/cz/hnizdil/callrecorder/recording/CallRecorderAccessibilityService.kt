@@ -25,6 +25,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -33,7 +34,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,7 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Mimo hovor nepřijímá žádné události; čeká jen na změnu stavu telefonu.
  */
 class CallRecorderAccessibilityService : AccessibilityService(), DialerClickAction {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val callStates = Channel<Int>(Channel.UNLIMITED)
     private val windowEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val car by lazy { CarConnection(this) }
@@ -64,7 +66,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
     override fun onServiceConnected() {
         val container = (application as CallRecorderApp).container
-        notifications = RecordingNotifications(this, this)
+        notifications = RecordingNotifications(this, this, isAppLocked = container::isAppLocked)
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
         controller = CallSessionController(
@@ -98,7 +100,11 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         scope.launch {
             for (state in callStates) runCatching { controller.onCallState(state) }
         }
-        scope.launch { controller.recoverOrphans() }
+        scope.launch {
+            // Počkáme na dokončení asynchronního ukončení předchozí instance služby, aby recoverOrphans nezasáhl zavíraný WAV.
+            pendingShutdown?.join()
+            shutdownLock.withLock { controller.recoverOrphans() }
+        }
         scope.launch {
             // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
             runCatching { container.direct.recover() }
@@ -177,7 +183,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         val container = (application as CallRecorderApp).container
         val who = caller.newest() ?: return
         val settings = container.appSettings.current()
-        if (!settings.callerCard || (card.isPhoneLocked && !settings.callerCardWhenLocked)) return
+        if (!shouldShowCallerCard(settings, card.isPhoneLocked)) return
         val last = lastTime(who, container.callDao, container.database.summaryDao(), LocalDate.now(), ZoneId.systemDefault()) ?: return
         withContext(Dispatchers.Main) {
             // Mezitím mohl hovor skončit nebo ho uživatel zvedl.
@@ -263,16 +269,26 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             pairingPad.hide()
             runCatching { unregisterReceiver(numbers) }
         }
-        if (::controller.isInitialized) {
-            runBlocking { runCatching { controller.onCallState(CallSessionController.STATE_IDLE) } }
-        }
+        if (::notifications.isInitialized) runCatching { notifications.hideRecording() }
+        val activeController = if (::controller.isInitialized) controller else null
         scope.cancel()
+        // Ukončení záznamu nesmí blokovat hlavní vlákno (join vláken a zápis do DB mohou trvat sekundy → ANR).
+        if (activeController != null) {
+            pendingShutdown = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                shutdownLock.withLock {
+                    runCatching { activeController.onCallState(CallSessionController.STATE_IDLE) }
+                }
+            }
+        }
         super.onDestroy()
     }
 
     companion object {
         /** Samostatný start po restartu se za tu dobu na domácí Wi-Fi stihne. */
         private const val ALONE_MS = 3 * 60_000L
+        /** Koordinuje asynchronní ukončení staré instance služby s recoverOrphans() nové instance. */
+        internal val shutdownLock = Mutex()
+        @Volatile internal var pendingShutdown: Job? = null
 
         @Volatile var instance: CallRecorderAccessibilityService? = null
             private set

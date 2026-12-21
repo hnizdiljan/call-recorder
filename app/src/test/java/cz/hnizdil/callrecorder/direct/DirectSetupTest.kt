@@ -71,7 +71,7 @@ class DirectSetupTest {
         override val pairingExpires = true
         override var usbOn = true
         override val developerOn = true
-        override val networks = MutableStateFlow<String?>("doma")
+        override val networks = MutableStateFlow<String?>("v2:doma")
         /** Ladění USB je vypnuté, pomocník bez bezdrátového nežije. */
         var needed = false
         override fun network() = networks.value
@@ -82,7 +82,10 @@ class DirectSetupTest {
 
     private fun setup(phone: PhoneDebugging, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), codeWaitMs: Long = 60_000) = DirectSetup(
         store, phone, notifier, scope, { "/data/app/x/base.apk" }, auto, switch, ping = { running },
-        allow = { if (!oldHelper) switch.allowed = true; !oldHelper }, codeWaitMs = codeWaitMs, wifiSettleMs = 0,
+        allow = { if (!oldHelper) switch.allowed = true; !oldHelper },
+        revoke = { switch.allowed = false; true },
+        quit = {},
+        codeWaitMs = codeWaitMs, wifiSettleMs = 0,
     )
 
     private suspend inline fun <reified S : DirectState> DirectSetup.reach(): S = withTimeout(5_000) { state.first { it is S } as S }
@@ -125,7 +128,8 @@ class DirectSetupTest {
     @Test
     fun exposedKeyIsReplaced() = runTest {
         prepareAuto()
-        file.writeText(cipher.encrypt("4321:" + "ab".repeat(32)))
+        // Starší verze šifrovala bez AAD; DirectStore ji musí zpětně přečíst a označit klíč k výměně.
+        file.writeText(cipher.encrypt("4321:" + "ab".repeat(32), aad = ""))
         val old = DirectStore(file, cipher)
         assertTrue(old.load()!!.exposed)
         val setup = DirectSetup(
@@ -148,7 +152,7 @@ class DirectSetupTest {
         assertTrue(setup.reach<DirectState.Failed>().needsWifi)
         assertTrue(offeredWifi)
         phone.debugging = true
-        switch.networks.value = "kavárna"
+        switch.networks.value = "v2:kavárna"
         setup.reach<DirectState.Running>()
         assertEquals(listOf("chyba", "běží"), events)
         assertFalse(offeredWifi)
@@ -175,7 +179,7 @@ class DirectSetupTest {
         setup.reach<DirectState.Failed>()
         setup.cancel()
         phone.debugging = true
-        switch.networks.value = "kavárna"
+        switch.networks.value = "v2:kavárna"
         kotlinx.coroutines.delay(200)
         assertEquals(DirectState.Off, setup.state.value)
         assertFalse(store.isSetUp)
@@ -268,10 +272,11 @@ class DirectSetupTest {
     private fun restarted(code: String = "PORT 4321\n", known: Boolean = true) = object : PhoneDebugging by Phone(answer = code, known = known) {
         override suspend fun connectionPort() = if (switch.isOn) 2222 else null
     }
-    private fun prepareAuto() { store.save(DirectEndpoint(1, ByteArray(32))); auto.turnOn(); auto.connected("doma"); switch.allowed = true; running = true }
+    private fun prepareAuto() { store.save(DirectEndpoint(1, ByteArray(32))); auto.turnOn(); auto.connected("v2:doma"); switch.allowed = true; running = true }
     /** Dokud se pomocník nespustí znovu, neodpovídá. */
     private fun afterRestart(phone: PhoneDebugging) = DirectSetup(
         store, phone, notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch, ping = { running && it.port == 4321 && !(switch.needed && !switch.isOn) }, allow = { true },
+        revoke = { switch.allowed = false; true }, quit = {},
         scheduleCheckUp = { planned += it },
     )
 
@@ -295,12 +300,12 @@ class DirectSetupTest {
 
     @Test
     fun strangeNetworkIsLeftAlone() = runTest {
-        prepareAuto(); switch.networks.value = "kavárna"
+        prepareAuto(); switch.networks.value = "v2:kavárna"
         val setup = afterRestart(restarted())
         val waiting = launch { setup.startAlone() }
         testScheduler.advanceUntilIdle()
         assertEquals(emptyList<Boolean>(), switch.changes)
-        switch.networks.value = "doma"
+        switch.networks.value = "v2:doma"
         waiting.join()
         assertEquals(DirectState.Running, setup.state.value)
     }
@@ -320,7 +325,7 @@ class DirectSetupTest {
     fun withoutConsentNothingHappens() = runTest {
         prepareAuto(); auto.turnOff()
         afterRestart(restarted()).startAlone()
-        auto.turnOn(); auto.connected("doma"); switch.allowed = false
+        auto.turnOn(); auto.connected("v2:doma"); switch.allowed = false
         afterRestart(restarted()).startAlone()
         assertEquals(emptyList<Boolean>(), switch.changes)
     }
@@ -334,10 +339,10 @@ class DirectSetupTest {
         oldHelper = false
         setup.start(); setup.reach<DirectState.Running>()
         assertEquals(AutoStart.ON, setup.autoStart.value)
-        assertTrue(auto.knows("doma"))
+        assertTrue(auto.knows("v2:doma"))
         setup.turnOff(); setup.reach<DirectState.Off>()
         assertEquals(AutoStart.OFF, setup.autoStart.value)
-        assertFalse(auto.knows("doma"))
+        assertFalse(auto.knows("v2:doma"))
     }
 
     /** Kdo by bez ladění USB vypnul bezdrátové, o pomocníka by hned přišel. */
@@ -379,7 +384,7 @@ class DirectSetupTest {
     /** Čekání by jinak blokovalo hlídání dalších přepnutí USB. */
     @Test
     fun waitingEndsWhenUserStartsHelperElsewhere() = runTest {
-        prepareAuto(); switch.networks.value = "kavárna"
+        prepareAuto(); switch.networks.value = "v2:kavárna"
         val setup = afterRestart(restarted())
         val waiting = launch { setup.startAlone() }
         testScheduler.advanceUntilIdle()
@@ -399,10 +404,10 @@ class DirectSetupTest {
         val setup = afterRestart(restarted(code = ""))
         val waiting = launch { setup.startAlone() }
         testScheduler.advanceTimeBy(1_000)
-        switch.networks.value = "kavárna"
+        switch.networks.value = "v2:kavárna"
         testScheduler.advanceTimeBy(3_600_000)
         assertEquals(emptyList<Boolean>(), switch.changes)
-        assertFalse(auto.knows("kavárna"))
+        assertFalse(auto.knows("v2:kavárna"))
         waiting.cancel()
     }
 
@@ -420,21 +425,26 @@ class DirectSetupTest {
 
     /** Aplikace skončila dřív, než ladění vypnula. */
     @Test
-    fun debuggingLeftOnByCrashIsTurnedOff() {
+    fun debuggingLeftOnByCrashIsTurnedOff() = runTest {
         prepareAuto(); switch.isOn = true; switch.changes.clear()
         afterRestart(restarted()).recover()
         assertEquals("zapnul si ho uživatel", emptyList<Boolean>(), switch.changes)
         auto.leftOn = true
-        afterRestart(restarted()).recover()
+        val second = afterRestart(restarted())
+        second.recover()
         assertEquals(listOf(false), switch.changes)
         assertFalse(auto.leftOn)
+        // M7: opakované volání recover() na téže instanci už podruhé nezasáhne do ladění.
+        auto.leftOn = true
+        second.recover()
+        assertEquals("druhé recover() na stejné instanci je no-op", listOf(false), switch.changes)
     }
 
     /** Spojení párování neprodlouží, ladění by se zapínalo zbytečně. */
     @Test
     fun runningHelperIsLeftAlone() = runTest {
         prepareAuto(); store.save(DirectEndpoint(4321, ByteArray(32)))
-        auto.connected("doma"); File(tmp.root, "direct.networks").setLastModified(0)
+        auto.connected("v2:doma"); File(tmp.root, "direct.networks").setLastModified(0)
         afterRestart(restarted()).checkUp()
         assertEquals(emptyList<Boolean>(), switch.changes)
     }
@@ -446,16 +456,18 @@ class DirectSetupTest {
         switch.networks.value = null
         setup.checkUp()
         assertEquals(emptyList<Boolean>(), switch.changes)
-        switch.networks.value = "doma"
+        switch.networks.value = "v2:doma"
         setup.checkUp()
         assertEquals(DirectState.Running, setup.state.value)
     }
 
     @Test
-    fun networkIsRecognizedByRouterToo() {
-        auto.connected("a/1"); auto.connected("b")
-        assertTrue(auto.knows("a/1")); assertTrue(auto.knows("b")); assertTrue(auto.knows("b/7"))
-        assertFalse("jiný router se stejnou adresou", auto.knows("a/2")); assertFalse("router ještě není známý", auto.knows("a"))
+    fun networkIsRecognizedByExactFingerprintOnly() {
+        auto.connected("v2:a/1"); auto.connected("v2:b")
+        assertTrue(auto.knows("v2:a/1")); assertTrue(auto.knows("v2:b"))
+        assertFalse("slabý IPv4 fallback bez prefixu nesmí projít", auto.knows("v2:b/7"))
+        assertFalse("jiný router se stejnou adresou", auto.knows("v2:a/2"))
+        assertFalse("router ještě není známý", auto.knows("v2:a"))
     }
 
     @Test
@@ -465,5 +477,83 @@ class DirectSetupTest {
         setup.start().join()
         assertEquals(DirectState.Running, setup.state.value)
         assertEquals(listOf("chyba"), events)
+    }
+
+    /** H6: Selhání odebrání WRITE_SECURE_SETTINGS při turnOff() zachová endpoint a zobrazí upozornění. */
+    @Test
+    fun failedRevokeOnTurnOffKeepsEndpointAndReportsWarning() = runBlocking {
+        switch.allowed = true
+        store.save(DirectEndpoint(4321, ByteArray(32)))
+        val setup = DirectSetup(
+            store, Phone(), notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch,
+            ping = { true }, allow = { true }, revoke = { false }, quit = {},
+        )
+        setup.turnOff().join()
+        assertTrue("endpoint zůstane pro opakování", store.isSetUp)
+        assertTrue(setup.state.value is DirectState.Failed)
+        assertTrue("upozornění na neodebrané oprávnění", "oprávnění" in lastMessage)
+    }
+
+    /** Vypnutí automatického spouštění i celého přímého záznamu odebere WRITE_SECURE_SETTINGS. */
+    @Test
+    fun disablingAutoStartOrTurningOffRevokesPermission() = runBlocking {
+        var revoked = 0
+        switch.allowed = true
+        store.save(DirectEndpoint(1, ByteArray(32)))
+        val setup = DirectSetup(
+            store, Phone(), notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch,
+            ping = { true }, allow = { true }, revoke = { revoked++; switch.allowed = false; true }, quit = {},
+        )
+        setup.setAutoStart(false).join()
+        assertEquals(1, revoked)
+
+        switch.allowed = true
+        store.save(DirectEndpoint(1, ByteArray(32)))
+        setup.turnOff().join()
+        assertEquals(2, revoked)
+        assertFalse(store.isSetUp)
+    }
+
+    /** M5 & M6: Staré v1 otisky se ignorují, slabá obecná IPv4 síť (192.168.1.1/24 + veřejný DNS) se neukládá jako důvěryhodná. */
+    @Test
+    fun legacyV1FingerprintsAreIgnoredAndWeakIpv4IsNotTrusted() {
+        File(tmp.root, "direct.networks").writeText("0123456789abcdef\n0123456789abcdef/fedcba9876543210\n")
+        assertFalse("staré v1 otisky se nepočítají", auto.hasNetworks)
+        assertFalse(auto.knows("0123456789abcdef"))
+
+        val gw = listOf(java.net.InetAddress.getByName("192.168.1.1"))
+        val pfx24 = listOfNotNull(networkPrefix(java.net.InetAddress.getByName("192.168.1.42"), 24))
+        val weak = wifiFingerprint(gw, emptyList(), gw[0], listOf(java.net.InetAddress.getByName("8.8.8.8")), null, pfx24)!!
+        assertTrue(weak.startsWith(DirectAuto.WEAK_PREFIX))
+        val privateDns = wifiFingerprint(gw, emptyList(), gw[0], gw, null, pfx24, privateDns = "dns.example")!!
+        assertTrue(privateDns.startsWith(DirectAuto.WEAK_PREFIX))
+        auto.connected(weak)
+        assertFalse("obecná 192.168.1.1 bez IPv6/domény/vlastního DNS nesmí být důvěryhodná", auto.hasNetworks)
+        assertFalse(auto.knows(weak))
+    }
+
+    /** Dvě různé Wi-Fi na 192.168.1.1 se rozliší podle DNS a prefixů; změna klientské IP v téže podsíti otisk nemění. */
+    @Test
+    fun wifiFingerprintDistinguishesSameGatewayAndStaysStableAcrossClientIpChanges() {
+        val gw = listOf(java.net.InetAddress.getByName("192.168.1.1"))
+        val pfxHome1 = listOfNotNull(
+            networkPrefix(java.net.InetAddress.getByName("192.168.1.42"), 24),
+            networkPrefix(java.net.InetAddress.getByName("2001:db8:1:2::cafe"), 64),
+        )
+        val pfxHome2 = listOfNotNull(
+            networkPrefix(java.net.InetAddress.getByName("192.168.1.99"), 24),
+            networkPrefix(java.net.InetAddress.getByName("2001:db8:1:2::beef"), 64),
+        )
+        val home1 = wifiFingerprint(gw, emptyList(), gw[0], listOf(java.net.InetAddress.getByName("1.1.1.1")), "home.lan", pfxHome1)!!
+        val home2 = wifiFingerprint(gw, emptyList(), gw[0], listOf(java.net.InetAddress.getByName("1.1.1.1")), "home.lan", pfxHome2)!!
+        val cafe = wifiFingerprint(gw, emptyList(), gw[0], listOf(java.net.InetAddress.getByName("8.8.8.8")), "home.lan", pfxHome1)!!
+        val otherPrefix = wifiFingerprint(
+            gw, emptyList(), gw[0], listOf(java.net.InetAddress.getByName("1.1.1.1")), "home.lan",
+            listOfNotNull(networkPrefix(java.net.InetAddress.getByName("192.168.1.42"), 16)),
+        )!!
+        assertTrue(home1.startsWith(DirectAuto.FINGERPRINT_VERSION))
+        assertEquals("stejná síť při jiné klientské IP", home1, home2)
+        assertFalse("jiný DNS nesmí kolidovat", home1 == cafe)
+        assertFalse("jiná maska podsítě nesmí kolidovat", home1 == otherPrefix)
     }
 }

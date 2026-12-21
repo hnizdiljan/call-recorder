@@ -15,8 +15,11 @@ import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.ui.who
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -39,6 +42,8 @@ class SummaryProcessor(
     private val notifier: SummaryNotifier,
     private val backUp: suspend (Long) -> Unit = {},
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    /** Před odesláním upozornění načte stav zámku aplikace z DataStore (důležité při studeném startu workeru). */
+    private val beforeNotify: suspend () -> Unit = {},
 ) : CallStep {
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
     suspend fun request(callId: Long) = withContext(NonCancellable) {
@@ -49,40 +54,69 @@ class SummaryProcessor(
     }
 
     /** Doplní shrnutí všem přepsaným hovorům, které ho nemají. Vrací jejich počet. */
-    suspend fun requestMissing(): Int = summaries.findMissing().onEach { request(it) }.size
+    suspend fun requestMissing(): Int = withContext(NonCancellable) {
+        val ids = summaries.findMissing()
+        if (ids.isEmpty()) return@withContext 0
+        var scheduled = 0
+        for (id in ids) {
+            transcripts.approve(id)
+            if (transcripts.countPhrases(id) > 0 && summaries.setStatus(id, StepStatus.QUEUED, null) == 1 && scheduled < MAX_ACTIVE) {
+                scheduler.enqueue(id, restart = true)
+                scheduled++
+            }
+        }
+        ids.size
+    }
 
     suspend fun recover() =
-        summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { scheduler.enqueue(it, restart = false) }
+        summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING)
+            .take(MAX_ACTIVE)
+            .forEach { scheduler.enqueue(it, restart = false) }
+
+    /** Posune další čekající hovory do WorkManageru, aby jich běželo nejvýš [MAX_ACTIVE] najednou. */
+    private suspend fun drainNext() = runCatching {
+        summaries.findCallIds(StepStatus.QUEUED)
+            .take(MAX_ACTIVE)
+            .forEach { scheduler.enqueue(it, restart = false) }
+    }
 
     override suspend fun run(callId: Long): Outcome {
-        val call = calls.getById(callId) ?: return Outcome.DONE
-        return try {
+        val call = calls.getById(callId)
+        if (call == null) {
+            drainNext()
+            return Outcome.DONE
+        }
+        val outcome = try {
             val settings = azure.current()
             if (call.mustNotLeave || !settings.transcribes) {
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
-                return Outcome.DONE
-            }
-            if (!settings.isConfigured) {
+                Outcome.DONE
+            } else if (!settings.isConfigured) {
                 // Přepis v telefonu jde i bez Azure, jen shrnutí pak není.
-                if (!settings.transcribesLocally) return fail(callId, "Chybí připojení k Azure")
-                summaries.setStatus(callId, StepStatus.NONE, null)
-                return Outcome.DONE
+                if (!settings.transcribesLocally) {
+                    fail(callId, "Chybí připojení k Azure")
+                } else {
+                    summaries.setStatus(callId, StepStatus.NONE, null)
+                    Outcome.DONE
+                }
+            } else {
+                // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
+                summaries.setStatus(callId, StepStatus.RUNNING, null)
+                val phrases = transcripts.getPhrases(callId)
+                if (phrases.isEmpty()) {
+                    summaries.setStatus(callId, StepStatus.NONE, null)
+                    Outcome.DONE
+                } else {
+                    val request = SummaryRequest(
+                        call.direction, call.contactName ?: call.phoneNumber, settings.userName,
+                        Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
+                        summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
+                        speakersKnown = speakersKnown(phrases, call.micMode),
+                    )
+                    save(call, phrases, summarizer.summarize(request, settings))
+                    Outcome.DONE
+                }
             }
-            // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
-            summaries.setStatus(callId, StepStatus.RUNNING, null)
-            val phrases = transcripts.getPhrases(callId)
-            if (phrases.isEmpty()) {
-                summaries.setStatus(callId, StepStatus.NONE, null)
-                return Outcome.DONE
-            }
-            val request = SummaryRequest(
-                call.direction, call.contactName ?: call.phoneNumber, settings.userName,
-                Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
-                summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
-                speakersKnown = speakersKnown(phrases, call.micMode),
-            )
-            save(call, phrases, summarizer.summarize(request, settings))
-            Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { summaries.requeue(callId) }
             throw e
@@ -95,11 +129,15 @@ class SummaryProcessor(
             // Podrobnosti výjimky by mohly obsahovat části hovoru, stačí její druh.
             fail(callId, "Shrnutí selhalo (${e.javaClass.simpleName})")
         }
+        if (outcome != Outcome.RETRY) drainNext()
+        return outcome
     }
 
     override suspend fun giveUp(callId: Long) {
-        val call = calls.getById(callId) ?: return
-        fail(callId, call.summaryError ?: "Azure neodpovídá")
+        val call = calls.getById(callId)
+        if (call != null) fail(callId, call.summaryError ?: "Azure neodpovídá")
+        // I po vyčerpání pokusů musíme posunout další čekající hovory v dávce.
+        drainNext()
     }
 
     private suspend fun save(call: CallEntity, phrases: List<PhraseEntity>, result: CallSummary) {
@@ -109,7 +147,7 @@ class SummaryProcessor(
             val phrase = phrases.getOrNull(c.index) ?: return@mapNotNull null
             when {
                 c.uncertain -> PhraseCorrection(phrase.id, null, true)
-                c.text.isBlank() || c.text == phrase.text -> null
+                !isAcceptableCorrection(phrase.text, c.text) -> null
                 else -> PhraseCorrection(phrase.id, c.text, false)
             }
         }
@@ -124,6 +162,7 @@ class SummaryProcessor(
         if (!first) {
             notifier.clear(call.id)
         } else {
+            runCatching { beforeNotify() }
             notifier.showSummaryReady(
                 call.id, call.who, title,
                 result.tasks.count { it.owner == TaskOwner.ME },
@@ -133,9 +172,101 @@ class SummaryProcessor(
 
     private suspend fun fail(callId: Long, message: String): Outcome {
         if (summaries.setStatus(callId, StepStatus.FAILED, message) == 1) {
+            runCatching { beforeNotify() }
             notifier.showSummaryFailed(callId, message)
             backUp(callId)
         }
         return Outcome.FAILED
+    }
+
+    companion object {
+        const val MAX_ACTIVE = 3
+        private const val MIN_SIMILARITY_LONG = 0.60
+        private const val MIN_SIMILARITY_SHORT = 0.50
+        private const val LONG_PHRASE_LEN = 16
+        private const val MAX_LENGTH_GROWTH = 1.5
+        private const val MAX_LENGTH_PADDING = 12
+        private const val MIN_LENGTH_RATIO = 0.4
+        private val DIACRITICS = Regex("""\p{Mn}+""")
+        private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+        private val NUMBER = Regex("""[+-]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,:/-]\d+)*""")
+        private val GROUP_SPACE = Regex("""[ \u00a0\u202f]""")
+        private fun numbers(text: String) = NUMBER.findAll(text).map { it.value.replace(GROUP_SPACE, "") }.toList()
+
+        private val URL_EXTRACT = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+        private val NEGATION_WORDS = setOf(
+            "ne", "neni", "nejsou", "nebude", "nebudou", "nebyl", "nebyla", "nebylo", "nebyli",
+            "nebudu", "nikdy", "nikdo", "nic", "nechci", "nemuzu", "nemohu", "nesmi", "nesmim",
+            "nemam", "nema", "nemame", "nemaji", "neplati", "odmitam", "zrusit", "zrusim", "nezaplatim",
+        )
+
+        /**
+         * Ochrana proti prompt injection v opravách přepisu: odmítne změněná čísla/částky/telefonní čísla,
+         * podvržené nebo změněné URL, obrácení záporu/smyslu, víceřádkové texty a texty s nízkou podobností.
+         */
+        internal fun isAcceptableCorrection(original: String, corrected: String): Boolean {
+            if (corrected.isBlank() || corrected == original) return false
+            if (corrected.any { it == '\n' || it == '\r' || it.code < 0x20 }) return false
+            // URL v opravě musí existovat doslovně v původním textu (žádné přidané ani podvržené odkazy).
+            val origUrls = extractUrls(original)
+            val corrUrls = extractUrls(corrected)
+            if (corrUrls != origUrls) return false
+            // Čísla (částky, data, telefonní čísla) se nesmí změnit ani přibýt (povolujeme jen formátování mezer: 12 000 vs 12000).
+            if (numbers(original) != numbers(corrected)) return false
+            val maxAllowed = (original.length * MAX_LENGTH_GROWTH).toInt() + MAX_LENGTH_PADDING
+            if (corrected.length > maxAllowed) return false
+            if (original.length > 15 && corrected.length < (original.length * MIN_LENGTH_RATIO).toInt()) return false
+            val a = normalizeForCompare(original)
+            val b = normalizeForCompare(corrected)
+            if (a.isEmpty() || b.isEmpty()) return false
+            if (polarityFlipped(a, b)) return false
+            val maxLen = max(a.length, b.length)
+            val minSim = if (maxLen >= LONG_PHRASE_LEN) MIN_SIMILARITY_LONG else MIN_SIMILARITY_SHORT
+            val distance = levenshtein(a, b)
+            return 1.0 - distance.toDouble() / maxLen >= minSim
+        }
+
+        private fun extractUrls(text: String): List<String> =
+            URL_EXTRACT.findAll(text).map { it.value.trimEnd('.', ',', ';', ')', ']', '"', '\'') }.toList()
+
+        private fun polarityFlipped(a: String, b: String): Boolean {
+            val wordsA = a.split(' ').filter(String::isNotEmpty)
+            val wordsB = b.split(' ').filter(String::isNotEmpty)
+            val negA = wordsA.count { it in NEGATION_WORDS }
+            val negB = wordsB.count { it in NEGATION_WORDS }
+            if (negA != negB) return true
+            // Zachytí i přidanou/odebranou předponu "ne-" u libovolného českého slovesa/přídavného jména (např. platí ↔ neplatí).
+            val setA = wordsA.toSet()
+            val setB = wordsB.toSet()
+            val added = setB - setA
+            val removed = setA - setB
+            return added.any { it.startsWith("ne") && it.length >= 4 && it.removePrefix("ne") in removed } ||
+                removed.any { it.startsWith("ne") && it.length >= 4 && it.removePrefix("ne") in added }
+        }
+
+        private fun normalizeForCompare(text: String): String =
+            Normalizer.normalize(text, Normalizer.Form.NFD)
+                .replace(DIACRITICS, "")
+                .lowercase()
+                .replace(NON_WORD, " ")
+                .trim()
+
+        private fun levenshtein(a: String, b: String): Int {
+            if (a == b) return 0
+            if (a.isEmpty()) return b.length
+            if (b.isEmpty()) return a.length
+            var prev = IntArray(b.length + 1) { it }
+            var curr = IntArray(b.length + 1)
+            for (i in 1..a.length) {
+                curr[0] = i
+                val ca = a[i - 1]
+                for (j in 1..b.length) {
+                    val cost = if (ca == b[j - 1]) 0 else 1
+                    curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+                }
+                val tmp = prev; prev = curr; curr = tmp
+            }
+            return prev[b.length]
+        }
     }
 }

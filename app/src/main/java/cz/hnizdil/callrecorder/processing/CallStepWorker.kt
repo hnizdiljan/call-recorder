@@ -14,6 +14,10 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.local.foreground
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 enum class Outcome { DONE, RETRY, FAILED }
 
@@ -36,23 +40,28 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     /** Příprava před krokem, třeba přechod na popředí. */
     protected open suspend fun beforeStep() {}
 
-    override suspend fun doWork(): Result {
+    /** Omezí souběh v rámci procesu, aby hromadná fronta nezahltila síť ani paměť. */
+    protected open val concurrency: Semaphore get() = CLOUD_LIMIT
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val callId = inputData.getLong(KEY_CALL_ID, -1)
         val step = step((applicationContext as CallRecorderApp).container)
         // Počítají se i pokusy, které systém zastavil (výpadek sítě, limit 10 minut na jeden běh).
         if (runAttemptCount >= MAX_ATTEMPTS) {
             step.giveUp(callId)
-            return Result.failure()
+            return@withContext Result.failure()
         }
-        beforeStep()
-        return when (step.run(callId)) {
-            Outcome.DONE -> Result.success()
-            Outcome.FAILED -> Result.failure()
-            Outcome.RETRY -> if (runAttemptCount + 1 < MAX_ATTEMPTS) {
-                Result.retry()
-            } else {
-                step.giveUp(callId)
-                Result.failure()
+        concurrency.withPermit {
+            beforeStep()
+            when (step.run(callId)) {
+                Outcome.DONE -> Result.success()
+                Outcome.FAILED -> Result.failure()
+                Outcome.RETRY -> if (runAttemptCount + 1 < MAX_ATTEMPTS) {
+                    Result.retry()
+                } else {
+                    step.giveUp(callId)
+                    Result.failure()
+                }
             }
         }
     }
@@ -60,6 +69,9 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     companion object {
         const val KEY_CALL_ID = "callId"
         private const val MAX_ATTEMPTS = 8
+        const val MAX_CONCURRENT_CLOUD = 3
+        private val CLOUD_LIMIT = Semaphore(MAX_CONCURRENT_CLOUD)
+        internal val LOCAL_LIMIT = Semaphore(1)
 
         /** [needsNetwork] false = krok běží v telefonu; pak jen nesmí vybít téměř prázdnou baterii. */
         inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String, needsNetwork: Boolean = true) = StepScheduler { callId, restart ->
@@ -80,8 +92,9 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(
     override fun step(container: AppContainer) = container.transcription
 }
 
-/** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. */
+/** Přepis v telefonu: bez sítě, na popředí a vždy jen jeden naráz, ať modely nezaplní paměť. */
 class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
+    override val concurrency: Semaphore get() = LOCAL_LIMIT
     override fun step(container: AppContainer) = container.transcription
 
     override suspend fun beforeStep() {

@@ -149,4 +149,15 @@ class AzureSettingsTest {
         assertFalse(store.dataStore.data.first().asMap().values.any { "tajny-gemini" in it.toString() })
         assertFalse(AzureSettings(geminiKey = "tajny-gemini").toString().contains("tajny-gemini"))
     }
+
+    /** AAD brání přenosu šifrovaného klíče mezi poli, ale starší klíče bez AAD se při aktualizaci stále dešifrují. */
+    @Test
+    fun cipherBindsAadAndDecryptsLegacyCiphertextWithoutAad() {
+        val encrypted = cipher.encrypt("tajny-klic", "azure:key")
+        assertEquals("tajny-klic", cipher.decrypt(encrypted, "azure:key"))
+        assertNull("přesun do jiného pole nesmí projít", cipher.decrypt(encrypted, "azure:gemini_key"))
+
+        val legacy = cipher.encrypt("stary-klic", aad = "")
+        assertEquals("stary-klic", cipher.decrypt(legacy, "azure:key"))
+    }
 }

@@ -12,28 +12,48 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 interface SecretCipher {
-    fun encrypt(plain: String): String
+    fun encrypt(plain: String, aad: String = DEFAULT_AAD): String
     /** null, když text nejde dešifrovat (poškozený, nebo už klíč v telefonu není). */
-    fun decrypt(stored: String): String?
+    fun decrypt(stored: String, aad: String = DEFAULT_AAD): String?
+
+    companion object {
+        const val DEFAULT_AAD = "cz.hnizdil.callrecorder.secret.v1"
+    }
 }
 
-/** AES-GCM; uložená podoba je Base64 z inicializačního vektoru a šifrovaného textu. */
+/**
+ * AES-GCM s autentizačními dodatečnými daty (AAD), aby šifrovaný text nešlo přesunout do jiného pole.
+ * Uložená podoba je Base64 z inicializačního vektoru a šifrovaného textu; pro kompatibilitu při aktualizaci
+ * umí dešifrovat i starší záznamy uložené bez AAD.
+ */
 open class AesGcmCipher(private val key: () -> SecretKey) : SecretCipher {
-    override fun encrypt(plain: String): String {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        return Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(plain.toByteArray()))
+    override fun encrypt(plain: String, aad: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.ENCRYPT_MODE, key())
+            if (aad.isNotEmpty()) updateAAD(aad.toByteArray(Charsets.UTF_8))
+        }
+        return Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
     }
 
-    override fun decrypt(stored: String): String? = try {
+    override fun decrypt(stored: String, aad: String): String? = try {
         val bytes = Base64.getDecoder().decode(stored)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
-        String(cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE))
-    } catch (e: GeneralSecurityException) {
-        null
+        if (bytes.size <= IV_SIZE) {
+            null
+        } else {
+            decryptOnce(bytes, aad) ?: if (aad.isNotEmpty()) decryptOnce(bytes, "") else null
+        }
     } catch (e: ProviderException) {
         null // tak hlásí potíže Android Keystore
     } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    private fun decryptOnce(bytes: ByteArray, aad: String): String? = try {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
+        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+        String(cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE), Charsets.UTF_8)
+    } catch (e: GeneralSecurityException) {
         null
     }
 

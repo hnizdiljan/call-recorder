@@ -21,7 +21,7 @@ class LocalTranscriber(
     private val decode: (File, File) -> SpeechSource = { audio, temp -> PcmFile.decode(audio, temp) },
 ) : Transcriber {
     override suspend fun transcribe(audio: File, azure: AzureSettings, phrases: List<String>): List<TranscribedPhrase> =
-        withContext(Dispatchers.Default) {
+        withContext(Dispatchers.IO) {
             val model = LocalModels.byId(azure.localModel)?.takeIf(store::isReady)
                 ?: throw ServiceException.Rejected("Model pro přepis v telefonu není stažený")
             try {
@@ -32,7 +32,8 @@ class LocalTranscriber(
                     engine(model).use { e ->
                         chunks.flatMap { chunk ->
                             coroutineContext.ensureActive()
-                            val text = e.transcribe(SpeechChunks.prepare(source.read(chunk)))
+                            val samples = SpeechChunks.prepare(source.read(chunk))
+                            val text = withContext(Dispatchers.Default) { e.transcribe(samples) }
                             Sentences.split(text, chunk.start / MS, (chunk.end - chunk.start) / MS)
                         }
                     }

@@ -81,8 +81,8 @@ class DataStoreAzureSettingsStore(
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         ) { context.preferencesDataStoreFile(name) }
 
-    /** Klíče dešifruje Keystore, to na hlavní vlákno nepatří. */
-    override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.Default)
+    /** Klíče dešifruje Keystore, to na hlavní vlákno ani výpočetní vlákna nepatří. */
+    override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.IO)
 
     override suspend fun current(): AzureSettings = settings.first()
 
@@ -91,8 +91,8 @@ class DataStoreAzureSettingsStore(
             val old = prefs.toSettings()
             val next = transform(old)
             prefs[ENDPOINT] = next.endpoint
-            if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key)
-            if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey)
+            if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key, AAD_KEY)
+            if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey, AAD_GEMINI_KEY)
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
             prefs[AUTO] = next.autoTranscribe
@@ -107,8 +107,8 @@ class DataStoreAzureSettingsStore(
         val defaults = AzureSettings()
         return AzureSettings(
             endpoint = this[ENDPOINT] ?: defaults.endpoint,
-            key = this[KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.key,
-            geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.geminiKey,
+            key = this[KEY]?.takeIf { it.isNotEmpty() }?.let { cipher.decrypt(it, AAD_KEY) } ?: defaults.key,
+            geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let { cipher.decrypt(it, AAD_GEMINI_KEY) } ?: defaults.geminiKey,
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
@@ -130,5 +130,7 @@ class DataStoreAzureSettingsStore(
         val LOCAL_MODEL = stringPreferencesKey("local_model")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")
+        const val AAD_KEY = "azure:key"
+        const val AAD_GEMINI_KEY = "azure:gemini_key"
     }
 }

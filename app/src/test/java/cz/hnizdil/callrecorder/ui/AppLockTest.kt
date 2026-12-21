@@ -26,4 +26,16 @@ class AppLockTest {
         lock.left(); now += AppLock.GRACE_MS; lock.returned()
         assertFalse("jen jednou", lock.unlocked)
     }
+
+    @Test
+    fun lockNowImmediatelyLocksEvenWithinGraceOrErrand() {
+        lock.unlock()
+        lock.expectReturn()
+        lock.left()
+        now += 1_000L
+        lock.lockNow()
+        assertFalse(lock.unlocked)
+        lock.returned()
+        assertFalse(lock.unlocked)
+    }
 }

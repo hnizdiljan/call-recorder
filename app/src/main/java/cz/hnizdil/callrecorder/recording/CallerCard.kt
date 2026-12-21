@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.sameNumber
+import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.ui.callerName
 import cz.hnizdil.callrecorder.ui.dayLabel
 import java.time.Instant
@@ -24,6 +25,10 @@ import kotlinx.coroutines.flow.first
 
 /** Co si připomenout, než uživatel hovor zvedne. */
 data class LastTime(val who: String, val topic: String, val tasks: List<String>)
+
+/** Karta volajícího se nikdy neukazuje při zapnutém zámku aplikace (mohla by prozradit obsah hovorů). */
+fun shouldShowCallerCard(settings: AppSettings, phoneLocked: Boolean): Boolean =
+    settings.callerCard && !settings.locked && (!phoneLocked || settings.callerCardWhenLocked)
 
 private const val MAX_TASKS = 3
 

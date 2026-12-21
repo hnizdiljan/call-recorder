@@ -46,11 +46,20 @@ class DataStoreAppSettingsStore(context: Context, name: String = "app") : AppSet
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         ) { context.preferencesDataStoreFile(name) }
 
+    /**
+     * Poslední známý stav zámku aplikace pro synchronní notifikace; null = ještě nenačteno z DataStore.
+     * [isLockedFailClosed] při studeném startu raději skryje obsah, dokud není skutečný stav načtený.
+     */
+    @Volatile private var lockedState: Boolean? = null
+    val isLockedFailClosed: Boolean get() = lockedState ?: true
+
     override val settings: Flow<AppSettings> = dataStore.data.map { it.toSettings() }
 
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
+        var savedLocked: Boolean? = null
         dataStore.edit { prefs ->
             val next = transform(prefs.toSettings())
+            savedLocked = next.locked
             prefs[REMINDERS] = next.reminders
             prefs[REMINDER_MINUTE] = next.reminderMinute
             prefs[CALLER_CARD] = next.callerCard
@@ -60,16 +69,20 @@ class DataStoreAppSettingsStore(context: Context, name: String = "app") : AppSet
             next.overviewDay?.let { prefs[OVERVIEW_DAY] = it }
             prefs[DIRECT_TIP] = next.directTip
         }
+        // Mezipaměť aktualizujeme až po úspěšném zápisu do DataStore.
+        savedLocked?.let { lockedState = it }
     }
 
     private fun Preferences.toSettings(): AppSettings {
         val defaults = AppSettings()
+        val locked = this[LOCKED] ?: defaults.locked
+        lockedState = locked
         return AppSettings(
             reminders = this[REMINDERS] ?: defaults.reminders,
             reminderMinute = this[REMINDER_MINUTE]?.takeIf { it in 0 until 24 * 60 } ?: defaults.reminderMinute,
             callerCard = this[CALLER_CARD] ?: defaults.callerCard,
             callerCardWhenLocked = this[CALLER_CARD_LOCKED] ?: defaults.callerCardWhenLocked,
-            locked = this[LOCKED] ?: defaults.locked,
+            locked = locked,
             // Nula ani nesmyslná hodnota nesmí smazat čerstvé nahrávky.
             keepAudioDays = this[KEEP_AUDIO]?.takeIf { it > 0 },
             overviewDay = this[OVERVIEW_DAY],

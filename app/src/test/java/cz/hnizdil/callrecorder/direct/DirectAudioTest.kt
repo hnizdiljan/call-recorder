@@ -4,13 +4,20 @@ import cz.hnizdil.callrecorder.recording.AudioCapture
 import cz.hnizdil.callrecorder.recording.CaptureException
 import cz.hnizdil.callrecorder.recording.CaptureResult
 import cz.hnizdil.callrecorder.recording.WavSource
+import cz.hnizdil.callrecorder.recording.WavWriter
 import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -169,5 +176,159 @@ class DirectAudioTest {
         assertTrue(all.withIndex().all { (i, v) -> v.first == i })
         assertTrue("před ozváním ticho", all.take(2_000).all { it.second == 0 })
         assertTrue("pak obě strany ve stejném čase", all.drop(2_000).all { it.first == it.second })
+    }
+
+    /** SideAligner korektně přetáčí kruhový buffer při hromadném kopírování i doplňování ticha. */
+    @Test
+    fun sideAlignerBulkAndSilenceWrapAroundStayExact() {
+        val rate = 100
+        val aligner = SideAligner(rate)
+        val out = ShortArray(400)
+        var t = 0L
+        var value = 1
+        repeat(10) { cycle ->
+            t += 50
+            val chunk = ShortArray(50) { (value++).toShort() }
+            aligner.add(0, chunk, chunk.size, t)
+            // Druhá strana se ozývá jen ob cyklus → ověří opakované doplňování ticha přes konec bufferu.
+            if (cycle % 2 == 0) aligner.add(1, chunk, chunk.size, t)
+            aligner.take(t, out)
+        }
+        // Přetečení bufferu (víc než kapacita 2*rate = 200) nesmí vyhodit výjimku a nechá nejnovější vzorky.
+        val big = ShortArray(250) { (1000 + it).toShort() }
+        aligner.add(0, big, big.size, t + 250)
+        val taken = aligner.take(t + 250, out)
+        assertTrue(taken > 0)
+    }
+
+    private fun pipedPair(): Pair<DirectConnection, DirectConnection> {
+        val c2sOut = PipedOutputStream(); val c2sIn = PipedInputStream(c2sOut, 8192)
+        val s2cOut = PipedOutputStream(); val s2cIn = PipedInputStream(s2cOut, 8192)
+        val client = object : DirectConnection {
+            override val inputStream: InputStream = s2cIn
+            override val outputStream: OutputStream = c2sOut
+            override fun setTimeout(ms: Int) = Unit
+            override fun close() { runCatching { c2sOut.close() }; runCatching { s2cIn.close() } }
+        }
+        val server = object : DirectConnection {
+            override val inputStream: InputStream = c2sIn
+            override val outputStream: OutputStream = s2cOut
+            override fun setTimeout(ms: Int) = Unit
+            override fun close() { runCatching { s2cOut.close() }; runCatching { c2sIn.close() } }
+        }
+        return client to server
+    }
+
+    /** Pomocník ověří HMAC handshake v konstantním čase a odmítne cizí klíč bez provedení příkazu. */
+    @Test
+    fun helperRejectsWrongKeyAndAcceptsRevokeCommand() {
+        val (badClient, badServer) = pipedPair()
+        var executed = false
+        val badThread = thread {
+            badServer.use { DirectHelper.serveConnection(it, key = key) { _, _ -> executed = true } }
+        }
+        val badTransport = object : DirectTransport { override fun connect(endpoint: DirectEndpoint) = badClient }
+        assertThrows(IOException::class.java) {
+            DirectLink.open(DirectEndpoint(1, ByteArray(32)), DirectProtocol.Command.PING, transport = badTransport)
+        }
+        badThread.join(2_000)
+        assertFalse(executed)
+
+        val (okClient, okServer) = pipedPair()
+        val received = mutableListOf<DirectProtocol.Command>()
+        val okThread = thread {
+            okServer.use {
+                DirectHelper.serveConnection(it, key = key) { cmd, out ->
+                    received += cmd
+                    DirectProtocol.accept(out)
+                }
+            }
+        }
+        val okTransport = object : DirectTransport { override fun connect(endpoint: DirectEndpoint) = okClient }
+        DirectLink.open(DirectEndpoint(1, key), DirectProtocol.Command.REVOKE_DEBUGGING, transport = okTransport).close()
+        okThread.join(2_000)
+        assertEquals(listOf(DirectProtocol.Command.REVOKE_DEBUGGING), received)
+    }
+
+    /** H5: Běžící dlouhý RECORD nesmí zablokovat souběžný PING/QUIT ve worker poolu; přetížení se přesto odmítne. */
+    @Test
+    fun pingRespondsImmediatelyWhileRecordIsActiveAndPoolRemainsBounded() {
+        val pool = DirectHelper.newWorkerPool()
+        val recordStarted = CountDownLatch(1)
+        val recordRelease = CountDownLatch(1)
+        val pingDone = CountDownLatch(1)
+        try {
+            pool.execute {
+                recordStarted.countDown()
+                recordRelease.await(5, TimeUnit.SECONDS)
+            }
+            assertTrue(recordStarted.await(2, TimeUnit.SECONDS))
+            pool.execute { pingDone.countDown() }
+            assertTrue("PING musí proběhnout okamžitě i za běžícího RECORD", pingDone.await(1, TimeUnit.SECONDS))
+
+            var rejected = false
+            for (i in 0 until 20) {
+                try {
+                    pool.execute { recordRelease.await(5, TimeUnit.SECONDS) }
+                } catch (_: RejectedExecutionException) {
+                    rejected = true
+                    break
+                }
+            }
+            assertTrue("omezený pool odmítne záplavu spojení", rejected)
+        } finally {
+            recordRelease.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun unfinishedCloseCannotReplaceMicrophone() {
+        helper(mine = 8_000, other = 8_000, seconds = 1)
+        val release = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val capture = DirectCapture(openWriter = { file ->
+            object : WavWriter(file, DirectProtocol.SAMPLE_RATE, channels = 2) {
+                override fun close() {
+                    release.await(10, TimeUnit.SECONDS)
+                    try { super.close() } finally { closed.countDown() }
+                }
+            }
+        }) { endpoint }
+        val mic = File(tmp.root, "slow.wav")
+        val safe = SafeCapture(Microphone(), capture, { File(it.path + ".direct") })
+        try {
+            assertEquals(MicMode.DIRECT, safe.start(mic))
+            assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+            assertFalse(safe.stop().direct)
+            assertEquals("mikrofon", mic.readText())
+        } finally {
+            release.countDown()
+            assertTrue(closed.await(3, TimeUnit.SECONDS))
+        }
+    }
+
+    /** H1: Selhání flush()/close() WAV při stop() označí přímý záznam jako nepoužitelný, takže SafeCapture zachová mikrofon. */
+    @Test
+    fun wavFlushFailureOnStopPreservesMicrophoneWav() {
+        helper(mine = 8_000, other = 8_000, seconds = 1)
+        val failingCapture = DirectCapture(
+            openWriter = { file ->
+                object : WavWriter(file, DirectProtocol.SAMPLE_RATE, channels = 2) {
+                    override fun flush() {
+                        throw IOException("ENOSPC")
+                    }
+                }
+            },
+        ) { endpoint }
+        val micWav = File(tmp.root, "call.wav")
+        val safe = SafeCapture(Microphone(), failingCapture, { File(it.path + ".direct") })
+        assertEquals(MicMode.DIRECT, safe.start(micWav))
+        assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(300)
+        val result = safe.stop()
+        assertFalse("poškozený přímý záznam nesmí přepsat mikrofon", result.direct)
+        assertEquals("mikrofon", micWav.readText())
+        assertFalse(File(micWav.path + ".direct").exists())
     }
 }

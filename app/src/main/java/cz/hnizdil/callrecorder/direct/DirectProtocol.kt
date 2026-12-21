@@ -9,8 +9,10 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Domluva aplikace s pomocníkem přes místní spojení. K portu se může připojit kterákoli aplikace v telefonu,
- * proto obě strany nejdřív prokážou, že znají stejný tajný klíč; samotný klíč se neposílá.
+ * Domluva aplikace s pomocníkem přes místní loopback spojení (127.0.0.1).
+ * Na Androidu 14+ SELinux nepovoluje běžné aplikaci připojit se k Unix socketu uživatele shell,
+ * proto obě strany přes 127.0.0.1 nejdřív vzájemně prokážou (v konstantním čase), že znají tajný
+ * klíč předaný přes stdin; samotný klíč se po spojení neposílá.
  */
 object DirectProtocol {
     const val SAMPLE_RATE = 16_000
@@ -20,7 +22,7 @@ object DirectProtocol {
     private const val MAC = 32
 
     /** Nové příkazy jen na konec; starší pomocník na neznámý neodpoví a zavře spojení. */
-    enum class Command { PING, RECORD, QUIT, ALLOW_DEBUGGING }
+    enum class Command { PING, RECORD, QUIT, ALLOW_DEBUGGING, REVOKE_DEBUGGING }
 
     /** Strana aplikace: ověří pomocníka a předá mu příkaz. */
     fun request(input: DataInputStream, output: DataOutputStream, key: ByteArray, command: Command) {

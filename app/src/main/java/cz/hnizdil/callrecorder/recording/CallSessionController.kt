@@ -8,6 +8,7 @@ import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.ui.safeErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -89,7 +90,7 @@ class CallSessionController(
         notifier.hideRecording()
         // Řádek zůstal RECORDING/FINALIZING – finalizace zachrání, co se nahrálo.
         if (id != null) runCatching { finalizer.enqueue(id) }
-        notifier.showFailure("Chyba při nahrávání: ${e.message}")
+        notifier.showFailure(safeErrorMessage("Chyba při nahrávání", e))
     }
 
     /**
@@ -155,7 +156,7 @@ class CallSessionController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val message = (e as? CaptureException)?.message ?: "Nahrávání se nepodařilo spustit: ${e.message}"
+            val message = (e as? CaptureException)?.message ?: safeErrorMessage("Nahrávání se nepodařilo spustit", e)
             wav.delete()
             dao.update((dao.getById(id) ?: row.copy(id = id)).copy(wavPath = null, status = CallStatus.FAILED, errorMessage = message))
             notifier.hideRecording()

@@ -79,44 +79,85 @@ class TranscriptionProcessor(
 
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
     suspend fun request(callId: Long) = withContext(NonCancellable) {
-        transcripts.approve(callId)
-        if (transcripts.setStatus(callId, StepStatus.QUEUED, null) == 1) queueFor(azure.current()).enqueue(callId, restart = true)
+        val settings = azure.current()
+        // Při přepisu v telefonu nesmíme nastavit sendApproved=1, jinak by soukromý hovor směl odejít do cloudového shrnutí.
+        if (!settings.transcribesLocally) transcripts.approve(callId)
+        if (transcripts.setStatus(callId, StepStatus.QUEUED, null) == 1) queueFor(settings).enqueue(callId, restart = true)
     }
 
     /** Doplní přepis všem hovorům, které ho nemají; tiché nahrávky vynechá. Vrací jejich počet. */
-    suspend fun requestMissing(): Int =
-        transcripts.findMissing(inPhone = azure.current().transcribesLocally).onEach { request(it) }.size
+    suspend fun requestMissing(): Int = withContext(NonCancellable) {
+        val settings = azure.current()
+        val ids = transcripts.findMissing(inPhone = settings.transcribesLocally)
+        if (ids.isEmpty()) return@withContext 0
+        val queue = queueFor(settings)
+        val limit = maxActive(settings)
+        var scheduled = 0
+        for (id in ids) {
+            // Hromadný lokální přepis nesmí udělit souhlas s odesláním soukromých hovorů do cloudu.
+            if (!settings.transcribesLocally) transcripts.approve(id)
+            if (transcripts.setStatus(id, StepStatus.QUEUED, null) == 1 && scheduled < limit) {
+                queue.enqueue(id, restart = true)
+                scheduled++
+            }
+        }
+        ids.size
+    }
 
     /** Po startu služby nebo aplikace naváže na přepisy, kterým se ztratila naplánovaná úloha. */
     suspend fun recover() {
-        val queue = queueFor(azure.current())
-        transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { queue.enqueue(it, restart = false) }
+        val settings = azure.current()
+        val queue = queueFor(settings)
+        transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING)
+            .take(maxActive(settings))
+            .forEach { queue.enqueue(it, restart = false) }
+    }
+
+    private fun maxActive(settings: AzureSettings) = if (settings.transcribesLocally) MAX_ACTIVE_LOCAL else MAX_ACTIVE_CLOUD
+
+    /** Posune další čekající hovory do WorkManageru, aby jich běželo nejvýš [maxActive] najednou. */
+    private suspend fun drainNext(settings: AzureSettings?) = runCatching {
+        val s = settings ?: azure.current()
+        val queue = queueFor(s)
+        transcripts.findCallIds(StepStatus.QUEUED)
+            .take(maxActive(s))
+            .forEach { queue.enqueue(it, restart = false) }
     }
 
     override suspend fun run(callId: Long): Outcome {
-        val call = calls.getById(callId) ?: return Outcome.DONE
-        return try {
+        val call = calls.getById(callId)
+        if (call == null) {
+            drainNext(null)
+            return Outcome.DONE
+        }
+        var resolvedSettings: AzureSettings? = null
+        val outcome = try {
             val settings = azure.current()
+            resolvedSettings = settings
             if (forbidden(call, settings) || !settings.transcribes) {
                 transcripts.setStatus(callId, if (transcripts.countPhrases(callId) > 0) StepStatus.DONE else StepStatus.NONE, null)
-                return Outcome.DONE
+                Outcome.DONE
+            } else if (!canRun(settings)) {
+                fail(callId, if (settings.transcribesLocally) "Model pro přepis v telefonu není stažený" else "Chybí připojení k Azure")
+            } else if (settings.transcribesLocally && call.transcriptStatus == StepStatus.RUNNING) {
+                // Rozběhnutý přepis v telefonu ukončil pád aplikace (knihovna modelu, nedostatek paměti). Úloha by
+                // spadla znovu a dokola; zrušení běhu systémem vrací přepis do fronty, ne sem.
+                fail(callId, "Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
+            } else {
+                val audio = call.audioPath?.let(::File)?.takeIf { it.exists() }
+                if (audio == null) {
+                    fail(callId, "Nahrávka chybí")
+                } else {
+                    transcripts.setStatus(callId, StepStatus.RUNNING, null)
+                    val heard = transcribe(call, audio, settings)
+                    if (heard.phrases.isEmpty() && transcripts.countPhrases(callId) > 0) {
+                        fail(callId, "V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis")
+                    } else {
+                        save(call, audio, heard)
+                        Outcome.DONE
+                    }
+                }
             }
-            if (!canRun(settings)) {
-                return fail(callId, if (settings.transcribesLocally) "Model pro přepis v telefonu není stažený" else "Chybí připojení k Azure")
-            }
-            // Rozběhnutý přepis v telefonu ukončil pád aplikace (knihovna modelu, nedostatek paměti). Úloha by
-            // spadla znovu a dokola; zrušení běhu systémem vrací přepis do fronty, ne sem.
-            if (settings.transcribesLocally && call.transcriptStatus == StepStatus.RUNNING) {
-                return fail(callId, "Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
-            }
-            val audio = call.audioPath?.let(::File)?.takeIf { it.exists() } ?: return fail(callId, "Nahrávka chybí")
-            transcripts.setStatus(callId, StepStatus.RUNNING, null)
-            val heard = transcribe(call, audio, settings)
-            if (heard.phrases.isEmpty() && transcripts.countPhrases(callId) > 0) {
-                return fail(callId, "V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis")
-            }
-            save(call, audio, heard)
-            Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { transcripts.requeue(callId) }
             throw e
@@ -129,11 +170,15 @@ class TranscriptionProcessor(
             // Podrobnosti výjimky by mohly obsahovat části přepisu, stačí její druh.
             fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
         }
+        if (outcome != Outcome.RETRY) drainNext(resolvedSettings)
+        return outcome
     }
 
     override suspend fun giveUp(callId: Long) {
-        val call = calls.getById(callId) ?: return
-        fail(callId, call.transcriptError ?: "Služba pro přepis neodpovídá")
+        val call = calls.getById(callId)
+        if (call != null) fail(callId, call.transcriptError ?: "Služba pro přepis neodpovídá")
+        // I po vyčerpání pokusů musíme posunout další čekající hovory, jinak by se dávka zastavila.
+        drainNext(null)
     }
 
     /** [fromOriginal]: služba přečetla až původní zvuk, ne upravenou nahrávku. [bySides]: mluvčí je strana hovoru. */
@@ -208,5 +253,10 @@ class TranscriptionProcessor(
     private suspend fun fail(callId: Long, message: String): Outcome {
         if (transcripts.setStatus(callId, StepStatus.FAILED, message) == 1) notifier.showTranscriptFailed(callId, message)
         return Outcome.FAILED
+    }
+
+    companion object {
+        const val MAX_ACTIVE_CLOUD = 3
+        const val MAX_ACTIVE_LOCAL = 1
     }
 }
