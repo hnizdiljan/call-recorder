@@ -157,6 +157,17 @@ class CallDetailViewModelTest {
         assertNull("chybu nahrávky ukazuje hlavička", progress(call(), false, false))
     }
 
+    /** Přepis v telefonu jen při nabíjení: hovor ve frontě řekne, na co čeká. */
+    @Test
+    fun queuedInPhoneWaitsForCharger() {
+        val queued = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.QUEUED)
+        assertEquals(
+            Progress("Přepíše se, až bude telefon nabíjet", working = true),
+            progress(queued, false, false, inPhone = true, waitsForCharger = true),
+        )
+        assertEquals("Čeká na přepis", progress(queued, false, false, inPhone = true)!!.text)
+    }
+
     @Test
     fun recordingOnlyModeOffersNoTranscript() {
         val done = call().copy(status = CallStatus.RECORDED)

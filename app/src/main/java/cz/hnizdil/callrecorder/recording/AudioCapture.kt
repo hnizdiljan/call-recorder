@@ -34,6 +34,11 @@ class AudioRecordCapture(
     private val sampleRate: Int = 16_000,
     /** Mikrofon, který se má použít místo toho, co vybere systém; null = nechat na systému. */
     private val preferredMic: () -> AudioDeviceInfo? = { null },
+    /**
+     * Stačí jeden mikrofon: nahrávka je jen záloha, protože hovor nahrává přímý záznam. Stereo by zdvojnásobilo
+     * zápis (asi 230 MB za hodinu), který se po úspěšném přímém záznamu stejně zahodí.
+     */
+    private val backupOnly: () -> Boolean = { false },
 ) : AudioCapture {
     @Volatile private var running = false
     @Volatile private var error: String? = null
@@ -44,6 +49,10 @@ class AudioRecordCapture(
 
     override fun start(wav: File): MicMode {
         if (running) return MicMode.STEREO
+        if (backupOnly()) {
+            startWith(channels = 1, wav)
+            return MicMode.DEFAULT
+        }
         return try {
             startWith(channels = 2, wav)
             MicMode.STEREO

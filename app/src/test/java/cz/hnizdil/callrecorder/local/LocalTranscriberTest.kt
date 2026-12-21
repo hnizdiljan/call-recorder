@@ -23,6 +23,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -160,6 +161,31 @@ class LocalTranscriberTest {
         val (store, model) = ready()
         val transcriber = LocalTranscriber(store, tmp.root, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) })
         assertTrue(transcriber.transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList()).isEmpty())
+    }
+
+    /** Přepis přerušený pádem aplikace nechal dočasný zvuk (asi 115 MB na hodinu); další přepis ho uklidí. */
+    @Test fun `zbytek po spadlem prepisu se uklidi`() = runBlocking {
+        val (store, model) = ready()
+        val temp = tmp.newFolder("tmp")
+        val leftover = File(temp, "prepis123.pcm").apply { writeText("x") }
+        val other = File(temp, "jiny.txt").apply { writeText("x") }
+        LocalTranscriber(store, temp, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) })
+            .transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList())
+        assertFalse(leftover.exists())
+        assertTrue(other.exists())
+    }
+
+    /** Nahrávku se nepovedlo převést: rozpracovaný dočasný soubor nezůstane. */
+    @Test fun `nepovedeny prevod nenecha docasny soubor`() = runBlocking {
+        val (store, model) = ready()
+        val temp = tmp.newFolder("tmp")
+        val transcriber = LocalTranscriber(store, temp, engine = { error("model se nemá načíst") }, decode = { _, file -> file.writeText("půl"); throw java.io.IOException("vadná nahrávka") })
+        try {
+            transcriber.transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList())
+            fail()
+        } catch (e: java.io.IOException) {
+            assertEquals(emptyList<String>(), temp.list()!!.toList())
+        }
     }
 
     private val plenty = PhoneMemory(free = 4_000_000_000, own = 200_000_000)

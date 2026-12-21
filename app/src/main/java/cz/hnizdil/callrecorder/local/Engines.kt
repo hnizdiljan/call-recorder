@@ -29,6 +29,8 @@ internal object Ort {
 
     fun options(threads: Int) = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(threads)
+        // Volná vlákna by mezi kroky dekodéru naprázdno točila procesor; na telefonu to jen vybíjí baterii.
+        addConfigEntry("session.intra_op.allow_spinning", "0")
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
     }
 
@@ -55,7 +57,9 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
     private val opts = Ort.options(threads)
     private val pre = Ort.env.createSession(assets.read("nemo128.onnx"), opts)
     private val encoder = Ort.env.createSession(File(dir, "encoder.onnx").path, opts)
-    private val joint = Ort.env.createSession(File(dir, "decoder_joint.onnx").path, opts)
+    // Dekodér je malý a běží po krocích tisíckrát za minutu; víc vláken by se jen synchronizovalo.
+    private val jointOpts = Ort.options(1)
+    private val joint = Ort.env.createSession(File(dir, "decoder_joint.onnx").path, jointOpts)
     private val vocab = ParakeetVocab(File(dir, "vocab.txt").readLines())
     private val stateShape = joint.inputInfo.getValue("input_states_1").info.let {
         val s = (it as ai.onnxruntime.TensorInfo).shape
@@ -108,7 +112,7 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
     }
 
     override fun close() {
-        joint.close(); encoder.close(); pre.close(); opts.close()
+        joint.close(); encoder.close(); pre.close(); jointOpts.close(); opts.close()
     }
 }
 

@@ -37,6 +37,8 @@ data class AzureSettings(
     val splitSides: Boolean = true,
     /** Model pro přepis v telefonu (id z LocalModels). */
     val localModel: String = "",
+    /** Přepis v telefonu vytíží procesor na minuty; jen při nabíjení nebere baterii. */
+    val inPhoneWhenCharging: Boolean = true,
 ) {
     /** Bez Azure to nejde ani s Gemini: shrnuje a přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
@@ -98,6 +100,7 @@ class DataStoreAzureSettingsStore(
             prefs[AUTO] = next.autoTranscribe
             prefs[SPLIT_SIDES] = next.splitSides
             prefs[LOCAL_MODEL] = next.localModel
+            prefs[IN_PHONE_WHEN_CHARGING] = next.inPhoneWhenCharging
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
             prefs[USER_NAME] = next.userName
         }
@@ -114,6 +117,7 @@ class DataStoreAzureSettingsStore(
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             localModel = this[LOCAL_MODEL] ?: defaults.localModel,
+            inPhoneWhenCharging = this[IN_PHONE_WHEN_CHARGING] ?: defaults.inPhoneWhenCharging,
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
@@ -128,6 +132,7 @@ class DataStoreAzureSettingsStore(
         val AUTO = booleanPreferencesKey("auto_transcribe")
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
         val LOCAL_MODEL = stringPreferencesKey("local_model")
+        val IN_PHONE_WHEN_CHARGING = booleanPreferencesKey("in_phone_when_charging")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")
     }

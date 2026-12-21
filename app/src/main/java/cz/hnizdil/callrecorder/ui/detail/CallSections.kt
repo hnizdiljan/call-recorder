@@ -55,7 +55,7 @@ enum class Action(val label: String) {
 /** Null, když je hovor hotový. */
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
-    summarizes: Boolean = true,
+    summarizes: Boolean = true, waitsForCharger: Boolean = false,
 ): Progress? {
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
@@ -65,7 +65,11 @@ fun progress(
     if (!transcribes) return Progress("Hovor zůstává jen v telefonu").takeIf { call.localOnly }
     return when {
         call.transcriptStatus == StepStatus.QUEUED ->
-            Progress(call.transcriptError?.let { "$it, zkusím to znovu" } ?: "Čeká na přepis", working = true)
+            Progress(
+                call.transcriptError?.let { "$it, zkusím to znovu" }
+                    ?: if (inPhone && waitsForCharger) "Přepíše se, až bude telefon nabíjet" else "Čeká na přepis",
+                working = true,
+            )
         call.transcriptStatus == StepStatus.RUNNING -> Progress("Přepisuje se", working = true)
         call.transcriptStatus == StepStatus.FAILED ->
             Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = if (call.mustNotLeave && !inPhone) Action.TRANSCRIBE_PRIVATE else Action.RETRY_TRANSCRIPT)
@@ -86,14 +90,14 @@ fun progress(
 
 fun LazyListScope.state(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
-    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?,
+    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },

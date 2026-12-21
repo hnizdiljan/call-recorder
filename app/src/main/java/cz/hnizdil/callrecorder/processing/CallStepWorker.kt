@@ -66,12 +66,18 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         suspend fun isWaiting(context: Context, name: String, callId: Long): Boolean =
             WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow("$name-$callId").first().any { !it.state.isFinished }
 
-        /** [needsNetwork] false = krok běží v telefonu; pak jen nesmí vybít téměř prázdnou baterii. */
-        inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String, needsNetwork: Boolean = true) = StepScheduler { callId, restart ->
+        /**
+         * [needsNetwork] false = krok běží v telefonu; pak jen nesmí vybít téměř prázdnou baterii, a když
+         * [charging] řekne, počká na nabíječku.
+         */
+        inline fun <reified W : CallStepWorker> scheduler(
+            context: Context, name: String, needsNetwork: Boolean = true, crossinline charging: () -> Boolean = { false },
+        ) = StepScheduler { callId, restart ->
             val request = OneTimeWorkRequestBuilder<W>()
                 .setInputData(workDataOf(KEY_CALL_ID to callId))
                 .setConstraints(
-                    if (needsNetwork) Constraints(requiredNetworkType = NetworkType.CONNECTED) else Constraints(requiresBatteryNotLow = true),
+                    if (needsNetwork) Constraints(requiredNetworkType = NetworkType.CONNECTED)
+                    else Constraints(requiresBatteryNotLow = true, requiresCharging = charging()),
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()

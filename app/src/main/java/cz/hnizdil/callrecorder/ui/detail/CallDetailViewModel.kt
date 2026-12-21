@@ -65,6 +65,10 @@ class CallDetailViewModel(
     val inPhone: StateFlow<Boolean> = settings.map { it.transcribesLocally }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** Přepis v telefonu čeká na nabíječku. */
+    val waitsForCharger: StateFlow<Boolean> = settings.map { it.transcribesLocally && it.inPhoneWhenCharging }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** Model pro přepis v telefonu je stažený. */
     val modelReady: StateFlow<Boolean> = settings.map { localReady(it.localModel) }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

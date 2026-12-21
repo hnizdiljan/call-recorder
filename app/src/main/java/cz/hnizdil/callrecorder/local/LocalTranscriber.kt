@@ -44,7 +44,16 @@ class LocalTranscriber(
             oneModel.withLock {
                 try {
                     tempDir.mkdirs()
-                    decode(audio, File.createTempFile("prepis", ".pcm", tempDir)).use { source ->
+                    // Pád uprostřed přepisu nechá dočasný zvuk; běží vždy jen jeden přepis, ostatní jsou zbytky.
+                    tempDir.listFiles { f -> f.name.startsWith(TEMP) && f.name.endsWith(".pcm") }?.forEach { it.delete() }
+                    val temp = File.createTempFile(TEMP, ".pcm", tempDir)
+                    val decoded = try {
+                        decode(audio, temp)
+                    } catch (e: Throwable) {
+                        temp.delete()
+                        throw e
+                    }
+                    decoded.use { source ->
                         val chunks = SpeechChunks.split(source.frameDb())
                         if (chunks.isEmpty()) emptyList() else watched(audio, model, chunks.size) { onChunk ->
                             engine(model).use { e ->
@@ -97,6 +106,7 @@ class LocalTranscriber(
     }
 
     companion object {
+        private const val TEMP = "prepis"
         private const val MS = SpeechChunks.RATE / 1000
         private const val WATCH_MS = 500L
         /** Kolik má vždy zbýt ostatním aplikacím. */

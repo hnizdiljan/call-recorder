@@ -77,6 +77,17 @@ interface TranscriptDao {
     @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId")
     suspend fun clearOriginal(callId: Long)
 
+    /** Původní nahrávky starší než [before], které nečekají na přepis ani zálohu. */
+    @Query(
+        "SELECT * FROM calls WHERE originalPath IS NOT NULL AND audioPath IS NOT NULL AND startedAt < :before " +
+            "AND status = 'RECORDED' AND transcriptStatus NOT IN ('QUEUED', 'RUNNING') AND backupStatus != 'RUNNING'",
+    )
+    suspend fun findOldOriginals(before: Long): List<CallEntity>
+
+    /** Vrací 0, když hovor mezitím někdo poslal k přepisu nebo se zálohuje. */
+    @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId AND transcriptStatus NOT IN ('QUEUED', 'RUNNING') AND backupStatus != 'RUNNING'")
+    suspend fun forgetOriginal(callId: Long): Int
+
     /**
      * Nahrávky hovorů před [before], které už nejsou potřeba: mají přepis a, když [backedUpOnly], i zálohu.
      * Soukromé hovory zálohu mít nemohou.

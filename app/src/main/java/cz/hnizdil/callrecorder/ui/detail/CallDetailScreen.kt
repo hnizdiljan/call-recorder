@@ -82,6 +82,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val transcribes by viewModel.transcribes.collectAsStateWithLifecycle()
     val inPhone by viewModel.inPhone.collectAsStateWithLifecycle()
+    val waitsForCharger by viewModel.waitsForCharger.collectAsStateWithLifecycle()
     val summarizes by viewModel.summarizes.collectAsStateWithLifecycle()
     val modelReady by viewModel.modelReady.collectAsStateWithLifecycle()
     val localRun by viewModel.localRun.collectAsStateWithLifecycle()
@@ -205,6 +206,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 call, hasTranscript = phrases.isNotEmpty(), hasSummary = summary != null, transcribes = transcribes, inPhone = inPhone, summarizes = summarizes,
                 onTranscribe = viewModel::transcribe, onSummarize = viewModel::summarize,
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
+                waitsForCharger = waitsForCharger,
             )
             inPhone(
                 localRun?.takeIf { it.recording == file?.nameWithoutExtension }, modelReady,

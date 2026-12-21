@@ -76,6 +76,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
                     preferredMic = {
                         if (car.isConnected()) AudioRecordCapture.phoneMic(getSystemService(AudioManager::class.java)) else null
                     },
+                    backupOnly = { container.direct.state.value == DirectState.Running },
                 ),
                 container.directAudio, container.storage::directFor,
                 onDirectMissing = {

@@ -189,7 +189,14 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         SwitchRow("Zpracovat hned po hovoru", auto, settings.autoTranscribe) { on ->
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
-        if (settings.transcribesLocally) SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
+        if (settings.transcribesLocally) {
+            SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
+            SwitchRow(
+                "Přepisovat jen při nabíjení",
+                "Přepis vytíží telefon na několik minut. Při nabíjení nebere baterii, přepis ale počká, až telefon připojíte. Platí pro další přepisy.",
+                settings.inPhoneWhenCharging,
+            ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
+        }
         // Kdo co řekl, pozná model s časy slov i ze společné nahrávky.
         if (!settings.transcribesLocally || LocalModels.byId(settings.localModel)?.timesWords != true) {
             val sidesCost = if (settings.transcribesLocally) "trvá dvakrát déle" else "stojí dvojnásobek"

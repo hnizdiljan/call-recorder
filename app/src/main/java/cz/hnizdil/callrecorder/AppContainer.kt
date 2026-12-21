@@ -74,6 +74,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
 /** Fronta přepisů v telefonu. */
@@ -122,13 +125,17 @@ class AppContainer(val context: Context) {
             }
         })
     }
+    /** Platí pro přepisy, které se teprve zařadí; plánuje se mimo coroutine, proto stav po ruce. */
+    private val inPhoneWhenCharging by lazy {
+        azureStore.settings.map { it.inPhoneWhenCharging }.stateIn(CoroutineScope(SupervisorJob()), SharingStarted.Eagerly, true)
+    }
     val transcription: TranscriptionProcessor by lazy {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
             CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
             CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
             local = local, localReady = modelStore::isReady,
-            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false),
+            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false) { inPhoneWhenCharging.value },
             waitsInPhone = { CallStepWorker.isWaiting(context, IN_PHONE, it) },
         )
     }
