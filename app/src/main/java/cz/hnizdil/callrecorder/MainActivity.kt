@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(0), androidx.activity.SystemBarStyle.dark(0))
         // Aplikace nemá žádné přihlašování; správce hesel by jen nabízel uložení klíčů ke službám.
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         val container = (application as CallRecorderApp).container
@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class TopLevel(val route: String, val label: String, val icon: ImageVector) {
-    CALLS("calls", "Hovory", AppIcons.Phone),
+    CALLS("calls", "Hovory", AppIcons.Wave),
     TASKS("tasks", "Úkoly", AppIcons.Tasks),
     SETTINGS("settings", "Nastavení", AppIcons.Settings),
 }
@@ -189,13 +189,13 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
             if (route == null || TopLevel.entries.any { it.route == route }) Column {
                 val scheme = MaterialTheme.colorScheme
                 HorizontalDivider(color = scheme.outlineVariant)
-                NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
+                NavigationBar(containerColor = scheme.surfaceContainerLow, tonalElevation = 0.dp) {
                     TopLevel.entries.filter { it != TopLevel.TASKS || showTasks }.forEach { item ->
                         NavigationBarItem(
                             selected = route == item.route, onClick = { nav.goTop(item.route) },
-                            icon = { Icon(item.icon, null) }, label = { Text(item.label, style = MaterialTheme.typography.bodySmall) },
+                            icon = { Icon(item.icon, null) }, label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = scheme.primary, selectedTextColor = scheme.primary, indicatorColor = scheme.surface,
+                                selectedIconColor = scheme.primary, selectedTextColor = scheme.primary, indicatorColor = scheme.surfaceContainerLow,
                                 unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant,
                             ),
                         )
