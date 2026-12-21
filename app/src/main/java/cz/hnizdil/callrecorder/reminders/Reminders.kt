@@ -11,12 +11,13 @@ import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import java.time.LocalDate
 import java.time.ZonedDateTime
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 
 fun interface OverviewNotifier {
     fun showOverview(overview: Overview)
@@ -32,17 +33,17 @@ class Reminders(
 ) {
     private val lock = Mutex()
 
+    /** Nastaví jen příští budík bez čtení databáze, ať ho pomalé otevření úložiště nikdy neztratí. */
+    suspend fun scheduleAlarmOnly() = lock.withLock {
+        val s = settings.current()
+        scheduleAlarm(s)
+    }
+
     /** Nastaví příští budík podle nastavení, nebo ho zruší. Přehled, který dnes ráno nestihl přijít, doručí. Lze volat opakovaně. */
     suspend fun schedule() = lock.withLock {
         val s = settings.current()
-        val alarms = context.getSystemService(AlarmManager::class.java)
-        val alarm = PendingIntent.getBroadcast(
-            context, 2, Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.SHOW), PendingIntent.FLAG_IMMUTABLE,
-        )
-        if (!s.reminders) return@withLock alarms.cancel(alarm)
         val now = now()
-        val next = nextReminder(now, s.reminderMinute)
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), alarm)
+        val next = scheduleAlarm(s, now) ?: return@withLock
         val last = next.minusDays(1)
         val missed = last.toLocalDate() == now.toLocalDate()
         when {
@@ -55,10 +56,26 @@ class Reminders(
     /** Budík zazvonil. */
     suspend fun ring() = lock.withLock { show(settings.current(), now().toLocalDate()) }
 
+    private fun scheduleAlarm(s: AppSettings, current: ZonedDateTime = now()): ZonedDateTime? {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val alarm = PendingIntent.getBroadcast(
+            context, 2, Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.SHOW), PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (!s.reminders) {
+            alarms.cancel(alarm)
+            return null
+        }
+        val next = nextReminder(current, s.reminderMinute)
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toInstant().toEpochMilli(), alarm)
+        return next
+    }
+
     private suspend fun show(s: AppSettings, today: LocalDate) {
         if (!s.reminders || (s.overviewDay ?: 0) >= today.toEpochDay()) return
+        // Úkoly se načtou před označením dne za vyřízený: při výpadku nebo timeoutu se přehled ještě dožene.
+        val tasks = summaries.openTasks()
         settings.update { it.copy(overviewDay = today.toEpochDay()) }
-        overview(summaries.observeOpenTasks().first(), today)?.let(notifier::showOverview)
+        overview(tasks, today)?.let(notifier::showOverview)
     }
 
     private companion object {
@@ -70,19 +87,39 @@ class Reminders(
 /** Ranní budík. Systém ho zapomene po restartu i aktualizaci a změna času ho posune, proto se pak nastaví znovu. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val reminders = (context.applicationContext as CallRecorderApp).container.reminders
+        val container = (context.applicationContext as CallRecorderApp).container
+        val reminders = container.reminders
         val pending = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
+        container.appScope.launch(Dispatchers.IO) {
             try {
-                if (intent.action == SHOW) runCatching { reminders.ring() }
-                runCatching { reminders.schedule() }
+                // Příští budík se nastaví nejdřív bez čtení Room, aby ani pomalá migrace nezastavila další dny.
+                runTimed(ALARM_TIMEOUT_MS) { reminders.scheduleAlarmOnly() }
+                if (intent.action == SHOW) {
+                    runTimed(OVERVIEW_TIMEOUT_MS) { reminders.ring() }
+                } else {
+                    runTimed(OVERVIEW_TIMEOUT_MS) { reminders.schedule() }
+                }
             } finally {
                 pending.finish()
             }
         }
     }
 
+    private suspend inline fun runTimed(timeoutMs: Long, crossinline block: suspend () -> Unit) {
+        try {
+            withTimeout(timeoutMs) { block() }
+        } catch (_: TimeoutCancellationException) {
+            // Systém dává přijímači jen omezený čas; přehled se dožene při dalším otevření.
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
     companion object {
         const val SHOW = "cz.hnizdil.callrecorder.SHOW_OVERVIEW"
+        /** Součet zůstává bezpečně pod 10s limitem systému pro BroadcastReceiver. */
+        private const val ALARM_TIMEOUT_MS = 2_500L
+        private const val OVERVIEW_TIMEOUT_MS = 5_500L
     }
 }

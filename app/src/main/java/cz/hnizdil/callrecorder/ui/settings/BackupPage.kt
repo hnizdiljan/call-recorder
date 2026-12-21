@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Přihlášení k Disku a volby zálohy. Přežije otočení displeje i okno se souhlasem. */
 class BackupViewModel(
@@ -78,6 +80,7 @@ class BackupViewModel(
 
     /** Okno Googlu je otevřené kvůli výběru složky, ne kvůli přihlášení. */
     private var picking = false
+    private val actionLock = Mutex()
 
     fun connect() = attempt {
         picking = false
@@ -95,7 +98,7 @@ class BackupViewModel(
         }
     }
 
-    fun consentAnswered(data: Intent?) = attempt {
+    fun consentAnswered(data: Intent?) = attempt(exclusive = false) {
         val result = auth.finish(data)
         if (picking) moveTo(result) else signedIn(result.token)
     }
@@ -117,36 +120,58 @@ class BackupViewModel(
         restore.start(found)
     }
 
-    fun stopRestoring() = attempt { restore.stop() }
+    fun stopRestoring() = attempt(exclusive = false) { restore.stop() }
 
     private suspend fun moveTo(result: SignIn.Granted) =
         processor.chooseFolder(result.token, result.pickedId ?: throw ServiceException.Rejected("Složka se nevybrala, záloha zůstává, kde byla"))
 
-    fun setEnabled(on: Boolean) = attempt { processor.setEnabled(on) }
-    fun setWifiOnly(on: Boolean) = attempt {
+    fun setEnabled(on: Boolean) = attempt(exclusive = false) { processor.setEnabled(on) }
+    fun setWifiOnly(on: Boolean) = attempt(exclusive = false) {
         processor.setWifiOnly(on)
         restore.networkChanged()
     }
-    fun setIncludeText(on: Boolean) = attempt { processor.setIncludeText(on) }
-    fun retry() = attempt { processor.retry() }
+    fun setIncludeText(on: Boolean) = attempt(exclusive = false) { processor.setIncludeText(on) }
+    fun retry() = attempt(exclusive = false) { processor.retry() }
     fun disconnect() = attempt { processor.disconnect() }
 
-    private fun attempt(block: suspend () -> Unit) {
+    /** [exclusive] = dvojí klepnutí během rozdělané akce se zahodí; přepínače a návrat ze souhlasu počkají ve frontě. */
+    private val pendingActions = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun attempt(exclusive: Boolean = true, block: suspend () -> Unit) {
         viewModelScope.launch {
-            busy.value = true
-            error.value = null
-            nothingMissing.value = false
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ServiceException) {
-                error.value = e.message
-            } catch (e: Exception) {
-                error.value = "Nepodařilo se to (${e.javaClass.simpleName})"
-            } finally {
-                busy.value = false
+            if (exclusive) {
+                if (!actionLock.tryLock()) return@launch
+                pendingActions.incrementAndGet()
+                busy.value = true
+                try {
+                    runAction(block)
+                } finally {
+                    if (pendingActions.decrementAndGet() == 0) busy.value = false
+                    actionLock.unlock()
+                }
+            } else {
+                pendingActions.incrementAndGet()
+                busy.value = true
+                try {
+                    actionLock.withLock { runAction(block) }
+                } finally {
+                    if (pendingActions.decrementAndGet() == 0) busy.value = false
+                }
             }
+        }
+    }
+
+    private suspend fun runAction(block: suspend () -> Unit) {
+        error.value = null
+        nothingMissing.value = false
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ServiceException) {
+            error.value = e.message
+        } catch (e: Exception) {
+            error.value = "Nepodařilo se to (${e.javaClass.simpleName})"
         }
     }
 }
@@ -164,7 +189,7 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
 
     val connected = settings.account.isNotEmpty()
     FormPage("Záloha", onBack) {
-        if (connected && settings.enabled) Problem(settings, counts?.failed ?: 0, viewModel)
+        if (connected && settings.enabled) Problem(settings, counts?.failed ?: 0, busy, viewModel)
         Panel(selected = connected && settings.enabled) {
             if (connected) Drive(settings, counts, busy, viewModel) else NotConnected(busy, viewModel::connect)
         }
@@ -182,7 +207,7 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
             SwitchRow("Přidat přepis a shrnutí", "Textový soubor vedle nahrávky. Bez něj se při obnově vrátí jen nahrávky.", settings.includeText, viewModel::setIncludeText)
         }
         Explanation("Smazání hovoru v telefonu zálohu nesmaže. Soubory na Disku nejsou šifrované, otevře je každý, kdo má přístup k vašemu účtu.", Modifier.padding(top = 12.dp))
-        TextButton({ viewModel.disconnect() }, Modifier.padding(horizontal = 8.dp)) { Text("Odpojit účet") }
+        TextButton({ viewModel.disconnect() }, Modifier.padding(horizontal = 8.dp), enabled = !busy) { Text("Odpojit účet") }
     }
     missing?.let { RestoreDialog(it, settings.wifiOnly, onConfirm = { viewModel.restoreMissing() }, onDismiss = { viewModel.missing.value = null }) }
 }
@@ -214,8 +239,8 @@ fun restoreText(missing: Missing): String = listOfNotNull(
 ).joinToString(" ")
 
 @Composable
-private fun Problem(settings: BackupSettings, failed: Int, viewModel: BackupViewModel) = when {
-    settings.needsSignIn -> ProblemCard(settings.problem.orEmpty(), "Přihlásit", onClick = { viewModel.connect() })
+private fun Problem(settings: BackupSettings, failed: Int, busy: Boolean, viewModel: BackupViewModel) = when {
+    settings.needsSignIn -> ProblemCard(settings.problem.orEmpty(), "Přihlásit", onClick = { if (!busy) viewModel.connect() })
     settings.problem != null -> ProblemCard(settings.problem, "Zkusit znovu", onClick = { viewModel.retry() })
     failed > 0 -> ProblemCard("Některé hovory se nezálohovaly", "Zkusit znovu", onClick = { viewModel.retry() })
     else -> {}

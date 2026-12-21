@@ -18,6 +18,7 @@ import cz.hnizdil.callrecorder.data.AudioCleaner
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.ContactRules
+import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.direct.AdbPorts
 import cz.hnizdil.callrecorder.direct.DirectAuto
 import cz.hnizdil.callrecorder.direct.DirectCapture
@@ -71,15 +72,25 @@ import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.importAzureSettings
 import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
 class AppContainer(val context: Context) {
+    /** Sdílený rozsah pro práce na pozadí vázané na proces aplikace. */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val recoveryScheduled = AtomicBoolean(false)
+
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db")
+            .addMigrations(AppDatabase.MIGRATION_7_8)
+            .build()
     }
     val callDao: CallDao get() = database.callDao()
     val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings")) }
@@ -160,21 +171,58 @@ class AppContainer(val context: Context) {
     private val directStore by lazy { DirectStore(File(context.noBackupFilesDir, "direct"), KeystoreSecretCipher()) }
     val direct: DirectSetup by lazy {
         DirectSetup(
-            directStore, LocalDebugging(AdbPorts(context)), notifications, CoroutineScope(SupervisorJob()),
+            directStore, LocalDebugging(AdbPorts(context)), notifications, appScope,
             apkPath = { context.applicationInfo.sourceDir }, DirectAuto(context.noBackupFilesDir), PhoneDebuggingSwitch(context),
             scheduleCheckUp = { DirectWorker.schedule(context, it) },
         )
     }
     val directAudio by lazy { DirectCapture(directStore::load) }
 
+    /** Jednou za běh procesu po prvním vykreslení naváže na přerušenou práci. */
+    fun scheduleStartupRecovery() {
+        if (!recoveryScheduled.compareAndSet(false, true)) return
+        appScope.launch(Dispatchers.IO) { recoverProcessing() }
+    }
+
     /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha. */
     suspend fun recoverProcessing() {
-        transcription.recover()
-        summaries.recover()
-        backup.recover()
-        restore.recover()
-        reminders.schedule()
-        cleaner.clean()
+        // Lehké kontroly napřed, ať běžný start zbytečně nevytváří klienty, šifrování ani WorkManager.
+        recoverStep {
+            if (database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty()) transcription.recover()
+        }
+        recoverStep {
+            if (database.summaryDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty()) summaries.recover()
+        }
+        val backupSettings = try {
+            backupStore.current()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (backupSettings != null) {
+            recoverStep {
+                if (backupSettings.enabled && (!backupSettings.dataSaved || database.backupDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty())) {
+                    backup.recover()
+                }
+            }
+            recoverStep {
+                if (backupSettings.restore != null) restore.recover()
+            }
+        }
+        recoverStep { reminders.schedule() }
+        recoverStep {
+            if (appSettings.current().keepAudioDays != null) cleaner.clean()
+        }
+    }
+
+    private suspend inline fun recoverStep(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure. */

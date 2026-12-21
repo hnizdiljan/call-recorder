@@ -45,10 +45,14 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.BuildConfig
+import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.local.DownloadState
+import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.TranscriptService
@@ -69,45 +73,77 @@ import cz.hnizdil.callrecorder.ui.setup.SetupChecker
 import cz.hnizdil.callrecorder.ui.setup.SetupItem
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private data class SettingsScreenState(
+    val recording: RecordingSettings,
+    val azure: AzureSettings,
+    val backup: BackupSettings,
+    val app: AppSettings,
+    val privateContactsCount: Int = 0,
+    val failedBackups: Int = 0,
+    val direct: DirectState = DirectState.Unknown,
+    val downloads: Map<String, DownloadState> = emptyMap(),
+)
 
 /** Rozcestník nastavení: nahoře, jestli vše funguje, pod tím jednotlivé části se současným stavem. */
 @Composable
 fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val direct by container.direct.state.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { container.direct.refresh() } }
-    val recording = container.settingsStore.settings.collectAsStateWithLifecycle(null).value ?: return
-    val azure = container.azureStore.settings.collectAsStateWithLifecycle(null).value ?: return
-    val backup = container.backupStore.settings.collectAsStateWithLifecycle(null).value ?: return
-    val app = container.appSettings.settings.collectAsStateWithLifecycle(null).value ?: return
-    val privateContacts by container.contactRules.all.collectAsStateWithLifecycle(emptyList())
-    val counts by remember { container.database.backupDao().observeCounts() }.collectAsStateWithLifecycle(null)
     val checker = remember { SetupChecker(context) }
     var missing by remember { mutableIntStateOf(checker.check().missing.size) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = checker.check().missing.size }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch { container.direct.refresh() }
+        missing = checker.check().missing.size
+    }
+    val state = remember(container) {
+        combine(
+            combine(
+                container.settingsStore.settings,
+                container.azureStore.settings,
+                container.backupStore.settings,
+                container.appSettings.settings,
+            ) { recording, azure, backup, app ->
+                SettingsScreenState(recording, azure, backup, app)
+            },
+            container.contactRules.all.map { it.size }.distinctUntilChanged(),
+            container.database.backupDao().observeCounts().map { it.failed }.distinctUntilChanged(),
+            container.direct.state,
+            container.modelDownloads.states.onStart { emit(emptyMap()) }.distinctUntilChanged(),
+        ) { base, privateContactsCount, failedBackups, direct, downloads ->
+            base.copy(
+                privateContactsCount = privateContactsCount,
+                failedBackups = failedBackups,
+                direct = direct,
+                downloads = downloads,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(null).value ?: return
     val today = rememberToday()
     val total = SetupItem.entries.size
 
     FormPage("Nastavení", onBack = null) {
-        val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
-        val localReady = remember(downloads, azure.localModel) { container.modelStore.isReady(azure.localModel) }
+        val localReady = remember(state.downloads, state.azure.localModel) { container.modelStore.isReady(state.azure.localModel) }
         val problems = settingsProblems(
-            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off, localReady,
-            directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
+            missing, state.recording, state.azure, state.backup, state.failedBackups, container.direct.isSetUp && state.direct == DirectState.Off, localReady,
+            directKeyExposed = state.direct == DirectState.Running && container.direct.keyExposed,
         )
-        if (problems.isEmpty()) AllWorks(workingParts(backup, azure)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
-        SettingRow("Nahrávání", recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
-        SettingRow("Přepis a shrnutí", processingLine(azure, localReady), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
+        if (problems.isEmpty()) AllWorks(workingParts(state.backup, state.azure)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
+        SettingRow("Nahrávání", recordingLine(state.recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
+        SettingRow("Přepis a shrnutí", processingLine(state.azure, localReady), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
         SettingRow(
-            "Záloha", backupLine(backup, backup.lastBackupAt?.let { momentLabel(it, today) }),
+            "Záloha", backupLine(state.backup, state.backup.lastBackupAt?.let { momentLabel(it, today) }),
             icon = AppIcons.CloudUpload, onClick = { onOpen(SettingsPage.BACKUP) },
         )
-        SettingRow("Upozornění", noticesLine(app), icon = AppIcons.Bell, onClick = { onOpen(SettingsPage.NOTICES) })
-        SettingRow("Soukromí", privacyLine(app, privateContacts.size), icon = AppIcons.Lock, onClick = { onOpen(SettingsPage.PRIVACY) })
-        SettingRow("Moje jméno a slovník", profileLine(azure), icon = AppIcons.Person, onClick = { onOpen(SettingsPage.PROFILE) })
+        SettingRow("Upozornění", noticesLine(state.app), icon = AppIcons.Bell, onClick = { onOpen(SettingsPage.NOTICES) })
+        SettingRow("Soukromí", privacyLine(state.app, state.privateContactsCount), icon = AppIcons.Lock, onClick = { onOpen(SettingsPage.PRIVACY) })
+        SettingRow("Moje jméno a slovník", profileLine(state.azure), icon = AppIcons.Person, onClick = { onOpen(SettingsPage.PROFILE) })
         SettingRow(
             "Oprávnění telefonu", "Hotovo ${total - missing} z $total",
             icon = AppIcons.Smartphone, onClick = { onOpen(SettingsPage.PHONE) },

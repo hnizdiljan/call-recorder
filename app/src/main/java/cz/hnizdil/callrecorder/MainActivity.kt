@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,10 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +25,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,9 +40,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -44,6 +53,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cz.hnizdil.callrecorder.processing.checkConnection
 import cz.hnizdil.callrecorder.processing.checkTranscriber
+import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.ui.AppTheme
 import cz.hnizdil.callrecorder.ui.LockScreen
 import cz.hnizdil.callrecorder.ui.ask.AskScreen
@@ -74,30 +84,89 @@ import cz.hnizdil.callrecorder.ui.settings.SettingsScreen
 import cz.hnizdil.callrecorder.ui.setup.SetupScreen
 import cz.hnizdil.callrecorder.ui.tasks.TasksScreen
 import cz.hnizdil.callrecorder.ui.tasks.TasksViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+private sealed interface LockLoadState {
+    data object Loading : LockLoadState
+    data class Ready(val settings: AppSettings) : LockLoadState
+    data object Failed : LockLoadState
+}
 
 class MainActivity : ComponentActivity() {
     /** Obrazovka, kterou má otevřít klepnutí na upozornění. */
     private val pendingRoute = mutableStateOf<String?>(null)
+    private val lockLoadState = mutableStateOf<LockLoadState>(LockLoadState.Loading)
+    private var settingsJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Aplikace nemá žádné přihlašování; správce hesel by jen nabízel uložení klíčů ke službám.
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         val container = (application as CallRecorderApp).container
+        // Úvodní obrazovka počká na načtení stavu zámku (s timeoutem), ať neproblikne obsah ani nezamrzne při I/O chybě.
+        loadLockSettings(container)
+        splashScreen.setKeepOnScreenCondition { lockLoadState.value is LockLoadState.Loading }
         if (savedInstanceState == null) {
             // Po otočení displeje zůstává otevřená stejná obrazovka, hovor z upozornění se znovu neotvírá.
             pendingRoute.value = intent.route()
-            lifecycleScope.launch(Dispatchers.IO) { runCatching { container.recoverProcessing() } }
         }
+        // Navázání na rozpracované úlohy se spustí až po skutečném prvním vykreslení a i po obnově z ukončeného procesu.
+        scheduleRecoveryAfterFirstDraw(container)
         setContent {
-            AppTheme { Locked(container) { App(container, pendingRoute) } }
+            AppTheme {
+                Locked(container, lockLoadState, onRetry = { loadLockSettings(container) }) {
+                    App(container, pendingRoute)
+                }
+            }
         }
+    }
+
+    private fun loadLockSettings(container: AppContainer) {
+        settingsJob?.cancel()
+        lockLoadState.value = LockLoadState.Loading
+        settingsJob = lifecycleScope.launch {
+            val initial = try {
+                withTimeout(SETTINGS_LOAD_TIMEOUT_MS) { container.appSettings.current() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                lockLoadState.value = LockLoadState.Failed
+                return@launch
+            }
+            lockLoadState.value = LockLoadState.Ready(initial)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.appSettings.settings
+                    .catch { /* Při chybě ponechat poslední známý stav zámku, nikdy automaticky neodemknout. */ }
+                    .collect { lockLoadState.value = LockLoadState.Ready(it) }
+            }
+        }
+    }
+
+    private fun scheduleRecoveryAfterFirstDraw(container: AppContainer) {
+        val decor = window.decorView
+        var dispatched = false
+        decor.viewTreeObserver.addOnDrawListener(
+            object : ViewTreeObserver.OnDrawListener {
+                override fun onDraw() {
+                    if (dispatched) return
+                    dispatched = true
+                    decor.post {
+                        if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnDrawListener(this)
+                        container.scheduleStartupRecovery()
+                    }
+                }
+            },
+        )
     }
 
     override fun onStart() {
@@ -113,18 +182,42 @@ class MainActivity : ComponentActivity() {
 
     /** Se zapnutým zámkem ukáže obsah až po ověření; rozdělaná obrazovka zůstane, jak byla. */
     @Composable
-    private fun Locked(container: AppContainer, content: @Composable () -> Unit) {
-        val settings = container.appSettings.settings.collectAsStateWithLifecycle(null).value ?: return
-        val screens = rememberSaveableStateHolder()
-        // V přehledu spuštěných aplikací by jinak zůstal náhled přepisu.
-        LaunchedEffect(settings.locked) { setRecentsScreenshotEnabled(!settings.locked) }
-        if (settings.locked && !container.lock.unlocked) {
-            LockScreen {
-                // Bez zámku telefonu není čím uživatele ověřit; zrušit ho smí jen ten, kdo ho zná.
-                if (hasScreenLock) confirmOwner("Odemknout Call Recorder", container.lock::unlock) else container.lock.unlock()
+    private fun Locked(
+        container: AppContainer,
+        state: State<LockLoadState>,
+        onRetry: () -> Unit,
+        content: @Composable () -> Unit,
+    ) {
+        when (val loaded = state.value) {
+            LockLoadState.Loading -> return
+            LockLoadState.Failed -> {
+                LaunchedEffect(Unit) { setRecentsScreenshotEnabled(false) }
+                Surface(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("Nepodařilo se načíst nastavení zabezpečení.", style = MaterialTheme.typography.titleMedium)
+                        Button(onRetry) { Text("Zkusit znovu") }
+                    }
+                }
+                return
             }
-        } else {
-            screens.SaveableStateProvider("app") { content() }
+            is LockLoadState.Ready -> {
+                val settings = loaded.settings
+                val screens = rememberSaveableStateHolder()
+                // V přehledu spuštěných aplikací by jinak zůstal náhled přepisu.
+                LaunchedEffect(settings.locked) { setRecentsScreenshotEnabled(!settings.locked) }
+                if (settings.locked && !container.lock.unlocked) {
+                    LockScreen {
+                        // Bez zámku telefonu není čím uživatele ověřit; zrušit ho smí jen ten, kdo ho zná.
+                        if (hasScreenLock) confirmOwner("Odemknout Call Recorder", container.lock::unlock) else container.lock.unlock()
+                    }
+                } else {
+                    screens.SaveableStateProvider("app") { content() }
+                }
+            }
         }
     }
 
@@ -156,6 +249,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_PAGE = "page"
         /** Otevřít úkoly. */
         const val EXTRA_TASKS = "tasks"
+        private const val SETTINGS_LOAD_TIMEOUT_MS = 3_000L
     }
 }
 
@@ -176,7 +270,9 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
     }
     // Když se jen nahrává, úkoly nevznikají; dřívější zůstanou po ruce.
     val showTasks by remember {
-        combine(container.azureStore.settings, container.database.summaryDao().observeOpenTasks()) { settings, tasks -> settings.transcribes || tasks.isNotEmpty() }
+        combine(container.azureStore.settings, container.database.summaryDao().observeHasOpenTasks()) { settings, hasOpenTasks ->
+            settings.transcribes || hasOpenTasks
+        }
     }.collectAsStateWithLifecycle(true)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     fun open(page: SettingsPage) = nav.navigate(page.route) { launchSingleTop = true }
