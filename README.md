@@ -78,6 +78,8 @@ do privátního úložiště mimo zálohy. Modely nejsou v APK. Mezi staženými
 | Gemma 4 E2B | 2,48 GB | 7 GB |
 | Gemma 4 E4B | 3,49 GB | 9,5 GB |
 
+Obrazovka každé tři sekundy aktualizuje dostupnou RAM podle Androidu. Pro každý krok označí nejvyšší variantu, která se vejde na disk a do dostupné paměti po odečtení systémového prahu, nejméně 512 MB. Doporučení samo nezmění výběr ani nespustí stahování.
+
 Údaje pro RAM jsou odhady použité při kontrole před spuštěním. Skutečná spotřeba se liší
 podle telefonu a obsahu hovoru. Modely se do paměti načítají postupně.
 Whisper čte nahrávky aplikace (16 kHz) po 30 sekundách. Na hranicích se může ztratit část slova.

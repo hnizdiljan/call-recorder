@@ -51,9 +51,7 @@ enum class Model(
     suspend fun <T> use(ctx: Context, block: suspend (File) -> T): T = withContext(Dispatchers.Default) {
         inference.withLock {
             if (!ready(ctx)) throw ServiceException.Rejected("Stáhněte $title v nastavení místních modelů")
-            val ram = android.app.ActivityManager.MemoryInfo()
-            ctx.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(ram)
-            if (ram.lowMemory || ram.availMem < ramBytes) {
+            if (!ctx.modelMemory().canStart(this@Model)) {
                 throw ServiceException.Rejected("Pro $title není dost volné RAM. Zavřete ostatní aplikace a zkuste to znovu.")
             }
             try {

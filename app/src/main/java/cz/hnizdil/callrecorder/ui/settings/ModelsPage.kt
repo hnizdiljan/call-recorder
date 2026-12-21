@@ -1,6 +1,8 @@
 package cz.hnizdil.callrecorder.ui.settings
 
-import android.app.ActivityManager
+import androidx.compose.ui.platform.LocalDensity
+import cz.hnizdil.callrecorder.local.ModelMemory
+import cz.hnizdil.callrecorder.local.modelMemory
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -22,6 +24,7 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.local.Model
 import cz.hnizdil.callrecorder.local.enqueue
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.ui.components.Badge
 import cz.hnizdil.callrecorder.ui.components.*
 import kotlinx.coroutines.*
 
@@ -42,18 +45,16 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
     fun save(change: (AzureSettings) -> AzureSettings) {
         scope.launch { withContext(NonCancellable) { store.update(change) } }
     }
-    val resources by produceState(0L to 0L) {
-        val manager = ctx.getSystemService(ActivityManager::class.java)
-        val info = ActivityManager.MemoryInfo()
+    val resources by produceState(settings.transcriptModel.space(ctx) to ctx.modelMemory()) {
         while (true) {
-            manager.getMemoryInfo(info)
-            value = settings.transcriptModel.space(ctx) to info.availMem
-            delay(2000)
+            delay(3000)
+            value = settings.transcriptModel.space(ctx) to ctx.modelMemory()
         }
     }
+    val (space, memory) = resources
     FormPage("Místní modely", onBack) {
         Row(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf("Volné místo" to resources.first, "Volná RAM" to resources.second).forEach { (label, amount) ->
+            listOf("Volné místo" to space, "Dostupná RAM" to memory.available).forEach { (label, amount) ->
                 Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text(label, style = MaterialTheme.typography.bodyMedium)
@@ -62,11 +63,11 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
                 }
             }
         }
-        Explanation("RAM je odhad pro spuštění. Modely běží postupně, jejich nároky se nesčítají.")
-        ModelGroup("Přepis v telefonu", settings.transcriptModel, settings.localTranscript, resources.second) { model, enabled ->
+        Explanation("Doporučení počítá s rezervou ${size(memory.reserve)} RAM pro systém. Modely běží postupně.")
+        ModelGroup("Přepis v telefonu", settings.transcriptModel, settings.localTranscript, memory) { model, enabled ->
             save { it.copy(transcriptModel = model, localTranscript = enabled) }
         }
-        ModelGroup("Shrnutí a úkoly v telefonu", settings.summaryModel, settings.localSummary, resources.second) { model, enabled ->
+        ModelGroup("Shrnutí a úkoly v telefonu", settings.summaryModel, settings.localSummary, memory) { model, enabled ->
             save { it.copy(summaryModel = model, localSummary = enabled) }
         }
         Explanation("Qwen vybírá důležité věty a úkoly z přepisu. Gemma píše souhrn vlastními slovy a umí přiřadit úkoly i termíny.")
@@ -75,9 +76,10 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ModelGroup(label: String, selected: Model, enabled: Boolean, ram: Long, choose: (Model, Boolean) -> Unit) {
+private fun ModelGroup(label: String, selected: Model, enabled: Boolean, memory: ModelMemory, choose: (Model, Boolean) -> Unit) {
     val models = Model.entries.filter { it.isTranscript == selected.isTranscript }
     val ctx = LocalContext.current
+    val suggestion = memory.recommend(selected.isTranscript) { it.ready(ctx) || it.fits(ctx) }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -85,31 +87,46 @@ private fun ModelGroup(label: String, selected: Model, enabled: Boolean, ram: Lo
         }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         if (!enabled) Text("Vypnuto · výběrem modelu zapnete", style = MaterialTheme.typography.bodySmall, color = muted)
-        Row(Modifier.padding(top = 6.dp, bottom = 4.dp)) {
-            Text("Model", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = muted)
-            Text("Disk", Modifier.width(78.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall, color = muted)
-            Text("RAM ≈", Modifier.width(76.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall, color = muted)
+        if (suggestion == null) {
+            Text("Teď nelze doporučit žádný model. Zkontrolujte dostupnou RAM a místo na disku.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        HorizontalDivider()
-        Column(Modifier.selectableGroup()) {
-            for (model in models) {
-                val checked = model == selected && enabled
-                val color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                Row(Modifier.fillMaxWidth().selectable(checked, role = Role.RadioButton) { choose(model, true) }.heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(checked, onClick = null)
-                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                        Text(model.title, style = MaterialTheme.typography.bodyMedium, color = color)
-                        if (!checked && model.ready(ctx)) Text("Staženo", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < 310.dp || LocalDensity.current.fontScale > 1.15f
+            Column {
+                if (!compact) Row(Modifier.padding(top = 6.dp, bottom = 4.dp)) {
+                    Text("Model", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("Disk", Modifier.width(78.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("RAM ≈", Modifier.width(76.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                HorizontalDivider()
+                Column(Modifier.selectableGroup()) {
+                    for (model in models) {
+                        val checked = model == selected && enabled
+                        val color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        Row(Modifier.fillMaxWidth().selectable(checked, role = Role.RadioButton) { choose(model, true) }
+                            .heightIn(min = 48.dp).padding(vertical = if (compact) 8.dp else 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(checked, onClick = null)
+                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                Text(model.title, style = MaterialTheme.typography.bodyMedium, color = color)
+                                if (compact) Text("Disk ${size(model.bytes)} · RAM ≈ ${size(model.ramBytes)}",
+                                    style = MaterialTheme.typography.bodySmall, color = if (!memory.canStart(model)) MaterialTheme.colorScheme.error else muted)
+                                if (model == suggestion) Badge("Doporučeno")
+                                if (!checked && model.ready(ctx)) {
+                                    Text("Staženo", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (!compact) Text(size(model.bytes), Modifier.width(78.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium)
+                            if (!compact) Text(size(model.ramBytes), Modifier.width(76.dp), textAlign = TextAlign.End,
+                                color = if (!memory.canStart(model)) MaterialTheme.colorScheme.error else color, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
-                    Text(size(model.bytes), Modifier.width(78.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium)
-                    Text(size(model.ramBytes), Modifier.width(76.dp), textAlign = TextAlign.End,
-                        color = if (ram in 1 until model.ramBytes) MaterialTheme.colorScheme.error else color, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
         for (model in models) key(model) {
-            ModelDownload(model, enabled && model == selected, ram in 1 until model.ramBytes)
+            ModelDownload(model, enabled && model == selected, !memory.canStart(model))
         }
     }
 }
