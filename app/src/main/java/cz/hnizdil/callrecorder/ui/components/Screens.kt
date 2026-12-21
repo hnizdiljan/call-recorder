@@ -58,7 +58,8 @@ fun AppBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable Row
     expandedHeight = with(LocalDensity.current) { maxOf(64.dp, 46.sp.toDp() + 12.dp) },
     title = {
         val style = if (onBack == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge
-        Text(title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        // Lišta odsazuje nadpis o 16 dp, obsah stránky začíná na EDGE.
+        Text(title, if (onBack == null) Modifier.padding(start = EDGE - 16.dp) else Modifier, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
             autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = style.fontSize))
     },
     navigationIcon = { if (onBack != null) BackButton(onBack) },

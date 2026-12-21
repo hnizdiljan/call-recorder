@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.BuildConfig
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
 import cz.hnizdil.callrecorder.ui.components.Panel
@@ -58,7 +59,7 @@ fun AboutPage(onBack: () -> Unit) {
 @Composable
 private fun ReleaseNews(release: Release) {
     SectionTitle("Verze ${release.version}, ${DAY.format(release.date)}")
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(horizontal = EDGE), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         release.news.forEach { text ->
             Row {
                 Text("•", Modifier.padding(end = 10.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)

@@ -66,7 +66,7 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                     TaskOwner.UNKNOWN -> "Není jasné, čí"
                 }
                 TaskRow(
-                    item.task, owner, today, Modifier.animateItem().padding(horizontal = 4.dp), onDone = { viewModel.setDone(item.task.id, it) },
+                    item.task, owner, today, Modifier.animateItem().padding(horizontal = 8.dp), onDone = { viewModel.setDone(item.task.id, it) },
                     onCalendar = { context.addToCalendar(item.task, p.who, item.startedAt) }, onClick = { onOpenCall(item.task.callId) },
                 )
             }

@@ -13,12 +13,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.recording.LevelMeter
 import cz.hnizdil.callrecorder.recording.SilenceDetector
+import cz.hnizdil.callrecorder.ui.quietBars
 
 /** Sloupcový graf hlasitosti po sekundách (−90…0 dBFS); tiché sekundy šedě. */
 @Composable
 fun LevelGraph(levels: List<Int>, modifier: Modifier = Modifier) {
     val loud = MaterialTheme.colorScheme.primary
-    val quiet = MaterialTheme.colorScheme.outlineVariant
+    val quiet = MaterialTheme.colorScheme.quietBars
     val silent = levels.count { it < SilenceDetector.SILENT_DBFS }
     Canvas(modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = "Hlasitost nahrávky: ${levels.size - silent} s zvuku, $silent s ticha" }) {
         if (levels.isEmpty()) return@Canvas

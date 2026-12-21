@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -86,6 +87,8 @@ class BackupViewModel(
     /** Co by obnova ze zálohy doplnila; čeká na potvrzení. */
     val missing = MutableStateFlow<Missing?>(null)
     val nothingMissing = MutableStateFlow(false)
+    /** Účet je nově připojený, ale samo připojení nic neodesílá; zeptá se na to. */
+    val offerBackup = MutableStateFlow(false)
     private val consents = Channel<PendingIntent>(Channel.BUFFERED)
     /** Okno Googlu, které má obrazovka otevřít. */
     val consent = consents.receiveAsFlow()
@@ -94,16 +97,21 @@ class BackupViewModel(
     private var picking = false
 
     val code = MutableStateFlow<DeviceCode?>(null)
+    /** Které připojení právě běží, ať se „Chvilku“ ukáže na správném tlačítku. */
+    val connectingMicrosoft = MutableStateFlow(false)
     private var login: kotlinx.coroutines.Job? = null
 
     fun connectMicrosoft() {
-        login = attempt {
+        // Druhé klepnutí během přihlašování nesmí zahodit to první, okno s kódem by pak nešlo zavřít.
+        attempt {
+            connectingMicrosoft.value = true
             try {
-                processor.connectMicrosoft { code.value = it }
+                connected { processor.connectMicrosoft { code.value = it } }
             } finally {
                 code.value = null
+                connectingMicrosoft.value = false
             }
-        }
+        }?.let { login = it }
     }
 
     fun cancelLogin() = login?.cancel()
@@ -130,9 +138,14 @@ class BackupViewModel(
         if (picking) moveTo(result) else signedIn(result.token)
     }
 
-    /** Do telefonu bez hovorů nabídne rovnou obnovu. */
-    private suspend fun signedIn(token: String) {
-        processor.connect(token)
+    private suspend fun signedIn(token: String) = connected { processor.connect(token) }
+
+    /** Po připojení nového účtu nabídne zapnutí zálohy, do telefonu bez hovorů i obnovu. */
+    private suspend fun connected(connect: suspend () -> Unit) {
+        val new = store.current().account.isEmpty()
+        connect()
+        code.value = null
+        offerBackup.value = new
         if (backups.startTimes().isEmpty()) missing.value = restore.check().takeIf { it.total > 0 }
     }
 
@@ -192,23 +205,27 @@ class BackupViewModel(
 }
 
 @Composable
-fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
+fun BackupPage(viewModel: BackupViewModel, onLeaving: () -> Unit, onBack: () -> Unit) {
     val settings = viewModel.settings.collectAsStateWithLifecycle().value ?: return
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val missing by viewModel.missing.collectAsStateWithLifecycle()
     val nothingMissing by viewModel.nothingMissing.collectAsStateWithLifecycle()
+    val offerBackup by viewModel.offerBackup.collectAsStateWithLifecycle()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { viewModel.consentAnswered(it.data) }
     LaunchedEffect(viewModel) { viewModel.consent.collect { launcher.launch(IntentSenderRequest.Builder(it.intentSender).build()) } }
 
     var disconnecting by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     val code by viewModel.code.collectAsStateWithLifecycle()
+    val connectingMicrosoft by viewModel.connectingMicrosoft.collectAsStateWithLifecycle()
     code?.let {
         var noBrowser by remember(it) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { viewModel.cancelLogin() },
+            // Klepnutí vedle okna po návratu z prohlížeče by zahodilo už potvrzený kód.
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text("Osobní účet Microsoft") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Na ${it.url} zadejte tento kód. Nikomu ho nesdělujte. Po potvrzení se vraťte sem.")
@@ -217,7 +234,7 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
                     Text(it.code, style = MaterialTheme.typography.headlineMedium)
                 }
             } },
-            confirmButton = { TextButton({ noBrowser = runCatching { uri.openUri(it.url) }.isFailure }) { Text("Otevřít Microsoft") } },
+            confirmButton = { TextButton({ onLeaving(); noBrowser = runCatching { uri.openUri(it.url) }.isFailure }) { Text("Otevřít Microsoft") } },
             dismissButton = { TextButton({ viewModel.cancelLogin() }) { Text("Zrušit") } },
         )
     }
@@ -225,7 +242,7 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
     FormPage("Záloha", onBack) {
         if (connected && (settings.enabled || settings.needsSignIn)) Problem(settings, counts?.failed ?: 0, viewModel)
         Panel(selected = connected && settings.enabled) {
-            if (connected) Drive(settings, counts, busy, viewModel) else NotConnected(busy, viewModel::connect)
+            if (connected) Drive(settings, counts, busy, viewModel) else NotConnected(busy, connecting = busy && !connectingMicrosoft, viewModel::connect)
         }
         error?.let { CheckResult(CheckState(false, it), Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
         if (nothingMissing) CheckResult(CheckState(true, "V telefonu je všechno, co je v záloze"), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
@@ -239,8 +256,11 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
                 Icon(AppIcons.Cloud, null)
                 Text("OneDrive", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
             }
-            Quiet("Osobní účet Microsoft. Přístup jen do složky aplikace. Po připojení můžete obnovit hovory nebo zapnout zálohu.")
-            Button({ viewModel.connectMicrosoft() }, enabled = !busy) { Text("Připojit OneDrive") }
+            Quiet(
+                "Osobní účet Microsoft. Přístup jen do složky aplikace. Po připojení můžete obnovit hovory nebo zapnout zálohu.",
+                Modifier.padding(top = 6.dp, bottom = 12.dp),
+            )
+            Button({ viewModel.connectMicrosoft() }, enabled = !busy) { Text(if (connectingMicrosoft) "Chvilku" else "Připojit OneDrive") }
         }
         ComingSoon("iCloud", AppIcons.Apple)
         if (!connected) return@FormPage
@@ -250,9 +270,13 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
         TextButton({ disconnecting = true }, Modifier.padding(horizontal = 8.dp), enabled = !busy) { Text("Odpojit účet") }
     }
     if (disconnecting) ConfirmDialog(
-        "Odpojit účet?", "Hovory se přestanou zálohovat, soubory v cloudu zůstanou; zálohování obnovíte novým připojením účtu.", "Odpojit",
+        "Odpojit účet?", "Hovory se přestanou zálohovat, soubory v cloudu zůstanou. Po novém připojení účtu zálohu znovu zapněte.", "Odpojit",
         onDismiss = { disconnecting = false },
     ) { viewModel.disconnect() }
+    if (offerBackup && missing == null && !busy) ConfirmDialog(
+        "Zapnout zálohu?", "Na ${settings.service} se uloží nové i starší hovory kromě soukromých. Zapnout ji můžete i později přepínačem.", "Zapnout",
+        onDismiss = { viewModel.offerBackup.value = false }, danger = false,
+    ) { viewModel.setEnabled(true) }
     missing?.let { RestoreDialog(it, settings.wifiOnly, onConfirm = { viewModel.restoreMissing() }, onDismiss = { viewModel.missing.value = null }) }
 }
 
@@ -293,7 +317,7 @@ private fun Problem(settings: BackupSettings, failed: Int, viewModel: BackupView
 }
 
 @Composable
-private fun NotConnected(busy: Boolean, onConnect: () -> Unit) {
+private fun NotConnected(busy: Boolean, connecting: Boolean, onConnect: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(AppIcons.Drive, null)
         Text("Google Disk", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -303,7 +327,7 @@ private fun NotConnected(busy: Boolean, onConnect: () -> Unit) {
             "Aplikace na Disku uvidí jen to, co sama vytvořila nebo co jí vyberete.",
         Modifier.padding(top = 6.dp, bottom = 12.dp),
     )
-    Button(onConnect, enabled = !busy) { Text(if (busy) "Chvilku" else "Připojit Google Disk") }
+    Button(onConnect, enabled = !busy) { Text(if (connecting) "Chvilku" else "Připojit Google Disk") }
 }
 
 @Composable

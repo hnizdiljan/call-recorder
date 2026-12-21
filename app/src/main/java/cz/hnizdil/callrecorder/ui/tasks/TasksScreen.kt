@@ -75,7 +75,7 @@ fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
                     val who = callerName(item.contactName, item.phoneNumber, item.app)
                     val unclear = if (item.task.owner == TaskOwner.UNKNOWN) "není jasné, čí" else null
                     TaskRow(
-                        item.task, listOfNotNull(who, unclear).joinToString(", "), today, Modifier.animateItem().padding(horizontal = 4.dp),
+                        item.task, listOfNotNull(who, unclear).joinToString(", "), today, Modifier.animateItem().padding(horizontal = 8.dp),
                         onDone = { mark(item, it) }, onCalendar = { context.addToCalendar(item.task, who, item.startedAt) }, onClick = { onOpenCall(item.task.callId) },
                     )
                 }

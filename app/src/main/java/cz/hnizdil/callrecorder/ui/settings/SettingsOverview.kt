@@ -101,6 +101,7 @@ fun AzureSettings.withoutGemini(): AzureSettings =
     copy(geminiKey = "", transcriptService = if (transcriptService == TranscriptService.GEMINI) TranscriptService.AZURE else transcriptService)
 
 fun backupLine(s: BackupSettings, last: String?): String = when {
+    !s.enabled && s.account.isNotEmpty() -> "${s.service} je připojený, záloha je vypnutá"
     !s.enabled -> "Vypnutá"
     last != null -> "${s.service}, naposledy $last"
     else -> "${s.service}, čeká na první hovor"

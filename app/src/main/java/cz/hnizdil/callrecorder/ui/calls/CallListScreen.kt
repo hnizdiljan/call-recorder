@@ -101,8 +101,8 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                     val scheme = MaterialTheme.colorScheme
                     val round = Modifier.size(48.dp).padding(3.dp).background(scheme.surfaceContainerHigh, CircleShape)
                     IconButton({ onFix(SettingsPage.RECORDING) }, round) {
-                        Icon(AppIcons.Microphone, if (recording) "Nahrávání zapnuté, nastavit" else "Nahrávání vypnuté, nastavit",
-                            tint = if (recording) scheme.onSurfaceVariant else scheme.error)
+                        Icon(if (recording) AppIcons.Microphone else AppIcons.MicrophoneOff, if (recording) "Nahrávání zapnuté, nastavit" else "Nahrávání vypnuté, nastavit",
+                            tint = if (recording) scheme.primary else scheme.error)
                     }
                     IconButton({ searching = true }, if (asks) round else Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Search, "Hledat v hovorech") }
                     if (asks) IconButton(onAsk, Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Spark, "Zeptat se na hovory", tint = scheme.primary) }
@@ -129,8 +129,10 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
             if (loaded.sections.isEmpty()) item(key = "empty") {
                 if (filter == CallFilter.FAVORITES && query.isBlank()) {
                     EmptyState(AppIcons.Bookmark, "Žádné oblíbené hovory", "Otevřete hovor a klepněte nahoře na záložku.")
+                } else if (transcribes && filter == CallFilter.TASKS && query.isBlank()) {
+                    EmptyState(AppIcons.Tasks, "Žádný hovor s otevřeným úkolem", "Úkoly se tu objeví po shrnutí hovoru.")
                 } else if (loaded.filtered) {
-                    EmptyState(AppIcons.Search, "Nic se nenašlo", "Zkuste jiné slovo nebo vypněte filtr.")
+                    EmptyState(AppIcons.Search, "Nic se nenašlo", if (filter == CallFilter.ALL) "Zkuste jiné slovo." else "Zkuste jiné slovo nebo vyberte Všechny.")
                 } else {
                     val ready = problem?.page != SettingsPage.PHONE
                     EmptyState(AppIcons.Phone, "Zatím žádné hovory", when {
@@ -182,9 +184,11 @@ private fun Filters(viewModel: CallListViewModel, count: Int, transcribes: Boole
     val selected = if (!transcribes && filter == CallFilter.TASKS) CallFilter.ALL else filter
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = EDGE, end = EDGE, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Druhé klepnutí na vybraný štítek filtr zruší.
+        fun toggle(to: CallFilter) { viewModel.filter.value = if (selected == to) CallFilter.ALL else to }
         Pill("Všechny", selected == CallFilter.ALL) { viewModel.filter.value = CallFilter.ALL }
-        if (transcribes) Pill(if (count > 0) "S úkoly ($count)" else "S úkoly", selected == CallFilter.TASKS) { viewModel.filter.value = CallFilter.TASKS }
-        Pill("Oblíbené", selected == CallFilter.FAVORITES) { viewModel.filter.value = CallFilter.FAVORITES }
+        if (transcribes) Pill(if (count > 0) "S úkoly ($count)" else "S úkoly", selected == CallFilter.TASKS) { toggle(CallFilter.TASKS) }
+        Pill("Oblíbené", selected == CallFilter.FAVORITES) { toggle(CallFilter.FAVORITES) }
     }
 }
 
@@ -209,7 +213,7 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
             call.app?.let { Text(AppCalls.label(it), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
             call.summaryTitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.softText, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             // Nahrávka, která chybí, nemá délku ani průběh; prázdný řádek by nad chybou nechal mezeru.
-            if (call.duration.isNotEmpty() || call.openTasks > 0) Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically,
+            if (call.duration.isNotEmpty() || call.openTasks > 0 || call.app != null || call.direction != CallDirection.UNKNOWN) Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (call.app != null) AppIcon(call.app, 16.dp)
                 else when (call.direction) {

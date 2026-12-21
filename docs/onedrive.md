@@ -14,7 +14,7 @@ Na novém telefonu potřebujete stejný osobní účet i stejné ID aplikace. Pr
 ./gradlew -PONEDRIVE_CLIENT_ID=00000000-0000-0000-0000-000000000000 :app:assembleDebug
 ```
 
-Pro sestavení ve Studiu lze nastavit `ONEDRIVE_CLIENT_ID` v lokálním souboru `~/.gradle/gradle.properties`. Jde o veřejné ID. Bez něj se aplikace sestaví a Google Disk zůstane funkční, OneDrive se jen nenabízí.
+Pro sestavení ve Studiu lze nastavit `ONEDRIVE_CLIENT_ID` v lokálním souboru `~/.gradle/gradle.properties`. Jde o veřejné ID. Bez něj se aplikace sestaví a Google Disk zůstane funkční, u OneDrivu je jen „Připravujeme“.
 
 Vydání na GitHubu ho bere z proměnné repozitáře `ONEDRIVE_CLIENT_ID` (**Settings → Secrets and variables → Actions → Variables**). ID mezi verzemi neměňte, aplikace by nenašla dřívější zálohy.
 

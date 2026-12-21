@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,6 +40,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -135,8 +138,11 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val showName by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val compact by remember {
         derivedStateOf {
-            val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-            list.firstVisibleItemIndex > 1 || (first?.key == "player" && first.offset + first.size < first.size / 3)
+            val shown = list.layoutInfo.visibleItemsInfo
+            val card = shown.find { it.key == "player" }
+            // Lišta zastoupí kartu, i když je její tlačítko teprve pod okrajem (telefon na šířku, dlouhý název).
+            if (card == null) shown.isNotEmpty()
+            else card.offset + card.size < card.size / 3 || card.offset + card.size * 9 / 10 > list.layoutInfo.viewportEndOffset
         }
     }
     var placed by rememberSaveable { mutableStateOf(startAt == null) }
@@ -241,7 +247,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                     CallDirection.UNKNOWN -> null
                 }
                 val history = call.phoneNumber != null || call.contactName != null
-                Row(Modifier.fillMaxWidth().clickable(enabled = history, onClickLabel = "Historie s tímto člověkem", onClick = onOpenPerson)
+                Row(Modifier.fillMaxWidth().then(if (history) Modifier.clickable(onClickLabel = "Historie s tímto člověkem", onClick = onOpenPerson) else Modifier)
                     .padding(horizontal = EDGE, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Initials(call.contactName.orEmpty())
@@ -254,7 +260,9 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                     if (history) Icon(AppIcons.Chevron, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 summary?.let {
-                    Text(it.title, Modifier.padding(horizontal = EDGE, vertical = 8.dp), style = MaterialTheme.typography.headlineMedium)
+                    SelectionContainer {
+                        Text(it.title, Modifier.padding(horizontal = EDGE, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                    }
                 }
                 if (call.status == CallStatus.RECORDED && file == null) Explanation("Nahrávka je smazaná, přepis a úkoly zůstaly.")
             }

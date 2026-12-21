@@ -410,6 +410,14 @@ class BackupProcessorTest {
     }
 
     @Test
+    fun disconnectingKeepsBackupChoices() = runBlocking {
+        store.update { it.copy(wifiOnly = false, includeText = !it.includeText) }
+        val text = store.current().includeText
+        processor.disconnect()
+        assertEquals(BackupSettings(wifiOnly = false, includeText = text), store.current())
+    }
+
+    @Test
     fun retryWithNothingLeftClearsProblem() = runBlocking {
         store.update { it.copy(problem = "x") }
         processor.retry()

@@ -27,6 +27,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
 - Hovory se soukromými kontakty nenahrává, nebo je nechá jen v telefonu.
 - Umí se zamykat otiskem a mazat staré nahrávky; přepisy zůstanou.
+- Důležité hovory si označíte záložkou a najdete je pod štítkem Oblíbené.
 - Když to zapnete, zálohuje nahrávky a přepisy na Google Disk nebo osobní OneDrive a na novém telefonu je obnoví.
 
 ## Omezení

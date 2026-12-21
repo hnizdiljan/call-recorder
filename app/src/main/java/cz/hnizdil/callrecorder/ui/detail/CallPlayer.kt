@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -145,7 +146,8 @@ fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>
         ConversationSeekBar(conversation, levels,
             SeekState(fraction, "${time(player.position)} z ${time(player.duration)}") { player.seekTo((it * player.duration).toLong()) },
             if (compact) Modifier.height(48.dp) else Modifier)
-        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Na šířku by lišta s časem zabrala půlku obrazovky.
+        if (!compact || LocalConfiguration.current.screenHeightDp >= 480) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TimeCode(time(player.position), scheme.primary)
             TimeCode(time(player.duration))
         }

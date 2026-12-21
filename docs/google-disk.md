@@ -76,7 +76,7 @@ Ve stavu Testing přihlášení po 7 dnech vyprší a aplikace požádá o nové
 1. Otevřete **Nastavení → Záloha → Připojit Google Disk**.
 2. Vyberte účet Google, na jehož Disk se má zálohovat, a povolte přístup.
 3. Zvolte, zda přidat přepis, a zapněte zálohu. Nahrávky se začnou ukládat do složky **Nahrávky hovorů**, ve výchozím stavu jen přes Wi-Fi.
-4. Jiné místo vyberete přes **Složka na Disku → Změnit**. Složka se přesune i s tím, co v ní už je.
+4. Jiné místo vyberete přes **Složka → Změnit**. Složka se přesune i s tím, co v ní už je.
 
 Nový nebo změněný projekt může začít fungovat až po několika minutách.
 

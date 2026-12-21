@@ -13,6 +13,8 @@ val RELEASES = listOf(
             "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.",
             "Nový vzhled Studio: přehrávač s průběhem hlasitosti, iniciály lidí a časy u vět přepisu. Světlý i tmavý podle telefonu.",
             "Hovor si označíte záložkou a najdete ho pod štítkem Oblíbené.",
+            "Zálohovat a obnovit hovory jde i přes osobní OneDrive. Zálohu po připojení účtu zapnete přepínačem.",
+            "Mikrofon nahoře v Hovorech ukazuje, jestli se nahrává, a otevře nastavení, kde nahrávání zapnete nebo vypnete.",
             "Se zapnutým zámkem aplikace nejde udělat snímek obrazovky a vypnutí zámku se ověřuje.",
             "Soukromý hovor se odešle, až když to potvrdíte. Potvrzuje se i zahození nahrávky.",
             "U přepisu a shrnutí je vidět přibližná cena a doplnění starších hovorů se na placené nejdřív zeptá.",

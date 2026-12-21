@@ -51,6 +51,7 @@ class SettingsOverviewTest {
         assertEquals("Azure, jen na požádání", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, autoTranscribe = false)))
         assertEquals("Nepřipojeno", processingLine(AzureSettings()))
         assertEquals("Vypnutá", backupLine(BackupSettings(), null))
+        assertEquals("Google Disk je připojený, záloha je vypnutá", backupLine(BackupSettings(account = "jan@example.com"), null))
         assertEquals("Google Disk, naposledy dnes 13:31", backupLine(BackupSettings(enabled = true), "dnes 13:31"))
         assertEquals("Google Disk, čeká na první hovor", backupLine(BackupSettings(enabled = true), null))
         assertEquals("Jan, 2 pojmy ve slovníku", profileLine(azure.copy(userName = "Jan", vocabulary = listOf("a", "b"))))

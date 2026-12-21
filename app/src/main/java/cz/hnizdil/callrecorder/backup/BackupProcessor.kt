@@ -133,13 +133,13 @@ class BackupProcessor(
         scheduler.cancel()
         lock.withLock {
             notifier.showBackupProblem(null)
-            store.update { BackupSettings(includeText = it.includeText) }
+            store.update { BackupSettings(wifiOnly = it.wifiOnly, includeText = it.includeText) }
             microsoft?.clear("")
             backups.forgetAll()
         }
     }
 
-    /** Vypnutí na Disku nic nemaže; po zapnutí se doplní, co mezitím přibylo. */
+    /** Vypnutí na Disku nic nemaže. Po zapnutí se projdou všechny hovory, mezitím mohl přibýt i přepis k už zálohované nahrávce. */
     suspend fun setEnabled(enabled: Boolean) = withContext(NonCancellable) {
         store.update { it.copy(enabled = enabled && it.account.isNotEmpty()) }
         if (enabled) {

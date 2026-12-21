@@ -79,7 +79,7 @@ fun TaskRow(
                     if (context != null && due != null) append(", ")
                     if (due != null) if (overdue) withStyle(SpanStyle(MaterialTheme.colorScheme.error)) { append(due) } else append(due)
                 },
-                style = MaterialTheme.typography.bodySmall, color = if (task.done) quiet else MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall, color = quiet,
             )
         }
         if (!task.done && task.due != null && !overdue) {

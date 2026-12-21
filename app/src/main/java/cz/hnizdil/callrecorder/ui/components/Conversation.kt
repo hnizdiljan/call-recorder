@@ -98,7 +98,7 @@ internal fun peaks(levels: List<Int>, bars: Int): List<Int> {
     }
 }
 
-/** Malý proužek do seznamu: nahoře uživatel, dole druhá strana. Pro čtečku obrazovky nic nenese. */
+/** Malý průběh hlasitosti do seznamu; bez ní proužek, nahoře uživatel, dole druhá strana. Pro čtečku obrazovky nic nenese. */
 @Composable
 fun ConversationStrip(conversation: Conversation?, levels: List<Int>, modifier: Modifier = Modifier) {
     val mine = MaterialTheme.colorScheme.myVoice
