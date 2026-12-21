@@ -30,7 +30,7 @@ class SettingsOverviewTest {
             SettingsPage.AZURE to "Přepis nemá připojení k Azure",
             SettingsPage.BACKUP to "Přihlaste se znovu ke Google Disku",
         ),
-        problems(2, RecordingSettings(enabled = false), AzureSettings(), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
+        problems(2, RecordingSettings(enabled = false), AzureSettings(autoTranscribe = true), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
     )
 
     @Test
@@ -43,9 +43,9 @@ class SettingsOverviewTest {
 
     @Test
     fun rowsDescribeCurrentChoice() {
-        assertEquals("Azure, hned po hovoru", processingLine(azure))
-        assertEquals("Gemini, hned po hovoru", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k")))
-        assertEquals("Azure, jen na požádání", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, autoTranscribe = false)))
+        assertEquals("Azure → Azure", processingLine(azure))
+        assertEquals("Gemini → Azure", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k")))
+        assertEquals("Azure → Azure", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, autoTranscribe = false)))
         assertEquals("Nepřipojeno", processingLine(AzureSettings()))
         assertEquals("Vypnutá", backupLine(BackupSettings(), null))
         assertEquals("Google Disk, naposledy dnes 13:31", backupLine(BackupSettings(enabled = true), "dnes 13:31"))

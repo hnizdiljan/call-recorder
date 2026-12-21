@@ -58,17 +58,31 @@ Testy a kontrola kódu:
 
 ## Zpracování v telefonu
 
-V **Nastavení → Přepis a shrnutí → Místní modely** zapněte požadované kroky jednotlivě.
-Každý model se stahuje z Hugging Face až po potvrzení. Ve výchozím stavu jen přes Wi-Fi.
-Přerušené stahování můžete obnovit nebo smazat. Aplikace ověří délku i SHA-256 před přesunem
-do privátního úložiště mimo zálohy. Modely nejsou v APK.
+V detailu hovoru klepněte na **Přepsat hovor** a po dokončení na **Vytvořit shrnutí**.
+V **Nastavení → Přepis a shrnutí** lze zvlášť zapnout automatický přepis po hovoru
+a automatické shrnutí po přepisu. Obě volby jsou při instalaci i přechodu ze starší verze
+vypnuté. Dřívější společný přepínač se ukládal i při pouhém zadání klíče.
 
-- Český přepis používá Whisper large-v3-turbo Q5_0 (574 MB). Záznamy aplikace mají 16 kHz.
-  Zpracovávají se po 30 sekundách. Na hranicích se může ztratit část slova.
-  Při oddělených stopách se nejdřív přepíše jedna strana a potom druhá.
-- Gemma 4 E4B (3,49 GB) na CPU potřebuje hodně paměti. Před spuštěním aplikace kontroluje
-  alespoň 8,5 GB dostupné RAM. Dlouhé přepisy shrnuje po částech a slučuje body a úkoly.
-  Výsledek zkontrolujte, zejména termíny a přiřazení úkolů.
+V **Místních modelech** klepnutím na řádek vyberete model a zapnete místní krok.
+Stažení z Hugging Face potvrdíte zvlášť, ve výchozím stavu jen přes Wi-Fi.
+Přerušené stahování můžete obnovit nebo smazat. Aplikace ověří délku i SHA-256 před přesunem
+do privátního úložiště mimo zálohy. Modely nejsou v APK. Mezi staženými modely lze přepínat.
+
+| Model | Stažení | Odhad volné RAM pro start |
+| --- | ---: | ---: |
+| Whisper Base | 60 MB | 500 MB |
+| Whisper Small | 190 MB | 1 GB |
+| Whisper Large v3 Turbo | 574 MB | 1,5 GB |
+| Qwen3 0.6B | 343 MB | 2 GB |
+| Qwen3 1.7B | 977 MB | 5 GB |
+| Gemma 4 E2B | 2,48 GB | 7 GB |
+| Gemma 4 E4B | 3,49 GB | 9,5 GB |
+
+Údaje pro RAM jsou odhady použité při kontrole před spuštěním. Skutečná spotřeba se liší
+podle telefonu a obsahu hovoru. Modely se do paměti načítají postupně.
+Whisper čte nahrávky aplikace (16 kHz) po 30 sekundách. Na hranicích se může ztratit část slova.
+Při oddělených stopách se nejdřív přepíše jedna strana a potom druhá.
+Qwen vybírá původní věty a možné úkoly bez přiřazení vlastníka a termínu. Gemma tvoří souhrn vlastními slovy a rozlišuje i vlastníky a termíny. Dlouhé přepisy se shrnují po částech. Zkontrolujte zejména termíny a přiřazení úkolů.
 
 Oba místní kroky fungují bez připojení a klíčů. Pokud model chybí nebo selže, aplikace
 jej nenahradí cloudem. Při kombinaci s cloudem počítejte s tím, že vzdálený přepis dostane

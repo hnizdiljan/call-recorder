@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import cz.hnizdil.callrecorder.local.Model
 import java.net.URI
 import java.net.URISyntaxException
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,7 @@ data class AzureSettings(
     val endpoint: String = "",
     val key: String = "",
     val deployment: String = "gpt-6.2-sol",
-    val autoTranscribe: Boolean = true,
+    val autoTranscribe: Boolean = false,
     /** Jména a pojmy, které má přepis poznat. */
     val vocabulary: List<String> = emptyList(),
     /** Jméno uživatele, ať shrnutí ví, o kom se mluví. */
@@ -37,10 +38,15 @@ data class AzureSettings(
     val splitSides: Boolean = true,
     val localTranscript: Boolean = false,
     val localSummary: Boolean = false,
+    val autoSummary: Boolean = false,
+    val transcriptModel: Model = Model.WHISPER,
+    val summaryModel: Model = Model.GEMMA,
 ) {
     val canTranscribe get() = localTranscript || isConfigured || (transcriptService == TranscriptService.GEMINI && geminiKey.isNotEmpty())
     val canSummarize get() = localSummary || isConfigured
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
+
+    fun shouldAutoSummarize(localOnly: Boolean) = autoSummary && canSummarize && (!localOnly || localSummary)
 
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
     override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
@@ -92,7 +98,10 @@ class DataStoreAzureSettingsStore(
             prefs[DEPLOYMENT] = next.deployment
             prefs[LOCAL_T] = next.localTranscript
             prefs[LOCAL_S] = next.localSummary
-            prefs[AUTO] = next.autoTranscribe
+            prefs[AUTO_TRANSCRIPT] = next.autoTranscribe
+            prefs[AUTO_SUMMARY] = next.autoSummary
+            prefs[TRANSCRIPT_MODEL] = next.transcriptModel.name
+            prefs[SUMMARY_MODEL] = next.summaryModel.name
             prefs[SPLIT_SIDES] = next.splitSides
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
             prefs[USER_NAME] = next.userName
@@ -109,7 +118,10 @@ class DataStoreAzureSettingsStore(
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
             localTranscript = this[LOCAL_T] ?: false,
             localSummary = this[LOCAL_S] ?: false,
-            autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
+            autoTranscribe = this[AUTO_TRANSCRIPT] ?: defaults.autoTranscribe,
+            autoSummary = this[AUTO_SUMMARY] ?: defaults.autoSummary,
+            transcriptModel = Model.entries.firstOrNull { it.isTranscript && it.name == this[TRANSCRIPT_MODEL] } ?: defaults.transcriptModel,
+            summaryModel = Model.entries.firstOrNull { !it.isTranscript && it.name == this[SUMMARY_MODEL] } ?: defaults.summaryModel,
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
@@ -124,7 +136,12 @@ class DataStoreAzureSettingsStore(
         val DEPLOYMENT = stringPreferencesKey("deployment")
         val LOCAL_T = booleanPreferencesKey("local_transcript")
         val LOCAL_S = booleanPreferencesKey("local_summary")
-        val AUTO = booleanPreferencesKey("auto_transcribe")
+        // Starý auto_transcribe se ukládal jako true i při pouhém zadání klíče.
+        // Oba nové kroky proto vyžadují výslovné zapnutí i po aktualizaci.
+        val AUTO_TRANSCRIPT = booleanPreferencesKey("auto_transcript_after_call")
+        val AUTO_SUMMARY = booleanPreferencesKey("auto_summary_after_transcript")
+        val TRANSCRIPT_MODEL = stringPreferencesKey("transcript_model")
+        val SUMMARY_MODEL = stringPreferencesKey("summary_model")
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")

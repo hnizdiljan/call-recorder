@@ -15,6 +15,37 @@ import org.junit.rules.TemporaryFolder
 class LocalModelsTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun modelsKeepIndependentFilesAndExistingDownloads() {
+        assertEquals("whisper", Model.WHISPER.fileName)
+        assertEquals("gemma.litertlm", Model.GEMMA.fileName)
+        assertEquals(Model.entries.size, Model.entries.distinctBy { it.fileName }.size)
+        assertEquals(Model.entries.size, Model.entries.distinctBy { it.workName }.size)
+        for (model in Model.entries) {
+            assertEquals(!model.isTranscript, model.fileName.endsWith(".litertlm"))
+            assertTrue(model.ramBytes > 0 && model.bytes > 0)
+        }
+    }
+
+    @Test fun qwenSelectsOnlySpokenSentences() = runTest {
+        val request = SummaryRequest(CallDirection.UNKNOWN, null, "", ZonedDateTime.now(),
+            listOf(true to "Dobrý den. Pošlu fakturu.", false to "Děkuji."))
+        val result = summarizeParts(request, extractive = true) {
+            assertTrue(it.contains("2. Pošlu fakturu."))
+            """<think>draft</think>{"main":2,"points":[2,3,7],"tasks":[2,2,9]}"""
+        }
+        assertEquals("Pošlu fakturu.", result.summary)
+        assertEquals(listOf("Děkuji."), result.keyPoints)
+        assertEquals("Pošlu fakturu.", result.tasks.single().text)
+    }
+
+    @Test fun qwenReasoningIsExcludedFromSummary() = runTest {
+        val request = SummaryRequest(CallDirection.UNKNOWN, null, "", ZonedDateTime.now(), listOf(true to "Zavolám."))
+        val result = summarizeParts(request) {
+            """<think>{"draft":true}</think>{"title":"Telefon","summary":"Zavolá.","keyPoints":[]}"""
+        }
+        assertEquals("Zavolá.", result.summary)
+    }
+
     @Test fun resumeAndVerify() = runTest {
         val file = tmp.newFile().apply { writeText("a") }
         MockWebServer().use { server ->

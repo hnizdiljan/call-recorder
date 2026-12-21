@@ -11,8 +11,9 @@ import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-fun localTranscriber(context: Context) = Transcriber { audio, _, _ ->
-    Model.WHISPER.use(context) { Whisper().transcribe(it, audio) }
+fun localTranscriber(context: Context) = Transcriber { audio, settings, _ ->
+    require(settings.transcriptModel.isTranscript)
+    settings.transcriptModel.use(context) { Whisper().transcribe(it, audio) }
 }
 
 @Keep

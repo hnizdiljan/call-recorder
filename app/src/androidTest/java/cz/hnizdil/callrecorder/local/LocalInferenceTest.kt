@@ -40,7 +40,7 @@ class LocalInferenceTest {
             audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
             localOnly = true, status = CallStatus.RECORDED))
         try {
-            app.azureStore.update { it.copy(localTranscript = true, localSummary = true) }
+            app.azureStore.update { it.copy(localTranscript = true, localSummary = true, autoTranscribe = true, autoSummary = true) }
             app.transcription.startAfterRecording(id)
             kotlinx.coroutines.withTimeout(300000) {
                 app.callDao.observeById(id).first { call ->

@@ -26,6 +26,7 @@ fun settingsProblems(
     Problem("Nahrávání je vypnuté", SettingsPage.RECORDING).takeIf { !recording.enabled },
     Problem("Přímý záznam hovoru neběží", SettingsPage.DIRECT).takeIf { recording.enabled && directStopped },
     Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoTranscribe && !azure.canTranscribe },
+    Problem("Shrnutí nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoSummary && !azure.canSummarize },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
         ?.takeIf { backup.enabled }?.let { Problem(it, SettingsPage.BACKUP) },
 )
@@ -42,10 +43,10 @@ val AzureSettings.activeService: TranscriptService
     get() = if (geminiKey.isEmpty()) TranscriptService.AZURE else transcriptService
 
 fun processingLine(s: AzureSettings): String {
-    if (s.localTranscript || s.localSummary) return listOf(if (s.localTranscript) "Whisper" else s.activeService.name, if (s.localSummary) "Gemma" else "Azure").joinToString(" → ")
-    if (!s.isConfigured) return "Nepřipojeno"
-    val service = if (s.activeService == TranscriptService.GEMINI) "Gemini" else "Azure"
-    return service + if (s.autoTranscribe) ", hned po hovoru" else ", jen na požádání"
+    if (!s.canTranscribe && !s.canSummarize) return "Nepřipojeno"
+    val transcript = if (s.localTranscript) s.transcriptModel.title else if (s.activeService == TranscriptService.GEMINI) "Gemini" else "Azure"
+    val summary = if (s.localSummary) s.summaryModel.title else "Azure"
+    return "$transcript → $summary"
 }
 
 fun backupLine(s: BackupSettings, last: String?): String = when {

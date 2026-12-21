@@ -221,10 +221,11 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                         id, container.callDao, container.storage, container.finalizeScheduler,
                         container.database.transcriptDao(), container.database.summaryDao(),
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
+                        processingSettings = container.azureStore::current,
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
-                key(id) { CallDetailScreen(vm, at, onOpenPerson = { nav.navigate("person/$id") }, onBack = ::back) }
+                key(id) { CallDetailScreen(vm, at, store = container.azureStore, onSettings = ::open, onOpenPerson = { nav.navigate("person/$id") }, onBack = ::back) }
             }
             composable("person/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable

@@ -31,7 +31,8 @@ SOFTWARE.
 ## Lokální zpracování
 
 - [LiteRT-LM pro Android](https://github.com/google-ai-edge/LiteRT-LM) 0.21.0 a LiteRT, [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).
-- Volitelný [model Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm), Apache 2.0.
+- Volitelné modely [Qwen3 0.6B](https://huggingface.co/litert-community/Qwen3-0.6B) a [Qwen3 1.7B](https://huggingface.co/litert-community/Qwen3-1.7B), Apache 2.0.
+- Volitelné modely [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) a [Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm), Apache 2.0.
 - Volitelný [model Whisper](https://huggingface.co/ggerganov/whisper.cpp), [MIT](https://github.com/openai/whisper/blob/main/LICENSE).
 - [whisper.cpp v1.8.3 včetně ggml](https://github.com/ggml-org/whisper.cpp/tree/v1.8.3)
 

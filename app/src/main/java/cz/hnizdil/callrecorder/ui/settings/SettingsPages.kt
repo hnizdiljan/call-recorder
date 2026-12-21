@@ -153,11 +153,20 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
     fun choose(service: TranscriptService) = scope.launch { store.update { it.copy(transcriptService = service) } }
     FormPage("Přepis a shrnutí", onBack) {
-        SwitchRow("Zpracovat hned po hovoru", "Přepis, shrnutí a úkoly se připraví samy.", settings.autoTranscribe) { on ->
+        SettingRow("Místní modely", "Vybrat a stáhnout modely pro provoz bez internetu", onClick = { onOpen(SettingsPage.MODELS) })
+        SectionTitle("Automatické zpracování")
+        SwitchRow("Přepsat po hovoru", if (settings.localTranscript) settings.transcriptModel.title else "Cloud · ${settings.activeService.name}", settings.autoTranscribe) { on ->
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
-        SettingRow("Místní modely", processingLine(settings), onClick = { onOpen(SettingsPage.MODELS) })
-        SectionTitle(if (settings.localTranscript) "Cloudový přepis (vypnutý)" else "Přepis dělá")
+        SwitchRow("Shrnout po přepisu", if (settings.localSummary) settings.summaryModel.title else "Cloud · Azure", settings.autoSummary) { on ->
+            scope.launch { store.update { it.copy(autoSummary = on) } }
+        }
+        Explanation("Vypnuté kroky spustíte tlačítkem v detailu hovoru. Shrnutí potřebuje hotový přepis.")
+        SectionTitle("Nahrávka")
+        SwitchRow("Přepisovat každou stranu zvlášť", "U přímého záznamu pomůže rozlišit mluvčí. Placený přepis stojí dvojnásobek.", settings.splitSides) { on ->
+            scope.launch { store.update { it.copy(splitSides = on) } }
+        }
+        SectionTitle(if (settings.localTranscript) "Cloudový přepis (vypnutý)" else "Cloudový přepis")
         Column(Modifier.selectableGroup()) {
             ServiceOption(
                 "Azure", "Asi 0,10 USD za hodinu hovoru",
@@ -170,10 +179,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
             )
         }
-        SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Přesnější, hlavně když mluvíte oba najednou, ale přepis stojí dvojnásobek.", settings.splitSides) { on ->
-            scope.launch { store.update { it.copy(splitSides = on) } }
-        }
-        SettingRow("Shrnutí a úkoly", if (settings.localSummary) "Gemma v telefonu" else "Azure, ${settings.deployment}", onClick = { onOpen(if (settings.localSummary) SettingsPage.MODELS else SettingsPage.AZURE) })
+        SettingRow("Cloudové shrnutí", if (settings.localSummary) "Vypnuté" else "Azure, ${settings.deployment}", onClick = { onOpen(SettingsPage.AZURE) })
         OlderCalls(container, settings)
     }
 }

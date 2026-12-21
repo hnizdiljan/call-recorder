@@ -36,6 +36,10 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.local.Model
+import cz.hnizdil.callrecorder.processing.usesGemini
+import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
@@ -47,7 +51,8 @@ import java.time.LocalDate
 data class Progress(val text: String, val working: Boolean = false, val failed: Boolean = false, val action: Action? = null)
 
 enum class Action(val label: String) {
-    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_PRIVATE("Přepsat v telefonu"), SUMMARIZE("Shrnout"), RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu")
+    TRANSCRIBE("Přepsat hovor"), SUMMARIZE("Vytvořit shrnutí"),
+    RETRY_TRANSCRIPT("Zopakovat přepis"), RETRY_SUMMARY("Zopakovat shrnutí")
 }
 
 /** Null, když je hovor hotový. */
@@ -71,13 +76,40 @@ fun progress(call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean): Pro
         hasSummary -> null
         hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = Action.SUMMARIZE)
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
-        call.localOnly -> Progress("Soukromý hovor vyžaduje místní modely", action = Action.TRANSCRIBE_PRIVATE)
         else -> Progress("Hovor zatím není přepsaný", action = Action.TRANSCRIBE)
     }
 }
 
-fun LazyListScope.state(
+internal data class ProcessingOption(val description: String, val setup: SettingsPage? = null)
+
+internal fun processingOption(
+    call: CallEntity, settings: AzureSettings, transcript: Boolean, ready: (Model) -> Boolean,
+): ProcessingOption {
+    val step = if (transcript) "přepis" else "shrnutí"
+    val local = if (transcript) settings.localTranscript else settings.localSummary
+    if (call.localOnly && !local) {
+        return ProcessingOption("Pro soukromý hovor zapněte $step v telefonu.", SettingsPage.MODELS)
+    }
+    val model = if (transcript) settings.transcriptModel else settings.summaryModel
+    val gemini = transcript && usesGemini(settings, call.durationSec)
+    val description = when {
+        local && !ready(model) -> return ProcessingOption("Pro $step stáhněte model ${model.title}.", SettingsPage.MODELS)
+        local -> "V telefonu · ${model.title}"
+        gemini -> "Nahrávku zpracuje Google Gemini."
+        !settings.isConfigured -> return ProcessingOption("Pro $step vyberte místní model nebo připojte službu.", SettingsPage.PROCESSING)
+        transcript -> "Nahrávku zpracuje Azure."
+        else -> "Přepis zpracuje Azure."
+    }
+    if (!transcript || !settings.shouldAutoSummarize(call.localOnly)) {
+        return ProcessingOption(description)
+    }
+    val summary = if (settings.localSummary) "Shrnutí pak automaticky vytvoří telefon." else "Přepis se automaticky odešle do Azure ke shrnutí."
+    return ProcessingOption("$description\n$summary")
+}
+
+internal fun LazyListScope.state(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean,
+    transcriptOption: ProcessingOption?, summaryOption: ProcessingOption?, onSettings: (SettingsPage) -> Unit,
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
@@ -95,7 +127,14 @@ fun LazyListScope.state(
             if (now.working) LinearProgressIndicator(Modifier.fillMaxWidth())
             now.action?.let { action ->
                 val transcribes = action != Action.SUMMARIZE && action != Action.RETRY_SUMMARY
-                Button(if (transcribes) onTranscribe else onSummarize) { Text(action.label) }
+                val option = (if (transcribes) transcriptOption else summaryOption) ?: return@let
+                Text(option.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val page = option.setup
+                if (page != null) {
+                    Button({ onSettings(page) }) { Text(if (page == SettingsPage.MODELS) "Místní modely" else "Nastavit zpracování") }
+                } else {
+                    Button(if (transcribes) onTranscribe else onSummarize) { Text(action.label) }
+                }
             }
         }
     }

@@ -1,9 +1,11 @@
 package cz.hnizdil.callrecorder.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.local.Model
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.flow.first
@@ -54,11 +56,33 @@ class AzureSettingsTest {
         val store = newStore()
         assertEquals(AzureSettings(), store.current())
         assertFalse(store.current().isConfigured)
-        val expected = AzureSettings(endpoint, "tajny-klic", "model", autoTranscribe = false, vocabulary = listOf("Contoso", "Dallmayr"), userName = "Jan", localTranscript = true, localSummary = true)
+        val expected = AzureSettings(
+            endpoint, "tajny-klic", "model", vocabulary = listOf("Contoso", "Dallmayr"), userName = "Jan",
+            localTranscript = true, localSummary = true, autoSummary = true,
+            transcriptModel = Model.SMALL, summaryModel = Model.GEMMA_E2B,
+        )
         store.update { expected }
         assertEquals(expected, store.current())
         assertEquals(expected, store.settings.first())
         assertTrue(store.current().isConfigured)
+    }
+
+    @Test
+    fun upgradeRequiresExplicitAutomationAndRejectsMismatchedModels() = runTest {
+        val store = newStore()
+        store.dataStore.edit {
+            it[booleanPreferencesKey("auto_transcribe")] = true
+            it[stringPreferencesKey("transcript_model")] = Model.GEMMA.name
+            it[stringPreferencesKey("summary_model")] = Model.WHISPER.name
+        }
+        val settings = store.current()
+        assertFalse(settings.autoTranscribe)
+        assertFalse(settings.autoSummary)
+        assertEquals(Model.WHISPER, settings.transcriptModel)
+        assertEquals(Model.GEMMA, settings.summaryModel)
+        store.update { it.copy(autoTranscribe = true) }
+        assertTrue(store.current().autoTranscribe)
+        assertFalse(store.current().autoSummary)
     }
 
     @Test

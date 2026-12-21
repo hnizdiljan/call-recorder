@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.recording.FakeCallDao
 import cz.hnizdil.callrecorder.recording.FakeFinalizer
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -50,10 +51,11 @@ class CallDetailViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() { Dispatchers.resetMain(); db.close() }
 
-    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer()) = CallDetailViewModel(
+    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer(), autoSummary: Boolean = false) = CallDetailViewModel(
         id, FakeCallDao(), CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
         requestTranscript = { requested += it }, requestSummary = { summaryRequested += it },
         clearNotifications = { cleared += it },
+        processingSettings = { AzureSettings(localSummary = true, autoSummary = autoSummary) },
     )
 
     private fun call(audio: String? = null, wav: String? = null) = CallEntity(
@@ -88,10 +90,12 @@ class CallDetailViewModelTest {
     @Test
     fun swapSpeakersChangesPhrases() = runTest {
         val id = db.callDao().insert(call())
-        transcripts.replace(id, listOf(phrase(0, isMe = true)))
+        transcripts.replace(id, listOf(phrase(0, isMe = true)), summarize = false)
         viewModel(id).swapSpeakers().join()
         assertEquals(false, transcripts.observePhrases(id).first { !it.single().isMe }.single().isMe)
-        // „Moje“ úkoly a úkoly druhé strany se tím také prohodily.
+        assertEquals(emptyList<Long>(), summaryRequested)
+        assertEquals(StepStatus.NONE, db.callDao().getById(id)!!.summaryStatus)
+        viewModel(id, autoSummary = true).swapSpeakers().join()
         assertEquals(listOf(id), summaryRequested)
     }
 

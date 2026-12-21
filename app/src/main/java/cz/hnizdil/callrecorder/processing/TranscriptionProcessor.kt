@@ -83,7 +83,8 @@ class TranscriptionProcessor(
             if (heard.phrases.isEmpty() && transcripts.countPhrases(callId) > 0) {
                 return fail(callId, "V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis")
             }
-            save(call, audio, heard, settings.canSummarize && (!call.localOnly || settings.localSummary))
+            // Přepis může běžet dlouho. Volbu shrnutí čteme až po jeho dokončení.
+            save(call, audio, heard, azure.current().shouldAutoSummarize(call.localOnly))
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { transcripts.requeue(callId) }

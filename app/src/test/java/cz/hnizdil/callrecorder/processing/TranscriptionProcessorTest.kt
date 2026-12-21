@@ -52,7 +52,7 @@ class TranscriptionProcessorTest {
         .allowMainThreadQueries().build()
     private val calls = db.callDao()
     private val transcripts = db.transcriptDao()
-    private val azure = FakeAzureSettingsStore(AzureSettings("https://a.cognitiveservices.azure.com", "klic", vocabulary = listOf("Contoso")))
+    private val azure = FakeAzureSettingsStore(AzureSettings("https://a.cognitiveservices.azure.com", "klic", vocabulary = listOf("Contoso"), autoTranscribe = true, autoSummary = true))
     private val enqueued = mutableListOf<Pair<Long, Boolean>>()
     private val failures = mutableListOf<String>()
     private val summarized = mutableListOf<Long>()
@@ -220,6 +220,45 @@ class TranscriptionProcessorTest {
         assertEquals(Outcome.FAILED, processor.run(id))
         assertEquals("Chybí připojení k Azure", call(id).transcriptError)
         assertTrue(sentFiles.isEmpty())
+    }
+
+    @Test
+    fun manualTranscriptDoesNotTriggerSummaryByDefault() = runTest {
+        val id = insertCall()
+        azure.update { AzureSettings(localTranscript = true, localSummary = true) }
+        processor.startAfterRecording(id)
+        assertTrue(enqueued.isEmpty())
+        processor.request(id)
+        assertEquals(listOf(id to true), enqueued)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        assertTrue(summarized.isEmpty())
+    }
+
+    @Test
+    fun summaryAutomationIsIndependentOfTranscriptAutomation() = runTest {
+        val id = insertCall()
+        azure.update { it.copy(autoTranscribe = false, autoSummary = true) }
+        processor.startAfterRecording(id)
+        assertTrue(enqueued.isEmpty())
+        processor.request(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf(id), summarized)
+        assertEquals(StepStatus.QUEUED, call(id).summaryStatus)
+    }
+
+    @Test
+    fun disablingSummaryWhileTranscribingStopsAutomaticChaining() = runTest {
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        val before = answer
+        answer = {
+            azure.update { it.copy(autoSummary = false) }
+            before(it)
+        }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        assertTrue(summarized.isEmpty())
     }
 
     @Test
@@ -415,7 +454,7 @@ class TranscriptionProcessorTest {
         processor.request(id)
         processor.run(id)
         assertTrue(sentFiles.isEmpty())
-        azure.update { AzureSettings(localTranscript = true) }
+        azure.update { AzureSettings(localTranscript = true, autoTranscribe = true) }
         processor.startAfterRecording(id)
         assertEquals(listOf(id to false), enqueued)
         assertEquals(Outcome.DONE, processor.run(id))

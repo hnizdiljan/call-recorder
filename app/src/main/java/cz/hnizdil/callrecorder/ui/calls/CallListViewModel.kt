@@ -83,7 +83,8 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     openTasks = openTasks,
     hasStrip = transcriptStatus == StepStatus.DONE,
     failed = failed,
-    canRetry = failed && (status != CallStatus.FAILED || wavPath != null),
+    // U soukromého hovoru nejprve ukažte v detailu, zda je zapnutý potřebný místní model.
+    canRetry = if (status == CallStatus.FAILED) wavPath != null else failed && !localOnly,
     statusLabel = when (status) {
         CallStatus.RECORDING -> "Nahrává se"
         CallStatus.FINALIZING -> "Zpracovává se"

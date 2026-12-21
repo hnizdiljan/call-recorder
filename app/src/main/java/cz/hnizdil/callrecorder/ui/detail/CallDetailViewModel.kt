@@ -10,7 +10,7 @@ import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
-import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import java.io.File
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +37,7 @@ class CallDetailViewModel(
     private val requestTranscript: suspend (Long) -> Unit,
     private val requestSummary: suspend (Long) -> Unit,
     private val clearNotifications: (Long) -> Unit,
+    private val processingSettings: suspend () -> AzureSettings,
 ) : ViewModel() {
     val call: StateFlow<CallEntity?> = dao.observeById(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -63,9 +64,9 @@ class CallDetailViewModel(
 
     fun setTaskDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 
-    /** Když rozlišení mluvčích dopadlo obráceně; shrnutí se musí přepočítat. Soukromý hovor se kvůli tomu neposílá. */
+    /** Přepočítá shrnutí jen se zapnutou automatikou. */
     fun swapSpeakers() = viewModelScope.launch {
-        val summarize = dao.getById(callId)?.mustNotLeave != true
+        val summarize = processingSettings().shouldAutoSummarize(dao.getById(callId)?.localOnly == true)
         transcripts.swapSpeakers(callId, summarize)
         if (summarize) requestSummary(callId)
     }
