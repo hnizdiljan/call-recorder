@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -164,6 +165,17 @@ fun ProblemCard(text: String, action: String, modifier: Modifier = Modifier, onC
             Text(text, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium)
             Text(action, style = MaterialTheme.typography.labelLarge)
         }
+    }
+}
+
+/** Nabídka funkce, kterou uživatel nepoužívá; [onHide] ji schová natrvalo. */
+@Composable
+fun TipCard(title: String, text: String, action: String, onHide: () -> Unit, onClick: () -> Unit) = Panel {
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+        TextButton(onHide) { Text("Už nezobrazovat") }
+        TextButton(onClick) { Text(action) }
     }
 }
 

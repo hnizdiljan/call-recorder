@@ -4,13 +4,18 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.ui.settings.Problem
+import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.who
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallListViewModelTest {
@@ -26,6 +31,17 @@ class CallListViewModelTest {
         audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = status,
         silentWarning = silent, errorMessage = error,
     )
+
+    @Test
+    fun directTipWaitsForPhoneSetup() {
+        val settings = AppSettings()
+        assertTrue(showsDirectTip(settings, directUsed = false, problem = null, hasCalls = true))
+        assertFalse("už ho používá", showsDirectTip(settings, directUsed = true, problem = null, hasCalls = true))
+        assertFalse("nejdřív nastavit telefon", showsDirectTip(settings, false, Problem("x", SettingsPage.PHONE), hasCalls = true))
+        assertTrue("přepis s tím nesouvisí", showsDirectTip(settings, false, Problem("x", SettingsPage.AZURE), hasCalls = true))
+        assertFalse("ještě nevolal", showsDirectTip(settings, false, null, hasCalls = false))
+        assertFalse("nechce ho vidět", showsDirectTip(settings.copy(directTip = false), false, null, hasCalls = true))
+    }
 
     @Test
     fun groupsByDay() {

@@ -30,6 +30,8 @@ data class AppSettings(
     val keepAudioDays: Int? = null,
     /** Den (od roku 1970), kdy přehled přišel naposledy; null = ještě nikdy. */
     val overviewDay: Long? = null,
+    /** Nabízet v seznamu hovorů přímý záznam, dokud ho uživatel nezprovozní. */
+    val directTip: Boolean = true,
 )
 
 interface AppSettingsStore {
@@ -56,6 +58,7 @@ class DataStoreAppSettingsStore(context: Context, name: String = "app") : AppSet
             prefs[LOCKED] = next.locked
             prefs[KEEP_AUDIO] = next.keepAudioDays ?: 0
             next.overviewDay?.let { prefs[OVERVIEW_DAY] = it }
+            prefs[DIRECT_TIP] = next.directTip
         }
     }
 
@@ -70,6 +73,7 @@ class DataStoreAppSettingsStore(context: Context, name: String = "app") : AppSet
             // Nula ani nesmyslná hodnota nesmí smazat čerstvé nahrávky.
             keepAudioDays = this[KEEP_AUDIO]?.takeIf { it > 0 },
             overviewDay = this[OVERVIEW_DAY],
+            directTip = this[DIRECT_TIP] ?: defaults.directTip,
         )
     }
 
@@ -81,5 +85,6 @@ class DataStoreAppSettingsStore(context: Context, name: String = "app") : AppSet
         val LOCKED = booleanPreferencesKey("locked")
         val KEEP_AUDIO = intPreferencesKey("keep_audio_days")
         val OVERVIEW_DAY = longPreferencesKey("overview_day")
+        val DIRECT_TIP = booleanPreferencesKey("direct_tip")
     }
 }

@@ -73,6 +73,7 @@ import cz.hnizdil.callrecorder.ui.setup.SetupScreen
 import cz.hnizdil.callrecorder.ui.tasks.TasksScreen
 import cz.hnizdil.callrecorder.ui.tasks.TasksViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -205,6 +206,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     CallListViewModel(
                         container.callDao, container.database.transcriptDao(), container.database.summaryDao(),
                         container.settingsStore, container.azureStore, container.backupStore, container.database.backupDao(),
+                        container.appSettings, container.direct.state.map { container.direct.isSetUp },
                         container.transcription::request, container.summaries::request, container.finalizeScheduler,
                     )
                 }

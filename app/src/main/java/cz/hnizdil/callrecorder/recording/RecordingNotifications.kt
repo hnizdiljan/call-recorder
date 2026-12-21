@@ -38,7 +38,9 @@ class RecordingNotifications(private val context: Context, private val service: 
         )
     }
 
+    /** Záloha: se zapnutou službou usnadnění se kód píše na číselnici nad nastavením. */
     override fun askForCode() {
+        if (CallRecorderAccessibilityService.instance != null) return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_DIRECT, "Párování přímého záznamu", NotificationManager.IMPORTANCE_HIGH),
         )
@@ -67,7 +69,7 @@ class RecordingNotifications(private val context: Context, private val service: 
         ID_DIRECT,
         alert(
             "Přímý záznam neběží",
-            if (startsAlone) "Hovory se zatím nahrávají mikrofonem. Spustí se sám na Wi-Fi, kde už běžel." else "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.",
+            if (startsAlone) "Hovory se zatím nahrávají mikrofonem. Spustí se automaticky na Wi-Fi, kde už běžel." else "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.",
             openPage(SettingsPage.DIRECT),
         ),
     )
