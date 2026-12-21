@@ -52,7 +52,7 @@ data class CallListItem(
     val statusLabel: String?,
     val warning: String?,
     val failed: Boolean,
-    /** Nepovedený krok jde zopakovat; hovor bez zvuku ne. */
+    /** Obnova nahrávky. U přepisu a shrnutí se nejprve zobrazí cíl zpracování v detailu. */
     val canRetry: Boolean,
     val openTasks: Int,
     /** Je z čeho nakreslit proužek rozhovoru. */
@@ -83,8 +83,7 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     openTasks = openTasks,
     hasStrip = transcriptStatus == StepStatus.DONE,
     failed = failed,
-    // U soukromého hovoru nejprve ukažte v detailu, zda je zapnutý potřebný místní model.
-    canRetry = if (status == CallStatus.FAILED) wavPath != null else failed && !localOnly,
+    canRetry = status == CallStatus.FAILED && wavPath != null,
     statusLabel = when (status) {
         CallStatus.RECORDING -> "Nahrává se"
         CallStatus.FINALIZING -> "Zpracovává se"
@@ -118,8 +117,6 @@ class CallListViewModel(
     azure: AzureSettingsStore,
     backup: BackupSettingsStore,
     backups: BackupDao,
-    private val requestTranscript: suspend (Long) -> Unit,
-    private val requestSummary: suspend (Long) -> Unit,
     private val finalizer: FinalizeScheduler,
 ) : ViewModel() {
     private val search = CallSearch(transcripts, summaries)
@@ -165,15 +162,10 @@ class CallListViewModel(
         viewModelScope.launch { settings.update { it.copy(enabled = enabled) } }
     }
 
-    /** Zopakuje krok, který se nepovedl. */
     fun retry(callId: Long) {
         viewModelScope.launch {
             val call = dao.getById(callId) ?: return@launch
-            when {
-                call.status == CallStatus.FAILED -> finalizer.enqueue(callId)
-                call.transcriptStatus == StepStatus.FAILED -> requestTranscript(callId)
-                call.summaryStatus == StepStatus.FAILED -> requestSummary(callId)
-            }
+            if (call.status == CallStatus.FAILED && call.wavPath != null) finalizer.enqueue(callId)
         }
     }
 }

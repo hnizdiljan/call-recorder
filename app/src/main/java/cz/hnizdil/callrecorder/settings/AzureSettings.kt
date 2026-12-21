@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 /** Kdo přepisuje hovory. */
+enum class StepMode { OFF, LOCAL, CLOUD }
+
 enum class TranscriptService { AZURE, GEMINI }
 
 /** Připojení ke službám, které hovory zpracovávají. */
@@ -36,14 +38,18 @@ data class AzureSettings(
     val geminiKey: String = "",
     /** Přímý záznam přepsat po stranách: přesnější, ale za dvojnásobek. */
     val splitSides: Boolean = true,
-    val localTranscript: Boolean = false,
-    val localSummary: Boolean = false,
+    val transcriptMode: StepMode = if (key.isNotEmpty() || geminiKey.isNotEmpty()) StepMode.CLOUD else StepMode.OFF,
+    val summaryMode: StepMode = if (key.isNotEmpty()) StepMode.CLOUD else StepMode.OFF,
+    val whisperAutoLanguage: Boolean = false,
     val autoSummary: Boolean = false,
-    val transcriptModel: Model = Model.WHISPER,
+    val transcriptModel: Model = Model.PARAKEET,
     val summaryModel: Model = Model.GEMMA,
 ) {
-    val canTranscribe get() = localTranscript || isConfigured || (transcriptService == TranscriptService.GEMINI && geminiKey.isNotEmpty())
-    val canSummarize get() = localSummary || isConfigured
+    val localTranscript get() = transcriptMode == StepMode.LOCAL
+    val localSummary get() = summaryMode == StepMode.LOCAL
+    val canTranscribe get() = localTranscript || (transcriptMode == StepMode.CLOUD &&
+        if (transcriptService == TranscriptService.GEMINI) geminiKey.isNotEmpty() else isConfigured)
+    val canSummarize get() = localSummary || (summaryMode == StepMode.CLOUD && isConfigured)
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
 
     fun shouldAutoSummarize(localOnly: Boolean) = autoSummary && canSummarize && (!localOnly || localSummary)
@@ -96,8 +102,9 @@ class DataStoreAzureSettingsStore(
             if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey)
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
-            prefs[LOCAL_T] = next.localTranscript
-            prefs[LOCAL_S] = next.localSummary
+            prefs[MODE_T] = next.transcriptMode.name
+            prefs[AUTO_LANGUAGE] = next.whisperAutoLanguage
+            prefs[MODE_S] = next.summaryMode.name
             prefs[AUTO_TRANSCRIPT] = next.autoTranscribe
             prefs[AUTO_SUMMARY] = next.autoSummary
             prefs[TRANSCRIPT_MODEL] = next.transcriptModel.name
@@ -110,14 +117,24 @@ class DataStoreAzureSettingsStore(
 
     private fun Preferences.toSettings(): AzureSettings {
         val defaults = AzureSettings()
+        fun mode(key: Preferences.Key<String>, local: Boolean?, cloud: Boolean) = when {
+            key in this -> StepMode.entries.firstOrNull { it.name == this[key] } ?: StepMode.OFF
+            key == MODE_T && this[SERVICE] == "NONE" -> StepMode.OFF
+            key == MODE_T && this[SERVICE] == "LOCAL" -> StepMode.LOCAL
+            local == true -> StepMode.LOCAL
+            cloud -> StepMode.CLOUD
+            else -> StepMode.OFF
+        }
+        val azure = !this[KEY].isNullOrEmpty() && !this[ENDPOINT].isNullOrEmpty()
         return AzureSettings(
             endpoint = this[ENDPOINT] ?: defaults.endpoint,
             key = this[KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.key,
             geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.geminiKey,
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
-            localTranscript = this[LOCAL_T] ?: false,
-            localSummary = this[LOCAL_S] ?: false,
+            transcriptMode = mode(MODE_T, this[LOCAL_T], azure || !this[GEMINI_KEY].isNullOrEmpty()),
+            whisperAutoLanguage = this[AUTO_LANGUAGE] ?: false,
+            summaryMode = mode(MODE_S, this[LOCAL_S], azure),
             autoTranscribe = this[AUTO_TRANSCRIPT] ?: defaults.autoTranscribe,
             autoSummary = this[AUTO_SUMMARY] ?: defaults.autoSummary,
             transcriptModel = Model.entries.firstOrNull { it.isTranscript && it.name == this[TRANSCRIPT_MODEL] } ?: defaults.transcriptModel,
@@ -134,6 +151,9 @@ class DataStoreAzureSettingsStore(
         val GEMINI_KEY = stringPreferencesKey("gemini_key")
         val SERVICE = stringPreferencesKey("transcript_service")
         val DEPLOYMENT = stringPreferencesKey("deployment")
+        val MODE_T = stringPreferencesKey("transcript_mode")
+        val MODE_S = stringPreferencesKey("summary_mode")
+        val AUTO_LANGUAGE = booleanPreferencesKey("whisper_auto_language")
         val LOCAL_T = booleanPreferencesKey("local_transcript")
         val LOCAL_S = booleanPreferencesKey("local_summary")
         // Starý auto_transcribe se ukládal jako true i při pouhém zadání klíče.

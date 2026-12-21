@@ -38,6 +38,8 @@ class CallDetailViewModel(
     private val requestSummary: suspend (Long) -> Unit,
     private val clearNotifications: (Long) -> Unit,
     private val processingSettings: suspend () -> AzureSettings,
+    private val requestLocalTranscript: suspend (Long) -> Unit,
+    private val requestLocalSummary: suspend (Long) -> Unit,
 ) : ViewModel() {
     val call: StateFlow<CallEntity?> = dao.observeById(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -58,6 +60,10 @@ class CallDetailViewModel(
     /** Uživatel hovor vidí, oznámení o něm už nepotřebuje. */
     fun opened() = clearNotifications(callId)
 
+    fun transcribeLocal() { viewModelScope.launch { requestLocalTranscript(callId) } }
+
+    fun summarizeLocal() { viewModelScope.launch { requestLocalSummary(callId) } }
+
     fun transcribe() { viewModelScope.launch { requestTranscript(callId) } }
 
     fun summarize() { viewModelScope.launch { requestSummary(callId) } }
@@ -65,10 +71,13 @@ class CallDetailViewModel(
     fun setTaskDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 
     /** Přepočítá shrnutí jen se zapnutou automatikou. */
-    fun swapSpeakers() = viewModelScope.launch {
-        val summarize = processingSettings().shouldAutoSummarize(dao.getById(callId)?.localOnly == true)
-        transcripts.swapSpeakers(callId, summarize)
-        if (summarize) requestSummary(callId)
+    fun swapSpeakers(localSummaryReady: Boolean) = viewModelScope.launch {
+        val settings = processingSettings()
+        // Stav QUEUED nastaví až procesor po kontrole modelu a soukromí.
+        transcripts.swapSpeakers(callId, summarize = false)
+        if ((!settings.localSummary || localSummaryReady) && settings.shouldAutoSummarize(dao.getById(callId)?.localOnly == true)) {
+            requestSummary(callId)
+        }
     }
 
     /** Znovu spustí dokončení nahrávky (např. po chybě převodu). */

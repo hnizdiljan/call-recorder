@@ -1,0 +1,70 @@
+package cz.hnizdil.callrecorder.local
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpeechChunksTest {
+    private val rate = SpeechChunks.RATE
+
+    /** Nahrávka z úseků (od, do v sekundách) tónu na tichém šumu. */
+    private fun audio(seconds: Double, vararg speech: Pair<Double, Double>): FloatArray {
+        var seed = 1L
+        return FloatArray((seconds * rate).toInt()) { i ->
+            seed = seed * 6364136223846793005L + 1
+            val noise = ((seed ushr 33) % 1000 - 500) / 500f * 0.001f
+            val t = i.toDouble() / rate
+            val loud = speech.any { (a, b) -> t >= a && t < b }
+            noise + if (loud) (0.3 * sin(2 * PI * 220 * t)).toFloat() else 0f
+        }
+    }
+
+    private fun Chunk.seconds() = start.toDouble() / rate to end.toDouble() / rate
+
+    @Test fun `ticho oddeli promluvy a kratke mezery zustanou`() {
+        val chunks = SpeechChunks.split(audio(20.0, 2.0 to 4.0, 4.3 to 6.0, 12.0 to 14.0))
+        assertEquals(2, chunks.size)
+        val (a, b) = chunks[0].seconds()
+        assertTrue("začátek $a", abs(a - 1.76) < 0.05)
+        assertTrue("konec $b", abs(b - 6.24) < 0.05)
+    }
+
+    @Test fun `celky nepresahnou nejvetsi delku`() {
+        val chunks = SpeechChunks.split(audio(70.0, 1.0 to 20.0, 22.0 to 40.0, 45.0 to 68.0), maxSeconds = 25f)
+        assertTrue(chunks.size >= 3)
+        assertTrue(chunks.all { it.end - it.start <= 25 * rate })
+        assertTrue(chunks.zipWithNext().all { (a, b) -> a.end <= b.start })
+    }
+
+    @Test fun `dlouha souvisla rec se rozdeli`() {
+        val chunks = SpeechChunks.split(audio(62.0, 1.0 to 61.0), maxSeconds = 25f)
+        assertEquals(3, chunks.size)
+        assertTrue(chunks.all { it.end - it.start <= 25 * rate })
+    }
+
+    @Test fun `samo ticho nema zadny usek`() {
+        assertTrue(SpeechChunks.split(audio(10.0)).isEmpty())
+        assertTrue(SpeechChunks.split(FloatArray(100)).isEmpty())
+    }
+
+    @Test fun `kratke cvaknuti neni rec`() {
+        assertTrue(SpeechChunks.split(audio(10.0, 5.0 to 5.1)).isEmpty())
+    }
+
+    @Test fun `priprava zesili tichou rec a prida okraje`() {
+        val quiet = FloatArray(16_000) { (0.01 * sin(2 * PI * 200 * it / rate)).toFloat() }
+        val out = SpeechChunks.prepare(quiet)
+        assertEquals(4_800 + 16_000 + 8_000, out.size)
+        assertEquals(0f, out[100])
+        val peak = out.maxOf { abs(it) }
+        assertTrue("špička $peak", peak > 0.09 && peak <= 1f)
+    }
+
+    @Test fun `samy sum bez reci neni rec ani bez ticha`() {
+        val hum = FloatArray(10 * rate) { (0.002 * sin(2 * PI * 50 * it / rate)).toFloat() }
+        assertTrue(SpeechChunks.split(hum).isEmpty())
+    }
+}

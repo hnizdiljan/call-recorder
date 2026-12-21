@@ -1,6 +1,9 @@
 package cz.hnizdil.callrecorder.processing
 
 import android.content.Context
+import cz.hnizdil.callrecorder.local.AiCall
+import cz.hnizdil.callrecorder.local.aiProgress
+import kotlinx.coroutines.withContext
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -18,14 +21,14 @@ enum class Outcome { DONE, RETRY, FAILED }
 
 /** Krok zpracování jednoho hovoru. */
 interface CallStep {
-    suspend fun run(callId: Long): Outcome
+    suspend fun run(callId: Long, expected: String? = null): Outcome
     /** Pokusy došly; důvod posledního z nich je uložený u hovoru. */
     suspend fun giveUp(callId: Long)
 }
 
 fun interface StepScheduler {
     /** [restart] zruší případný čekající pokus a začne hned znovu. */
-    suspend fun enqueue(callId: Long, restart: Boolean)
+    suspend fun enqueue(callId: Long, restart: Boolean, route: String)
 }
 
 /** Čeká na připojení a výpadky zkouší s prodlužující se prodlevou (celkem asi hodinu). */
@@ -36,8 +39,8 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         val callId = inputData.getLong(KEY_CALL_ID, -1)
         val container = (applicationContext as CallRecorderApp).container
         val step = step(container)
-        val settings = container.azureStore.current()
-        val local = if (this is TranscribeWorker) settings.localTranscript else settings.localSummary
+        val route = inputData.getString(KEY_ROUTE) ?: "unknown"
+        val local = route.startsWith("local:") || route.startsWith("once:")
         if (local) {
             try {
                 setForeground(cz.hnizdil.callrecorder.local.foreground(applicationContext, id, "Zpracování hovoru v telefonu"))
@@ -50,7 +53,11 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
             step.giveUp(callId)
             return Result.failure()
         }
-        return when (step.run(callId)) {
+        val outcome = withContext(AiCall(callId)) { step.run(callId, route) }
+        if (outcome != Outcome.RETRY || runAttemptCount + 1 >= MAX_ATTEMPTS) {
+            applicationContext.aiProgress(callId).resolve((this is TranscribeWorker).toString()).deleteRecursively()
+        }
+        return when (outcome) {
             Outcome.DONE -> Result.success()
             Outcome.FAILED -> Result.failure()
             Outcome.RETRY -> if (runAttemptCount + 1 < MAX_ATTEMPTS) {
@@ -63,14 +70,14 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     }
 
     companion object {
+        const val KEY_ROUTE = "route"
         const val KEY_CALL_ID = "callId"
         private const val MAX_ATTEMPTS = 8
 
-        inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String) = StepScheduler { callId, restart ->
-            val settings = (context.applicationContext as CallRecorderApp).container.azureStore.current()
-            val local = if (W::class == TranscribeWorker::class) settings.localTranscript else settings.localSummary
+        inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String) = StepScheduler { callId, restart, route ->
+            val local = !route.startsWith("cloud:")
             val request = OneTimeWorkRequestBuilder<W>()
-                .setInputData(workDataOf(KEY_CALL_ID to callId))
+                .setInputData(workDataOf(KEY_CALL_ID to callId, KEY_ROUTE to route))
                 .setConstraints(Constraints(requiredNetworkType = if (local) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()

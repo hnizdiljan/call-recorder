@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.ui.settings
 
 import cz.hnizdil.callrecorder.backup.BackupSettings
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -25,8 +26,10 @@ fun settingsProblems(
     Problem("Telefon není plně nastavený", SettingsPage.PHONE).takeIf { missingSetup > 0 },
     Problem("Nahrávání je vypnuté", SettingsPage.RECORDING).takeIf { !recording.enabled },
     Problem("Přímý záznam hovoru neběží", SettingsPage.DIRECT).takeIf { recording.enabled && directStopped },
-    Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoTranscribe && !azure.canTranscribe },
-    Problem("Shrnutí nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.autoSummary && !azure.canSummarize },
+    (if (azure.transcriptService == TranscriptService.GEMINI) Problem("Přepis nemá připojení ke Gemini", SettingsPage.GEMINI)
+    else Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE))
+        .takeIf { azure.transcriptMode == StepMode.CLOUD && azure.autoTranscribe && !azure.canTranscribe },
+    Problem("Shrnutí nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.summaryMode == StepMode.CLOUD && azure.autoSummary && !azure.canSummarize },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
         ?.takeIf { backup.enabled }?.let { Problem(it, SettingsPage.BACKUP) },
 )
@@ -38,14 +41,13 @@ fun recordingLine(s: RecordingSettings): String = when {
     else -> "Zapnuté"
 }
 
-/** Gemini platí, jen když má klíč; jinak přepisuje Azure. */
-val AzureSettings.activeService: TranscriptService
-    get() = if (geminiKey.isEmpty()) TranscriptService.AZURE else transcriptService
-
 fun processingLine(s: AzureSettings): String {
+    if (s.transcriptMode == StepMode.OFF && s.summaryMode == StepMode.OFF) return "Vypnuto"
     if (!s.canTranscribe && !s.canSummarize) return "Nepřipojeno"
-    val transcript = if (s.localTranscript) s.transcriptModel.title else if (s.activeService == TranscriptService.GEMINI) "Gemini" else "Azure"
-    val summary = if (s.localSummary) s.summaryModel.title else "Azure"
+    val transcript = if (!s.canTranscribe) "Nepřipojeno" else if (s.localTranscript) s.transcriptModel.title else if (s.transcriptService == TranscriptService.GEMINI) "Gemini" else "Azure"
+    val summary = if (!s.canSummarize) "Nepřipojeno" else if (s.localSummary) s.summaryModel.title else "Azure"
+    if (s.transcriptMode == StepMode.OFF) return "Jen shrnutí · $summary"
+    if (s.summaryMode == StepMode.OFF) return "Jen přepis · $transcript"
     return "$transcript → $summary"
 }
 
@@ -61,4 +63,7 @@ fun profileLine(s: AzureSettings): String {
 }
 
 /** Co hlídá karta „Vše funguje“. */
-fun workingParts(backup: BackupSettings) = if (backup.enabled) "Nahrávání, přepis i záloha" else "Nahrávání i přepis"
+fun workingParts(backup: BackupSettings, settings: AzureSettings) = listOfNotNull(
+    "Nahrávání", "přepis".takeIf { settings.canTranscribe }, "shrnutí".takeIf { settings.canSummarize },
+    "záloha".takeIf { backup.enabled },
+).joinToString(", ")

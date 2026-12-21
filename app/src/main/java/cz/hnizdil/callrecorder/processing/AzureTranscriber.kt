@@ -9,7 +9,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 
-data class TranscribedPhrase(val speaker: Int?, val startMs: Long, val durationMs: Long, val text: String)
+@Serializable data class TranscribedPhrase(val speaker: Int?, val startMs: Long, val durationMs: Long, val text: String)
 
 fun interface Transcriber {
     suspend fun transcribe(audio: File, azure: AzureSettings, phrases: List<String>): List<TranscribedPhrase>

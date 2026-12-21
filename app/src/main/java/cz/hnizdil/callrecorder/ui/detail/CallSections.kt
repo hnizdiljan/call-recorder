@@ -39,6 +39,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.local.Model
 import cz.hnizdil.callrecorder.processing.usesGemini
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
@@ -80,31 +81,37 @@ fun progress(call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean): Pro
     }
 }
 
-internal data class ProcessingOption(val description: String, val setup: SettingsPage? = null)
+internal data class ProcessingOption(val description: String, val setup: SettingsPage? = null, val oneShot: Boolean = false)
 
 internal fun processingOption(
     call: CallEntity, settings: AzureSettings, transcript: Boolean, ready: (Model) -> Boolean,
 ): ProcessingOption {
     val step = if (transcript) "přepis" else "shrnutí"
-    val local = if (transcript) settings.localTranscript else settings.localSummary
-    if (call.localOnly && !local) {
-        return ProcessingOption("Pro soukromý hovor zapněte $step v telefonu.", SettingsPage.MODELS)
-    }
+    val mode = if (transcript) settings.transcriptMode else settings.summaryMode
+    if (mode == StepMode.OFF) return ProcessingOption("Pro $step vyberte způsob zpracování.", SettingsPage.PROCESSING)
+    val oneShot = call.localOnly && mode == StepMode.CLOUD
+    val local = mode == StepMode.LOCAL || oneShot
     val model = if (transcript) settings.transcriptModel else settings.summaryModel
     val gemini = transcript && usesGemini(settings, call.durationSec)
     val description = when {
         local && !ready(model) -> return ProcessingOption("Pro $step stáhněte model ${model.title}.", SettingsPage.MODELS)
+        oneShot -> "Jen pro tento soukromý hovor · v telefonu · ${model.title}"
         local -> "V telefonu · ${model.title}"
+        transcript && !settings.canTranscribe -> return ProcessingOption("Připojte službu pro přepis.", SettingsPage.PROCESSING)
         gemini -> "Nahrávku zpracuje Google Gemini."
         !settings.isConfigured -> return ProcessingOption("Pro $step vyberte místní model nebo připojte službu.", SettingsPage.PROCESSING)
         transcript -> "Nahrávku zpracuje Azure."
         else -> "Přepis zpracuje Azure."
     }
     if (!transcript || !settings.shouldAutoSummarize(call.localOnly)) {
-        return ProcessingOption(description)
+        return ProcessingOption(description, oneShot = oneShot)
     }
-    val summary = if (settings.localSummary) "Shrnutí pak automaticky vytvoří telefon." else "Přepis se automaticky odešle do Azure ke shrnutí."
-    return ProcessingOption("$description\n$summary")
+    val summary = when {
+        !settings.localSummary -> "Přepis se automaticky odešle do Azure ke shrnutí."
+        !ready(settings.summaryModel) -> "Automatické shrnutí se nespustí. Chybí model ${settings.summaryModel.title}."
+        else -> "Shrnutí pak automaticky vytvoří telefon."
+    }
+    return ProcessingOption("$description\n$summary", oneShot = oneShot)
 }
 
 internal fun LazyListScope.state(
@@ -133,7 +140,7 @@ internal fun LazyListScope.state(
                 if (page != null) {
                     Button({ onSettings(page) }) { Text(if (page == SettingsPage.MODELS) "Místní modely" else "Nastavit zpracování") }
                 } else {
-                    Button(if (transcribes) onTranscribe else onSummarize) { Text(action.label) }
+                    Button(if (transcribes) onTranscribe else onSummarize) { Text(if (!option.oneShot) action.label else if (transcribes) "Přepsat v telefonu" else "Shrnout v telefonu") }
                 }
             }
         }
@@ -151,6 +158,7 @@ fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
         Column(Modifier.padding(start = EDGE, end = EDGE, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(summary.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(summary.summary, style = MaterialTheme.typography.bodyLarge)
+            Text("Částky, termíny a úkoly si ověřte v nahrávce.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             summary.keyPoints.forEach { point ->
                 Row {
                     Text("•", Modifier.padding(end = 10.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)

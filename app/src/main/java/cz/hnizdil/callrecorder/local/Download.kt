@@ -12,35 +12,45 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-fun foreground(ctx: Context, id: UUID, title: String): ForegroundInfo {
+fun foreground(ctx: Context, id: UUID, title: String, percent: Int? = null): ForegroundInfo {
     val channel = "models"
     ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
         NotificationChannel(channel, "Místní zpracování", NotificationManager.IMPORTANCE_LOW)
     )
     val notification = NotificationCompat.Builder(ctx, channel).setContentTitle(title)
-        .setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true).build()
+        .setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true).setOnlyAlertOnce(true)
+        .apply {
+            if (percent != null) {
+                setProgress(100, percent, percent >= 100)
+                setContentText(if (percent >= 100) "Ověřuji soubory…" else "$percent %")
+                addAction(android.R.drawable.ic_menu_close_clear_cancel, "Zrušit", WorkManager.getInstance(ctx).createCancelPendingIntent(id))
+            }
+        }.build()
     return ForegroundInfo(id.hashCode(), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 }
 
 fun Model.enqueue(ctx: Context, wifi: Boolean) {
     val request = OneTimeWorkRequestBuilder<ModelWorker>()
-        .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+        .addTag(if (wifi) "model-wifi" else "model-any")
+        .setConstraints(Constraints(requiredNetworkType = if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED))
         .setInputData(workDataOf("model" to name, "wifi" to wifi)).build()
     WorkManager.getInstance(ctx).enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)
 }
 
 class ModelWorker(private val ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val model = Model.valueOf(inputData.getString("model")!!)
+        val model = Model.entries.firstOrNull { it.name == inputData.getString("model") }
+            ?: return@withContext failure("Tento model už není v nabídce.")
         model.download.withLock {
             if (model.ready(ctx)) return@withLock Result.success()
             val manager = ctx.getSystemService(ConnectivityManager::class.java)
-            val client = OkHttpClient.Builder().followSslRedirects(false)
+            val client = OkHttpClient.Builder().followSslRedirects(false).readTimeout(60, TimeUnit.SECONDS)
             if (inputData.getBoolean("wifi", true)) {
                 val network = manager.activeNetwork
                 if (network == null || manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
@@ -50,18 +60,38 @@ class ModelWorker(private val ctx: Context, params: WorkerParameters) : Coroutin
             }
             if (!model.fits(ctx)) return@withLock failure("Málo místa, uvolněte alespoň 256 MB navíc.")
             try {
-                setForeground(foreground(ctx, id, "Stahování · ${model.title}"))
-                val part = model.partial(ctx)
-                part.parentFile!!.mkdirs()
-                if (part.length() < model.bytes) {
-                    transfer(client.build(), "https://huggingface.co/${model.source}", part, model.bytes)
+                suspend fun notifyProgress() {
+                    val percent = (model.downloaded(ctx) * 100 / model.bytes).toInt()
+                    setForeground(foreground(ctx, id, "Stahování · ${model.title}", percent))
                 }
-                if (!verified(part, model.bytes, model.sha)) {
-                    part.delete()
-                    return@withLock failure("Kontrolní součet nesouhlasí. Stáhněte model znovu.")
+                notifyProgress()
+                val http = client.build()
+                for (part in model.parts(ctx)) {
+                    if (part.ready) continue
+                    val temp = part.partial
+                    temp.parentFile!!.mkdirs()
+                    if (temp.length() > part.bytes && !temp.delete()) throw IOException()
+                    if (temp.length() < part.bytes) {
+                        val updates = launch {
+                            while (isActive) {
+                                delay(2000)
+                                notifyProgress()
+                            }
+                        }
+                        try {
+                            transfer(http, "https://huggingface.co/${part.source}", temp, part.bytes)
+                        } finally {
+                            updates.cancelAndJoin()
+                        }
+                        notifyProgress()
+                    }
+                    if (!verified(temp, part.bytes, part.sha)) {
+                        temp.delete()
+                        return@withLock failure("Kontrolní součet nesouhlasí. Stáhněte model znovu.")
+                    }
+                    ensureActive()
+                    if (!temp.renameTo(part.target)) throw IOException()
                 }
-                ensureActive()
-                if (!part.renameTo(model.file(ctx))) throw IOException()
                 Result.success()
             } catch (e: CancellationException) {
                 throw e
@@ -81,6 +111,11 @@ internal suspend fun transfer(client: OkHttpClient, url: String, part: File, byt
     val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
     if (start > 0) request.header("Range", "bytes=$start-")
     client.newCall(request.build()).execute().use { response ->
+        if (response.code == 416 && start > 0) {
+            response.close()
+            if (!part.delete()) throw IOException()
+            return transfer(client, url, part, bytes)
+        }
         val append = response.code == 206
         if (append) {
             if (response.header("Content-Range") != "bytes $start-${bytes - 1}/$bytes") throw IOException()

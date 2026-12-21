@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val liteRtLmVersion = "0.21.0"
+
 android {
     namespace = "cz.hnizdil.callrecorder"
     compileSdk = 36
@@ -14,6 +16,7 @@ android {
     packaging.jniLibs.useLegacyPackaging = true
 
     defaultConfig {
+        buildConfigField("String", "LITERT_LM_VERSION", "\"$liteRtLmVersion\"")
         applicationId = "cz.hnizdil.callrecorder"
         minSdk = 34
         targetSdk = 36
@@ -26,7 +29,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "onnx-rules.pro")
         }
     }
 
@@ -36,6 +39,7 @@ android {
     }
 
     buildFeatures {
+        aidl = true
         compose = true
         buildConfig = true
     }
@@ -52,7 +56,8 @@ ksp {
 }
 
 dependencies {
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0") {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:$liteRtLmVersion") {
         // Používáme jen CPU a textový chat bez reflexe nástrojů.
         exclude(module = "litert-gpu")
         exclude(module = "kotlin-reflect")

@@ -16,6 +16,7 @@ import cz.hnizdil.callrecorder.recording.FakeCallDao
 import cz.hnizdil.callrecorder.recording.FakeFinalizer
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,8 @@ class CallDetailViewModelTest {
     private val transcripts = db.transcriptDao()
     private val requested = mutableListOf<Long>()
     private val summaryRequested = mutableListOf<Long>()
+    private val localTranscripts = mutableListOf<Long>()
+    private val localSummaries = mutableListOf<Long>()
     private val cleared = mutableListOf<Long>()
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -54,8 +57,9 @@ class CallDetailViewModelTest {
     private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer(), autoSummary: Boolean = false) = CallDetailViewModel(
         id, FakeCallDao(), CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
         requestTranscript = { requested += it }, requestSummary = { summaryRequested += it },
+        requestLocalTranscript = { localTranscripts += it }, requestLocalSummary = { localSummaries += it },
         clearNotifications = { cleared += it },
-        processingSettings = { AzureSettings(localSummary = true, autoSummary = autoSummary) },
+        processingSettings = { AzureSettings(summaryMode = StepMode.LOCAL, autoSummary = autoSummary) },
     )
 
     private fun call(audio: String? = null, wav: String? = null) = CallEntity(
@@ -65,6 +69,17 @@ class CallDetailViewModelTest {
 
     private fun phrase(startMs: Long, isMe: Boolean = true) =
         PhraseEntity(callId = 1, speaker = 0, isMe = isMe, startMs = startMs, durationMs = 500, text = "x")
+
+    @Test
+    fun oneShotActionsNeverInvokeConfiguredProviders() {
+        val vm = viewModel(7)
+        vm.transcribeLocal()
+        vm.summarizeLocal()
+        assertEquals(listOf(7L), localTranscripts)
+        assertEquals(listOf(7L), localSummaries)
+        assertEquals(emptyList<Long>(), requested)
+        assertEquals(emptyList<Long>(), summaryRequested)
+    }
 
     @Test
     fun retryEnqueuesFinalization() {
@@ -91,11 +106,14 @@ class CallDetailViewModelTest {
     fun swapSpeakersChangesPhrases() = runTest {
         val id = db.callDao().insert(call())
         transcripts.replace(id, listOf(phrase(0, isMe = true)), summarize = false)
-        viewModel(id).swapSpeakers().join()
+        viewModel(id).swapSpeakers(localSummaryReady = true).join()
         assertEquals(false, transcripts.observePhrases(id).first { !it.single().isMe }.single().isMe)
         assertEquals(emptyList<Long>(), summaryRequested)
         assertEquals(StepStatus.NONE, db.callDao().getById(id)!!.summaryStatus)
-        viewModel(id, autoSummary = true).swapSpeakers().join()
+        viewModel(id, autoSummary = true).swapSpeakers(localSummaryReady = false).join()
+        assertEquals(emptyList<Long>(), summaryRequested)
+        assertEquals(StepStatus.NONE, db.callDao().getById(id)!!.summaryStatus)
+        viewModel(id, autoSummary = true).swapSpeakers(localSummaryReady = true).join()
         assertEquals(listOf(id), summaryRequested)
     }
 

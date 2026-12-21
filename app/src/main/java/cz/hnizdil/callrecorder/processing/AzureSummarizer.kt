@@ -27,12 +27,12 @@ data class SummaryRequest(
     val onlyUser: Boolean = false,
 )
 
-data class SummaryTask(val text: String, val owner: TaskOwner, val due: String?, val time: String? = null)
+@Serializable data class SummaryTask(val text: String, val owner: TaskOwner, val due: String?, val time: String? = null)
 
 /** [index] je pořadí věty v požadavku. */
-data class SummaryCorrection(val index: Int, val text: String, val uncertain: Boolean)
+@Serializable data class SummaryCorrection(val index: Int, val text: String, val uncertain: Boolean)
 
-data class CallSummary(
+@Serializable data class CallSummary(
     val title: String,
     val summary: String,
     val keyPoints: List<String>,

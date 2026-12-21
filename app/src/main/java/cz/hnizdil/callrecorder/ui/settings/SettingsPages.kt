@@ -14,6 +14,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,9 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.BuildConfig
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.local.Model
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -93,7 +97,13 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
 
     FormPage("Nastavení", onBack = null) {
         val problems = settingsProblems(missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off)
-        if (problems.isEmpty()) AllWorks(workingParts(backup)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
+        val missingModels = listOfNotNull(
+            if (azure.localTranscript && !azure.transcriptModel.isReady()) azure.transcriptModel.title else null,
+            if (azure.localSummary && !azure.summaryModel.isReady()) azure.summaryModel.title else null,
+        )
+        if (problems.isEmpty() && missingModels.isEmpty()) AllWorks(workingParts(backup, azure))
+        problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
+        if (missingModels.isNotEmpty()) ProblemCard("Chybí ${missingModels.joinToString(" a ")}", "Vybrat") { onOpen(SettingsPage.MODELS) }
         SettingRow("Nahrávání", recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
         SettingRow("Přepis a shrnutí", processingLine(azure), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
         SettingRow(
@@ -151,37 +161,119 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     val scope = rememberCoroutineScope()
     val store = container.azureStore
     val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
-    fun choose(service: TranscriptService) = scope.launch { store.update { it.copy(transcriptService = service) } }
-    FormPage("Přepis a shrnutí", onBack) {
-        SettingRow("Místní modely", "Vybrat a stáhnout modely pro provoz bez internetu", onClick = { onOpen(SettingsPage.MODELS) })
-        SectionTitle("Automatické zpracování")
-        SwitchRow("Přepsat po hovoru", if (settings.localTranscript) settings.transcriptModel.title else "Cloud · ${settings.activeService.name}", settings.autoTranscribe) { on ->
-            scope.launch { store.update { it.copy(autoTranscribe = on) } }
-        }
-        SwitchRow("Shrnout po přepisu", if (settings.localSummary) settings.summaryModel.title else "Cloud · Azure", settings.autoSummary) { on ->
-            scope.launch { store.update { it.copy(autoSummary = on) } }
-        }
-        Explanation("Vypnuté kroky spustíte tlačítkem v detailu hovoru. Shrnutí potřebuje hotový přepis.")
-        SectionTitle("Nahrávka")
-        SwitchRow("Přepisovat každou stranu zvlášť", "U přímého záznamu pomůže rozlišit mluvčí. Placený přepis stojí dvojnásobek.", settings.splitSides) { on ->
-            scope.launch { store.update { it.copy(splitSides = on) } }
-        }
-        SectionTitle(if (settings.localTranscript) "Cloudový přepis (vypnutý)" else "Cloudový přepis")
-        Column(Modifier.selectableGroup()) {
-            ServiceOption(
-                "Azure", "Asi 0,10 USD za hodinu hovoru",
-                selected = settings.activeService == TranscriptService.AZURE, connected = settings.isConfigured,
-                onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
-            )
-            ServiceOption(
-                "Gemini", "Asi 0,19 USD za hodinu. Nahrávky dostane Google. Hovory od 15 minut přepíše Azure.",
-                selected = settings.activeService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
-                onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
-            )
-        }
-        SettingRow("Cloudové shrnutí", if (settings.localSummary) "Vypnuté" else "Azure, ${settings.deployment}", onClick = { onOpen(SettingsPage.AZURE) })
-        OlderCalls(container, settings)
+    val transcriptReady = !settings.localTranscript || settings.transcriptModel.isReady()
+    val summaryReady = !settings.localSummary || settings.summaryModel.isReady()
+    fun save(change: (AzureSettings) -> AzureSettings) {
+        scope.launch { withContext(NonCancellable) { store.update(change) } }
     }
+    fun choose(service: TranscriptService) = save { it.copy(transcriptService = service) }
+    FormPage("Přepis a shrnutí", onBack) {
+        Explanation("Každý krok můžete spustit v detailu hovoru nebo zapnout automatické zpracování.")
+        for (transcript in listOf(true, false)) {
+            val mode = if (transcript) settings.transcriptMode else settings.summaryMode
+            val model = if (transcript) settings.transcriptModel else settings.summaryModel
+            val label = if (transcript) "Přepis" else "Shrnutí a úkoly"
+            val service = if (transcript && settings.transcriptService == TranscriptService.GEMINI) "Gemini" else "Azure"
+            val ready = if (transcript) transcriptReady else summaryReady
+            val configured = if (transcript) settings.canTranscribe else settings.canSummarize
+            val description = when (mode) {
+                StepMode.OFF -> "Krok se nespustí ani automaticky."
+                StepMode.LOCAL -> if (ready) model.title else "Chybí model · ${model.title}"
+                StepMode.CLOUD -> when {
+                    !configured -> "Chybí připojení · $service"
+                    transcript -> "Nahrávku zpracuje $service."
+                    else -> "Přepis se odešle do Azure."
+                }
+            }
+            StepChoice(label, description, mode) { new ->
+                save {
+                    if (transcript) it.copy(transcriptMode = new, autoTranscribe = false)
+                    else it.copy(summaryMode = new, autoSummary = false)
+                }
+            }
+            if (mode == StepMode.LOCAL && !ready) {
+                ActionText("Vybrat a stáhnout model", Modifier.padding(horizontal = EDGE)) { onOpen(SettingsPage.MODELS) }
+            }
+            val automatic = if (transcript) settings.autoTranscribe else settings.autoSummary
+            if (mode != StepMode.OFF && ((ready && configured) || automatic)) {
+                SwitchRow(if (transcript) "Přepsat po hovoru" else "Shrnout po přepisu",
+                    when {
+                        !ready || !configured -> "Pozastaveno do dokončení nastavení"
+                        !automatic -> "Ručně v detailu hovoru"
+                        !transcript && !settings.localSummary -> "Přepis se automaticky odešle do Azure."
+                        else -> "Automaticky"
+                    }, automatic) { on ->
+                    save { if (transcript) it.copy(autoTranscribe = on) else it.copy(autoSummary = on) }
+                }
+            }
+            if (transcript && mode == StepMode.LOCAL && model == Model.WHISPER) {
+                SwitchRow("Rozpoznat jazyk", "Vypnutý přepínač zachová češtinu.", settings.whisperAutoLanguage) { on ->
+                    save { it.copy(whisperAutoLanguage = on) }
+                }
+            }
+        }
+        if (settings.summaryMode != StepMode.OFF && settings.transcriptMode == StepMode.OFF) {
+            Explanation("Shrnutí je dostupné jen u hovorů s hotovým přepisem.")
+        }
+        Explanation("Soukromé hovory zůstanou v telefonu. V detailu pro ně můžete jednorázově použít stažený model.")
+        SettingRow("Místní modely", "Vybrat modely, stáhnout je nebo uvolnit místo", onClick = { onOpen(SettingsPage.MODELS) })
+        if (settings.transcriptMode != StepMode.OFF) {
+            SectionTitle("Nahrávka")
+            SwitchRow("Přepisovat každou stranu zvlášť", if (settings.localTranscript) "U přímého záznamu rozliší vás a druhou stranu." else "U přímého záznamu pomůže rozlišit mluvčí. Placený přepis stojí dvojnásobek.", settings.splitSides) { on ->
+                scope.launch { store.update { it.copy(splitSides = on) } }
+            }
+        }
+        if (settings.transcriptMode == StepMode.CLOUD) {
+            SectionTitle("Cloudový přepis")
+            Column(Modifier.selectableGroup()) {
+                ServiceOption(
+                    "Azure", "Asi 0,10 USD za hodinu hovoru",
+                    selected = settings.transcriptService == TranscriptService.AZURE, connected = settings.isConfigured,
+                    onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
+                )
+                ServiceOption(
+                    "Gemini", "Asi 0,19 USD za hodinu. Nahrávky dostane Google. Hovory od 15 minut přepíše Azure.",
+                    selected = settings.transcriptService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
+                    onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
+                )
+            }
+        }
+        if (settings.summaryMode == StepMode.CLOUD) {
+            SettingRow("Cloudové shrnutí", if (settings.isConfigured) "Azure, ${settings.deployment}" else "Připojit Azure", onClick = { onOpen(SettingsPage.AZURE) })
+        }
+        if (settings.transcriptMode != StepMode.OFF || settings.summaryMode != StepMode.OFF) {
+            OlderCalls(container, settings, transcriptReady && settings.canTranscribe, summaryReady && settings.canSummarize)
+        }
+    }
+}
+
+private val StepMode.label get() = when (this) {
+    StepMode.LOCAL -> "V telefonu"
+    StepMode.CLOUD -> "Cloud"
+    StepMode.OFF -> "Vypnuto"
+}
+
+@Composable
+private fun StepChoice(title: String, description: String, mode: StepMode, choose: (StepMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    SettingRow(title, description, onClick = { expanded = true }, trailing = {
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(mode.label, color = MaterialTheme.colorScheme.primary)
+                Icon(AppIcons.Chevron, null, tint = MaterialTheme.colorScheme.primary)
+            }
+            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                for (value in listOf(StepMode.LOCAL, StepMode.CLOUD, StepMode.OFF)) {
+                    DropdownMenuItem(text = { Text(value.label) },
+                        modifier = Modifier.semantics { selected = value == mode },
+                        onClick = {
+                            expanded = false
+                            if (value != mode) choose(value)
+                        })
+                }
+            }
+        }
+    })
 }
 
 @Composable
@@ -199,12 +291,27 @@ private fun ServiceOption(name: String, text: String, selected: Boolean, connect
 
 /** Doplnění přepisů a shrnutí hovorů, které je nemají. Běží na pozadí. */
 @Composable
-private fun OlderCalls(container: AppContainer, settings: AzureSettings) {
+private fun OlderCalls(container: AppContainer, settings: AzureSettings, enableT: Boolean, enableS: Boolean) {
     val scope = rememberCoroutineScope()
-    val missing by remember(settings) { container.database.summaryDao().observeMissingCount(settings.localTranscript, settings.localSummary) }.collectAsStateWithLifecycle(0)
-    var message by remember { mutableStateOf<String?>(null) }
+    if (!enableT && !enableS) return
+    val missing by remember(settings, enableT, enableS) {
+        container.database.summaryDao().observeMissingCount(settings.localTranscript, settings.localSummary, enableT, enableS)
+    }.collectAsStateWithLifecycle(0)
+    var message by remember(settings, enableT, enableS) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val state = message ?: if (missing == 0) "Všechny hovory jsou zpracované." else "${counted(missing, "hovor", "hovory", "hovorů")} bez přepisu nebo shrnutí"
+    val steps = when {
+        enableT && enableS -> "přepis a shrnutí"
+        enableT -> "přepis"
+        else -> "shrnutí"
+    }
+    val state = message ?: if (missing == 0) "Pro vybrané kroky není co doplnit." else "${counted(missing, "hovor", "hovory", "hovorů")} · $steps"
+    if (missing > 0) {
+        if (enableT && !settings.localTranscript) Explanation(
+            if (settings.transcriptService == TranscriptService.GEMINI) "Nahrávky se odešlou do Gemini, delší do Azure. Soukromé hovory se neodešlou."
+            else "Nahrávky se odešlou do Azure. Soukromé hovory se neodešlou."
+        )
+        if (enableS && !settings.localSummary) Explanation("Přepisy se odešlou do Azure. Soukromé hovory se neodešlou.")
+    }
     SettingRow("Doplnit starší hovory", state, trailing = {
         if (missing > 0) ActionText("Spustit", enabled = !busy) {
             busy = true

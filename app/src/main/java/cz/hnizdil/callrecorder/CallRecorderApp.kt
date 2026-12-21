@@ -8,6 +8,7 @@ class CallRecorderApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (getProcessName() == "$packageName:ai") return
         container = AppContainer(this)
     }
 }

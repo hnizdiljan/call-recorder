@@ -195,6 +195,7 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
                 counted(call.openTasks, "úkol", "úkoly", "úkolů"), style = MaterialTheme.typography.labelMedium, color = quiet,
             )
             if (call.canRetry && onRetry != null) ActionText("Zkusit znovu", onClick = onRetry)
+            else if (call.failed) ActionText("Otevřít detail", onClick = onOpen)
         }
     }
 }

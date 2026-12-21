@@ -11,19 +11,60 @@ import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-fun localTranscriber(context: Context) = Transcriber { audio, settings, _ ->
-    require(settings.transcriptModel.isTranscript)
-    settings.transcriptModel.use(context) { Whisper().transcribe(it, audio) }
+fun localTranscriber(context: Context, checkpointDir: File? = null) = Transcriber { audio, settings, _ ->
+    val model = settings.transcriptModel
+    require(model.isTranscript)
+    val auto = model == Model.WHISPER && settings.whisperAutoLanguage
+    model.use(context) { path ->
+        val engine: SpeechEngine = if (model == Model.PARAKEET) {
+            val assets = AssetReader { name -> context.assets.open("asr/$name").use { it.readBytes() } }
+            ParakeetEngine(path, assets, Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+        } else Whisper(path, auto, model == Model.CZECH)
+        engine.use {
+            val result = mutableListOf<TranscribedPhrase>()
+            var offset = 0L
+            val progress = checkpointDir?.let { dir -> SpeechCheckpoints(dir, model, auto, audio) }
+            readAudio(audio) { pcm, count, last ->
+                val chunks = SpeechChunks.split(if (count == pcm.size) pcm else pcm.copyOf(count))
+                // Necháme nedokončenou promluvu na začátku příštího okna.
+                val consumed = if (last) count else chunks.lastOrNull()
+                    ?.takeIf { it.end >= count - 16_000 && it.start > 0 }?.start ?: count - 16_000
+                for (chunk in chunks) {
+                    if (chunk.end > consumed) break
+                    currentCoroutineContext().ensureActive()
+                    val at = offset + chunk.start / 16
+                    val length = (chunk.end - chunk.start) / 16L
+                    val words = progress?.read(at, length) ?: run {
+                        val input = pcm.copyOfRange(chunk.start, chunk.end)
+                        val phrases = engine.recognize(input, at, length)
+                        progress?.save(at, length, phrases)
+                        phrases
+                    }
+                    result += words
+                }
+                offset += consumed / 16L
+                consumed
+            }
+            result
+        }
+    }
 }
 
 @Keep
-internal class Whisper {
+internal class Whisper(model: File, private val autoLanguage: Boolean, private val czech: Boolean) : SpeechEngine {
     private external fun open(path: String): Long
     private external fun close(handle: Long): Long
-    private external fun decode(handle: Long, pcm: FloatArray, samples: Int): Long
+    private external fun decode(handle: Long, pcm: FloatArray, samples: Int, autoLanguage: Boolean, czech: Boolean): Long
     private val result = mutableListOf<TranscribedPhrase>()
     private var offset = 0L
     private var duration = 0L
+    private val handle: Long
+
+    init {
+        System.loadLibrary("callai")
+        handle = open(model.path)
+        if (handle == 0L) throw ServiceException.Rejected("Whisper se nepodařilo načíst")
+    }
 
     fun segment(start: Long, end: Long, bytes: ByteArray) {
         val text = bytes.decodeToString().trim()
@@ -32,27 +73,21 @@ internal class Whisper {
         }
     }
 
-    suspend fun transcribe(model: File, audio: File): List<TranscribedPhrase> {
-        System.loadLibrary("callai")
-        val handle = open(model.path)
-        if (handle == 0L) throw ServiceException.Rejected("Whisper se nepodařilo načíst")
-        try {
-            readAudio(audio) { pcm, count ->
-                duration = count / 16L
-                if (count >= 1600 && pcm.asSequence().take(count).any { kotlin.math.abs(it) > 0.003f }) {
-                    if (decode(handle, pcm, count) != 0L) throw ServiceException.Rejected("Whisper nedokončil přepis")
-                }
-                offset += duration
-            }
-            return result
-        } finally {
-            close(handle)
-        }
+    override fun recognize(pcm: FloatArray, at: Long, length: Long): List<TranscribedPhrase> {
+        offset = at
+        duration = length
+        result.clear()
+        if (decode(handle, pcm, pcm.size, autoLanguage, czech) != 0L) throw ServiceException.Rejected("Whisper nedokončil přepis")
+        return result.toList()
+    }
+
+    override fun close() {
+        close(handle)
     }
 }
 
 // Aplikace nahrává 16 kHz. MediaExtractor otevře M4A, FLAC i původní WAV.
-private suspend fun readAudio(file: File, consume: (FloatArray, Int) -> Unit) {
+private suspend fun readAudio(file: File, consume: suspend (FloatArray, Int, Boolean) -> Int) {
     val source = MediaExtractor()
     try {
         source.setDataSource(file.path)
@@ -90,14 +125,15 @@ private suspend fun readAudio(file: File, consume: (FloatArray, Int) -> Unit) {
                     repeat(channels) { sum += buf.get().toInt() }
                     pcm[used++] = sum / (32768f * channels)
                     if (used == pcm.size) {
-                        consume(pcm, used)
-                        used = 0
+                        val consumed = consume(pcm, used, false)
+                        pcm.copyInto(pcm, 0, consumed, used)
+                        used -= consumed
                     }
                 }
                 codec.releaseOutputBuffer(index, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
-            if (used > 0) consume(pcm, used)
+            if (used > 0) consume(pcm, used, true)
         } finally {
             codec.release()
         }

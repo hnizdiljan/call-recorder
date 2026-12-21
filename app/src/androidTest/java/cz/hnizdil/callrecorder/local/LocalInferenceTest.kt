@@ -8,6 +8,7 @@ import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import kotlinx.coroutines.flow.first
 import cz.hnizdil.callrecorder.processing.SummaryRequest
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.StepMode
 import java.io.File
 import java.time.ZonedDateTime
 import kotlinx.coroutines.runBlocking
@@ -40,7 +41,7 @@ class LocalInferenceTest {
             audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
             localOnly = true, status = CallStatus.RECORDED))
         try {
-            app.azureStore.update { it.copy(localTranscript = true, localSummary = true, autoTranscribe = true, autoSummary = true) }
+            app.azureStore.update { it.copy(transcriptMode = StepMode.LOCAL, summaryMode = StepMode.LOCAL, autoTranscribe = true, autoSummary = true) }
             app.transcription.startAfterRecording(id)
             kotlinx.coroutines.withTimeout(300000) {
                 app.callDao.observeById(id).first { call ->
@@ -59,10 +60,14 @@ class LocalInferenceTest {
         }
     }
 
-    @Test fun whisper() = runBlocking {
+    @Test fun whisper() = recognizeOrder(Model.WHISPER)
+    @Test fun parakeet() = recognizeOrder(Model.PARAKEET)
+    @Test fun czechSpeech() = recognizeOrder(Model.CZECH)
+
+    private fun recognizeOrder(model: Model) = runBlocking {
         val wav = File(context.noBackupFilesDir, "models/test.wav")
-        assumeTrue(wav.exists() && Model.WHISPER.ready(context))
-        val phrases = localTranscriber(context).transcribe(wav, AzureSettings(), emptyList())
+        assumeTrue(wav.exists() && model.ready(context))
+        val phrases = localTranscriber(context).transcribe(wav, AzureSettings(transcriptModel = model), emptyList())
         check(phrases.any { it.text.contains("objednáv", true) && it.durationMs > 0 }) { phrases.toString() }
     }
 

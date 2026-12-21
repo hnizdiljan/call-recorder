@@ -46,11 +46,11 @@ interface SummaryDao {
     /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí. */
     @Query(
         "SELECT COUNT(*) FROM calls WHERE (" +
-            "((:localT OR NOT localOnly) AND transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
-            "((:localS OR NOT localOnly) AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+            "(:enableT AND (:localT OR NOT localOnly) AND transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
+            "(:enableS AND (:localS OR NOT localOnly) AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
             "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id)))",
     )
-    fun observeMissingCount(localT: Boolean = false, localS: Boolean = false): Flow<Int>
+    fun observeMissingCount(localT: Boolean = false, localS: Boolean = false, enableT: Boolean = true, enableS: Boolean = true): Flow<Int>
 
     @Query("UPDATE tasks SET done = :done WHERE id = :taskId")
     suspend fun markTask(taskId: Long, done: Boolean)

@@ -1,5 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.settings.StepMode
+
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -53,6 +55,7 @@ class TranscriptionProcessorTest {
     private val calls = db.callDao()
     private val transcripts = db.transcriptDao()
     private val azure = FakeAzureSettingsStore(AzureSettings("https://a.cognitiveservices.azure.com", "klic", vocabulary = listOf("Contoso"), autoTranscribe = true, autoSummary = true))
+    private val routes = mutableListOf<String>()
     private val enqueued = mutableListOf<Pair<Long, Boolean>>()
     private val failures = mutableListOf<String>()
     private val summarized = mutableListOf<Long>()
@@ -70,8 +73,8 @@ class TranscriptionProcessorTest {
             calls, transcripts, CallStorage(tmp.root), azure,
             transcriber = { audio, _, phrases -> sentFiles += audio.name; sentPhrases = phrases; answer(audio) },
             gemini = { audio, _, _ -> sentToGemini += audio.name; answer(audio) },
-            scheduler = { id, restart -> enqueued += id to restart },
-            summaryScheduler = { id, _ -> summaryError?.let { throw it }; summarized += id },
+            scheduler = { id, restart, target -> routes += target; enqueued += id to restart },
+            summaryScheduler = { id, _, _ -> summaryError?.let { throw it }; summarized += id },
             notifier = { _, message -> failures += message },
             isPlayable = { _, _ -> playable },
             local = { audio, _, _ -> answer(audio) },
@@ -225,7 +228,7 @@ class TranscriptionProcessorTest {
     @Test
     fun manualTranscriptDoesNotTriggerSummaryByDefault() = runTest {
         val id = insertCall()
-        azure.update { AzureSettings(localTranscript = true, localSummary = true) }
+        azure.update { AzureSettings(transcriptMode = StepMode.LOCAL, summaryMode = StepMode.LOCAL) }
         processor.startAfterRecording(id)
         assertTrue(enqueued.isEmpty())
         processor.request(id)
@@ -454,7 +457,7 @@ class TranscriptionProcessorTest {
         processor.request(id)
         processor.run(id)
         assertTrue(sentFiles.isEmpty())
-        azure.update { AzureSettings(localTranscript = true, autoTranscribe = true) }
+        azure.update { AzureSettings(transcriptMode = StepMode.LOCAL, autoTranscribe = true) }
         processor.startAfterRecording(id)
         assertEquals(listOf(id to false), enqueued)
         assertEquals(Outcome.DONE, processor.run(id))
@@ -514,5 +517,43 @@ class TranscriptionProcessorTest {
         sides("me", "other"); playable = false
         processor.run(id)
         assertTrue(File(tmp.root, "a.flac").exists())
+    }
+
+    @Test fun queuedLocalWorkNeverFollowsCloudSwitch() = runTest {
+        val id = insertCall()
+        azure.update { it.copy(transcriptMode = StepMode.LOCAL) }
+        processor.request(id)
+        azure.update { it.copy(transcriptMode = StepMode.CLOUD) }
+        assertEquals(Outcome.FAILED, processor.run(id, routes.single()))
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+    }
+
+    @Test fun oneShotNeverChangesCloudPreferencesOrUploadsPrivateAudio() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.requestLocal(id)
+        assertEquals(Outcome.DONE, processor.run(id, routes.single()))
+        assertTrue(texts(id).isNotEmpty() && summarized.isEmpty())
+        assertEquals(StepMode.CLOUD, azure.current().transcriptMode)
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+    }
+
+    @Test fun staleQueueAndDisabledStepCannotUseStoredKeys() = runTest {
+        val id = insertCall()
+        assertEquals(Outcome.FAILED, processor.run(id, "unknown"))
+        azure.update { it.copy(transcriptMode = StepMode.OFF) }
+        processor.request(id)
+        processor.startAfterRecording(id)
+        assertEquals(0, processor.requestMissing())
+        assertTrue(routes.isEmpty() && sentFiles.isEmpty())
+    }
+
+    @Test fun queuedTranscriptCannotAcquireNewCloudSummary() = runTest {
+        val id = insertCall()
+        azure.update { it.copy(transcriptMode = StepMode.LOCAL, autoSummary = false) }
+        processor.request(id)
+        azure.update { it.copy(autoSummary = true) }
+        assertEquals(Outcome.DONE, processor.run(id, routes.single()))
+        assertTrue(summarized.isEmpty())
     }
 }

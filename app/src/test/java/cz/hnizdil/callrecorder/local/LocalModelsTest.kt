@@ -88,4 +88,17 @@ class LocalModelsTest {
         assertTrue(result.summary.endsWith("Část $count"))
         assertEquals("Poslat dopis", result.tasks.single().text)
     }
+
+    @Test fun expiredRangeRestartsWithoutStalePrefix() = runTest {
+        val file = tmp.newFile().apply { writeText("x") }
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().code(416).build())
+            server.enqueue(MockResponse.Builder().body("abc").build())
+            transfer(OkHttpClient(), server.url("/").toString(), file, 3)
+            assertEquals("bytes=1-", server.takeRequest().headers["Range"])
+            assertNull(server.takeRequest().headers["Range"])
+            assertEquals("abc", file.readText())
+        }
+    }
 }

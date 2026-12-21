@@ -123,6 +123,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return
         val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
             override fun onCallStateChanged(state: Int) {
+                cz.hnizdil.callrecorder.local.AiClient.callActive.value = state != TelephonyManager.CALL_STATE_IDLE
                 callStates.trySend(state)
             }
         }
@@ -217,6 +218,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     }
 
     override fun onDestroy() {
+        cz.hnizdil.callrecorder.local.AiClient.callActive.value = false
         instance = null
         callback?.let { getSystemService(TelephonyManager::class.java).unregisterTelephonyCallback(it) }
         callback = null

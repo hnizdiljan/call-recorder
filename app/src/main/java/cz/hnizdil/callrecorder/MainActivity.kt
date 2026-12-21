@@ -205,7 +205,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     CallListViewModel(
                         container.callDao, container.database.transcriptDao(), container.database.summaryDao(),
                         container.settingsStore, container.azureStore, container.backupStore, container.database.backupDao(),
-                        container.transcription::request, container.summaries::request, container.finalizeScheduler,
+                        container.finalizeScheduler,
                     )
                 }
                 CallListScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onAsk = { nav.navigate("ask") }, onFix = ::open)
@@ -222,6 +222,8 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                         container.database.transcriptDao(), container.database.summaryDao(),
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
                         processingSettings = container.azureStore::current,
+                        requestLocalTranscript = container.transcription::requestLocal,
+                        requestLocalSummary = container.summaries::requestLocal,
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.

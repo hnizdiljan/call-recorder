@@ -1,5 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.settings.StepMode
+
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -56,7 +58,7 @@ class SummaryProcessorTest {
     private val processor = SummaryProcessor(
         calls, transcripts, summaries, azure,
         summarizer = { request, _ -> sent = request; answer() },
-        scheduler = { id, restart -> enqueued += id to restart },
+        scheduler = { id, restart, _ -> enqueued += id to restart },
         notifier = notifier,
         local = { _, _ -> good },
         backUp = { backedUp += it },
@@ -237,9 +239,21 @@ class SummaryProcessorTest {
         processor.request(id)
         processor.run(id)
         assertNull(sent)
-        azure.update { AzureSettings(localSummary = true) }
+        azure.update { AzureSettings(summaryMode = StepMode.LOCAL) }
         assertEquals(Outcome.DONE, processor.run(id))
         assertTrue(summaries.hasSummary(id))
         assertNull(sent)
+    }
+
+    @Test fun changedDestinationAndOneShotPrivateSummaryAreNeverUploaded() = runTest {
+        val id = insertCall()
+        val target = azure.current().route(false)
+        azure.update { it.copy(endpoint = "https://new.openai.azure.com") }
+        assertEquals(Outcome.FAILED, processor.run(id, target))
+        calls.update(calls.getById(id)!!.copy(localOnly = true))
+        processor.requestLocal(id)
+        assertEquals(Outcome.DONE, processor.run(id, azure.current().route(false, once = true)))
+        assertNull(sent)
+        assertTrue(summaries.hasSummary(id))
     }
 }

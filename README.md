@@ -8,7 +8,7 @@ zůstávají v telefonu a posílají se jen službám, které si sami připojít
 ## Co umí
 
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
-- Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat v telefonu přes Whisper nebo službou Azure Speech či Google Gemini.
+- Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat v telefonu přes Parakeet, CzechSpeech nebo Whisper, případně službou Azure Speech či Google Gemini.
 - V telefonu přes Gemmu nebo přes Azure připraví shrnutí, hlavní body a úkoly.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
@@ -58,38 +58,46 @@ Testy a kontrola kódu:
 
 ## Zpracování v telefonu
 
+V **Nastavení → Přepis a shrnutí** vyberte zvlášť pro každý krok **V telefonu**, **Cloud** nebo **Vypnuto**.
 V detailu hovoru klepněte na **Přepsat hovor** a po dokončení na **Vytvořit shrnutí**.
-V **Nastavení → Přepis a shrnutí** lze zvlášť zapnout automatický přepis po hovoru
-a automatické shrnutí po přepisu. Obě volby jsou při instalaci i přechodu ze starší verze
-vypnuté. Dřívější společný přepínač se ukládal i při pouhém zadání klíče.
+Automatický přepis po hovoru i shrnutí po přepisu můžete zapnout nezávisle.
+Při nové instalaci nebo přechodu ze starého společného přepínače jsou obě automatiky vypnuté.
+Změna režimu vypne automatiku daného kroku. Uložené klíče zůstanou v telefonu.
 
-V **Místních modelech** klepnutím na řádek vyberete model a zapnete místní krok.
-Stažení z Hugging Face potvrdíte zvlášť, ve výchozím stavu jen přes Wi-Fi.
-Přerušené stahování můžete obnovit nebo smazat. Aplikace ověří délku i SHA-256 před přesunem
-do privátního úložiště mimo zálohy. Modely nejsou v APK. Mezi staženými modely lze přepínat.
+V **Místních modelech** potvrďte stažení konkrétního modelu z Hugging Face.
+Výchozí volba vyžaduje Wi-Fi bez datového limitu. Přerušené stahování můžete obnovit nebo smazat.
+Aplikace ověří délku i SHA-256 ještě před zpřístupněním souboru v privátním úložišti mimo zálohy.
+Váhy se do APK nebalí. Jiný stažený model aktivujete tlačítkem **Použít**.
+Při smazání modelu se odstraní i jeho pracovní mezipaměť. Přepisy a shrnutí zůstanou.
 
-| Model | Stažení | Odhad volné RAM pro start |
-| --- | ---: | ---: |
-| Whisper Base | 60 MB | 500 MB |
-| Whisper Small | 190 MB | 1 GB |
-| Whisper Large v3 Turbo | 574 MB | 1,5 GB |
-| Qwen3 0.6B | 343 MB | 2 GB |
-| Qwen3 1.7B | 977 MB | 5 GB |
-| Gemma 4 E2B | 2,48 GB | 7 GB |
-| Gemma 4 E4B | 3,49 GB | 9,5 GB |
+| Model | Stažení | Disk po prvním použití | Odhad volné RAM pro start |
+| --- | ---: | ---: | ---: |
+| Parakeet Ultra | 668 MB | 668 MB | 1,5 GB |
+| CzechSpeech Q4 | 474 MB | 474 MB | 1,5 GB |
+| Whisper Large v3 Turbo | 574 MB | 574 MB | 1,5 GB |
+| Gemma 4 E2B | 2,48 GB | cca 3,27 GB | 3 GB |
+| Gemma 4 E4B | 3,49 GB | cca 5,70 GB | 4,3 GB |
 
-Obrazovka každé tři sekundy aktualizuje dostupnou RAM podle Androidu. Pro každý krok označí nejvyšší variantu, která se vejde na disk a do dostupné paměti po odečtení systémového prahu, nejméně 512 MB. Doporučení samo nezmění výběr ani nespustí stahování.
+Doporučení zohledňuje dostupnou RAM, rezervu pro systém (nejméně 512 MB), místo na disku a mezipaměť.
+Samo nezmění výběr ani nespustí stahování. Spotřeba záleží na zařízení a obsahu hovoru.
+Modely běží postupně v samostatném procesu. Při nahlášení nového hovoru nahrávací službou se místní výpočet
+přeruší a po skončení hovoru naváže na uložené části.
 
-Údaje pro RAM jsou odhady použité při kontrole před spuštěním. Skutečná spotřeba se liší
-podle telefonu a obsahu hovoru. Modely se do paměti načítají postupně.
-Whisper čte nahrávky aplikace (16 kHz) po 30 sekundách. Na hranicích se může ztratit část slova.
-Při oddělených stopách se nejdřív přepíše jedna strana a potom druhá.
-Qwen vybírá původní věty a možné úkoly bez přiřazení vlastníka a termínu. Gemma tvoří souhrn vlastními slovy a rozlišuje i vlastníky a termíny. Dlouhé přepisy se shrnují po částech. Zkontrolujte zejména termíny a přiřazení úkolů.
+Při oddělených stopách se nejdřív přepíše jedna strana a potom druhá. Pro spojení se použijí časy
+promluv v původní nahrávce (16 kHz). U Parakeetu a CzechSpeech jsou časy orientační.
+[CzechSpeech od Moravian AI](https://huggingface.co/moravianai/CzechSpeech) je experimentální volba
+pro nekomerční použití podle CC BY-NC 4.0. Whisper ve výchozím stavu očekává češtinu,
+v nastavení lze zapnout rozpoznání jazyka.
+
+Gemma průběžně aktualizuje zápis podle dalších částí dlouhého přepisu. Návrhy úkolů aplikace
+porovnává s formulacemi slibů v češtině. Může vynechat platný úkol nebo zaměnit údaje.
+Částky, termíny a odpovědné osoby vždy ověřte v nahrávce.
 
 Oba místní kroky fungují bez připojení a klíčů. Pokud model chybí nebo selže, aplikace
-jej nenahradí cloudem. Při kombinaci s cloudem počítejte s tím, že vzdálený přepis dostane
-zvuk a vzdálené shrnutí dostane text. Záloha na Disk a dotazy nad archivem fungují samostatně.
-U soukromých kontaktů se vzdálené kroky vynechají i při ručním spuštění.
+jej nenahradí cloudem. U čekající úlohy změna cíle vyžaduje nové spuštění.
+Vzdálený přepis dostane zvuk a vzdálené shrnutí dostane text. Záloha na Disk a dotazy
+nad archivem fungují samostatně. U soukromých kontaktů se vzdálené kroky vynechají.
+Pro soukromý hovor lze při nastaveném cloudu použít stažený model jednorázově.
 
 ## Připojení služeb
 

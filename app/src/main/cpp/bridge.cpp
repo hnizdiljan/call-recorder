@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <cstring>
 #include <vector>
+#include <algorithm>
 #include "whisper.h"
 
 #define JNI(name) extern "C" JNIEXPORT jlong JNICALL Java_cz_hnizdil_callrecorder_local_Whisper_##name
@@ -19,12 +20,19 @@ JNI(close)(JNIEnv *, jobject, jlong handle) {
     return 0;
 }
 
-JNI(decode)(JNIEnv *env, jobject self, jlong handle, jfloatArray audio, jint count) {
+JNI(decode)(JNIEnv *env, jobject self, jlong handle, jfloatArray audio, jint count, jboolean auto_language, jboolean czech) {
     auto *ctx = reinterpret_cast<whisper_context *>(handle);
     std::vector<float> pcm(count);
     env->GetFloatArrayRegion(audio, 0, count, pcm.data());
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.language = "cs";
+    params.language = auto_language ? "auto" : "cs";
+    // CzechSpeech was trained without timestamps. Anchor each utterance in the source timeline.
+    if (czech) {
+        params.no_timestamps = true;
+        params.single_segment = true;
+        const int frames = (count + 319) / 320 + 32;
+        params.audio_ctx = std::min(1500, std::max(512, ((frames + 15) / 16) * 16));
+    }
     params.n_threads = 4;
     params.no_context = true;
     params.print_progress = params.print_realtime = params.print_timestamps = false;
@@ -38,8 +46,8 @@ JNI(decode)(JNIEnv *env, jobject self, jlong handle, jfloatArray audio, jint cou
         auto bytes = env->NewByteArray(strlen(text));
         if (!bytes) return -1;
         env->SetByteArrayRegion(bytes, 0, strlen(text), reinterpret_cast<const jbyte *>(text));
-        env->CallVoidMethod(self, emit, jlong(10 * whisper_full_get_segment_t0(ctx, i)),
-                           jlong(10 * whisper_full_get_segment_t1(ctx, i)), bytes);
+        env->CallVoidMethod(self, emit, jlong(czech ? 0 : 10 * whisper_full_get_segment_t0(ctx, i)),
+                           jlong(czech ? count / 16 : 10 * whisper_full_get_segment_t1(ctx, i)), bytes);
         env->DeleteLocalRef(bytes);
         if (env->ExceptionCheck()) return -1;
     }

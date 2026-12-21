@@ -46,6 +46,7 @@ import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
+import cz.hnizdil.callrecorder.ui.settings.isReady
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -115,8 +116,12 @@ fun CallDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     val canTranscribe = call.status == CallStatus.RECORDED && file != null
-    val transcriptOption = settings?.takeIf { canTranscribe }?.let { processingOption(call, it, true) { model -> model.ready(context) } }
-    val summaryOption = settings?.takeIf { phrases.isNotEmpty() }?.let { processingOption(call, it, false) { model -> model.ready(context) } }
+    val transcriptReady = settings?.transcriptModel?.isReady() == true
+    val summaryReady = settings?.summaryModel?.isReady() == true
+    val transcriptOption = settings?.takeIf { canTranscribe }?.let { processingOption(call, it, true) { model -> if (model.isTranscript) transcriptReady else summaryReady } }
+    val summaryOption = settings?.takeIf { phrases.isNotEmpty() }?.let { processingOption(call, it, false) { summaryReady } }
+    val transcribe = if (transcriptOption?.oneShot == true) viewModel::transcribeLocal else viewModel::transcribe
+    val summarize = if (summaryOption?.oneShot == true) viewModel::summarizeLocal else viewModel::summarize
     val summarizing = call.summaryStatus == StepStatus.QUEUED || call.summaryStatus == StepStatus.RUNNING
     val transcribing = call.transcriptStatus == StepStatus.QUEUED || call.transcriptStatus == StepStatus.RUNNING
     fun share() = summary?.let { context.shareAsText(it.title, shareText(call.who, momentLabel(call.startedAt, LocalDate.EPOCH), it, tasks)) }
@@ -129,13 +134,13 @@ fun CallDetailScreen(
                     if (summary != null) DropdownMenuItem({ Text("Sdílet shrnutí") }, action { share() })
                     playing?.let { f -> DropdownMenuItem({ Text("Sdílet nahrávku") }, action { context.shareAudio(f) }) }
                     if (transcriptOption != null && transcriptOption.setup == null && call.transcriptStatus != StepStatus.NONE && !transcribing && !summarizing) {
-                        DropdownMenuItem({ Text("Přepsat znovu") }, action(viewModel::transcribe))
+                        DropdownMenuItem({ Text(if (transcriptOption.oneShot) "Přepsat znovu v telefonu" else "Přepsat znovu") }, action(transcribe))
                     }
                     if (phrases.isNotEmpty() && !transcribing) {
                         if (summary != null && summaryOption != null && summaryOption.setup == null && !summarizing) {
-                            DropdownMenuItem({ Text("Shrnout znovu") }, action(viewModel::summarize))
+                            DropdownMenuItem({ Text(if (summaryOption.oneShot) "Shrnout znovu v telefonu" else "Shrnout znovu") }, action(summarize))
                         }
-                        if (!call.onlyMyVoice) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers() })
+                        if (!call.onlyMyVoice) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers(summaryReady) })
                     }
                     if (file != null && original != null) {
                         DropdownMenuItem({ Text(if (playOriginal) "Přehrávat upravený zvuk" else "Přehrávat původní zvuk") }, action { playOriginal = !playOriginal })
@@ -169,7 +174,7 @@ fun CallDetailScreen(
             state(
                 call, hasTranscript = phrases.isNotEmpty(), hasSummary = summary != null,
                 transcriptOption = transcriptOption, summaryOption = summaryOption, onSettings = onSettings,
-                onTranscribe = viewModel::transcribe, onSummarize = viewModel::summarize,
+                onTranscribe = transcribe, onSummarize = summarize,
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
             )
             summary?.let { summary(it) }

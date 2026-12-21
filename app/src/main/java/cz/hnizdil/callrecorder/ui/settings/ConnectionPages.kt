@@ -97,7 +97,7 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
                 store.current()
             },
             check = check,
-            success = if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
+            success = if (saved.transcriptService == TranscriptService.GEMINI) "Klíč funguje." else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
         )
         if (saved.geminiKey.isNotEmpty()) TextButton(
             { scope.launch { store.update { it.copy(geminiKey = "", transcriptService = TranscriptService.AZURE) } } }, Modifier.padding(horizontal = 8.dp),

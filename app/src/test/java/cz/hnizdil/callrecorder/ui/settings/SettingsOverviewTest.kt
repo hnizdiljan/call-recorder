@@ -4,6 +4,7 @@ import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import org.junit.Assert.assertEquals
@@ -30,7 +31,7 @@ class SettingsOverviewTest {
             SettingsPage.AZURE to "Přepis nemá připojení k Azure",
             SettingsPage.BACKUP to "Přihlaste se znovu ke Google Disku",
         ),
-        problems(2, RecordingSettings(enabled = false), AzureSettings(autoTranscribe = true), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
+        problems(2, RecordingSettings(enabled = false), AzureSettings(autoTranscribe = true, transcriptMode = StepMode.CLOUD), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
     )
 
     @Test
@@ -45,8 +46,10 @@ class SettingsOverviewTest {
     fun rowsDescribeCurrentChoice() {
         assertEquals("Azure → Azure", processingLine(azure))
         assertEquals("Gemini → Azure", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k")))
-        assertEquals("Azure → Azure", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, autoTranscribe = false)))
-        assertEquals("Nepřipojeno", processingLine(AzureSettings()))
+        assertEquals("Nepřipojeno → Azure", processingLine(azure.copy(transcriptService = TranscriptService.GEMINI, autoTranscribe = false)))
+        assertEquals("Vypnuto", processingLine(AzureSettings()))
+        assertEquals("Nepřipojeno", processingLine(AzureSettings(transcriptMode = StepMode.CLOUD)))
+        assertEquals("Jen přepis · Azure", processingLine(azure.copy(summaryMode = StepMode.OFF)))
         assertEquals("Vypnutá", backupLine(BackupSettings(), null))
         assertEquals("Google Disk, naposledy dnes 13:31", backupLine(BackupSettings(enabled = true), "dnes 13:31"))
         assertEquals("Google Disk, čeká na první hovor", backupLine(BackupSettings(enabled = true), null))

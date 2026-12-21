@@ -1,8 +1,7 @@
 package cz.hnizdil.callrecorder
 
 import android.content.Context
-import cz.hnizdil.callrecorder.local.localSummarizer
-import cz.hnizdil.callrecorder.local.localTranscriber
+import cz.hnizdil.callrecorder.local.AiClient
 import androidx.room.Room
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -74,7 +73,7 @@ class AppContainer(val context: Context) {
         Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").build()
     }
     val callDao: CallDao get() = database.callDao()
-    val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings")) }
+    val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings"), File(context.noBackupFilesDir, "ai-progress")) }
     val settingsStore: SettingsStore by lazy { DataStoreSettingsStore(context) }
     val appSettings: AppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
     val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao) }
@@ -92,17 +91,20 @@ class AppContainer(val context: Context) {
     val transcriber: Transcriber by lazy { AzureTranscriber(azureHttp) }
     val gemini: Transcriber by lazy { GeminiTranscriber(http) }
     val summarizer: Summarizer by lazy { AzureSummarizer(azureHttp) }
+    private val ai by lazy { AiClient(context) }
     val transcription: TranscriptionProcessor by lazy {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
             CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, local = localTranscriber(context),
+            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
+            local = ai.transcriber, ready = { it.ready(context) },
         )
     }
     val summaries: SummaryProcessor by lazy {
         SummaryProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), azureStore, summarizer,
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, backUp = { backup.startAfter(it) }, local = localSummarizer(context),
+            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, backUp = { backup.startAfter(it) },
+            local = ai.summarizer, ready = { it.ready(context) },
         )
     }
 

@@ -12,7 +12,7 @@ internal data class ModelMemory(val available: Long, val threshold: Long, val lo
         if (low) return null
         // Modely v každé skupině jsou seřazené od nejmenšího po nejvýkonnější.
         return Model.entries.lastOrNull {
-            it.isTranscript == transcript && it.ramBytes <= available - reserve && fitsDisk(it)
+            it.offered && it.isTranscript == transcript && it.ramBytes <= available - reserve && fitsDisk(it)
         }
     }
 }

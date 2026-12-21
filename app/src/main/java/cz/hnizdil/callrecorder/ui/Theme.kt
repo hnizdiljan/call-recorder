@@ -37,19 +37,19 @@ private val Light = lightColorScheme(
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF7FADF8), onPrimary = Color(0xFF0B2247),
-    primaryContainer = Color(0xFF20355A), onPrimaryContainer = Color(0xFFA9C8FB),
-    secondary = Color(0xFF7FADF8), onSecondary = Color(0xFF0B2247),
-    secondaryContainer = Color(0xFF20355A), onSecondaryContainer = Color(0xFFECECEA),
-    tertiary = Color(0xFF82CC9A), onTertiary = Color(0xFF0D2E19),
-    background = Color(0xFF171818), onBackground = Color(0xFFECECEA),
-    surface = Color(0xFF171818), onSurface = Color(0xFFECECEA), onSurfaceVariant = Color(0xFFABABA7),
-    surfaceVariant = Color(0xFF262727), surfaceTint = Color(0xFF171818),
-    surfaceContainerLowest = Color(0xFF121313), surfaceContainerLow = Color(0xFF1E1F1F), surfaceContainer = Color(0xFF252626),
-    surfaceContainerHigh = Color(0xFF2A2B2B), surfaceContainerHighest = Color(0xFF363737),
-    outline = Color(0xFF858581), outlineVariant = Color(0xFF353636),
+    primary = Color(0xFFFF8051), onPrimary = Color(0xFF241207),
+    primaryContainer = Color(0xFF4B2B20), onPrimaryContainer = Color(0xFFFFAF8A),
+    secondary = Color(0xFFFF8051), onSecondary = Color(0xFF241207),
+    secondaryContainer = Color(0xFF4B2B20), onSecondaryContainer = Color(0xFFFAF9F7),
+    tertiary = Color(0xFFFFAF8A), onTertiary = Color(0xFF241207),
+    background = Color(0xFF141416), onBackground = Color(0xFFFAF9F7),
+    surface = Color(0xFF141416), onSurface = Color(0xFFFAF9F7), onSurfaceVariant = Color(0xFFA9A9B2),
+    surfaceVariant = Color(0xFF262629), surfaceTint = Color(0xFF141416),
+    surfaceContainerLowest = Color(0xFF121313), surfaceContainerLow = Color(0xFF1E1E21), surfaceContainer = Color(0xFF242427),
+    surfaceContainerHigh = Color(0xFF28282C), surfaceContainerHighest = Color(0xFF303035),
+    outline = Color(0xFF858581), outlineVariant = Color(0xFF2E2E33),
     error = Color(0xFFF2A39C), onError = Color(0xFF4A0F0B), errorContainer = Color(0xFF3D2422), onErrorContainer = Color(0xFFF6CFCB),
-    inverseSurface = Color(0xFFECECEA), inverseOnSurface = Color(0xFF1B1B1A), inversePrimary = Color(0xFF1F5FC4),
+    inverseSurface = Color(0xFFFAF9F7), inverseOnSurface = Color(0xFF1B1B1A), inversePrimary = Color(0xFFA43910),
 )
 
 /** Barva proužku druhé strany; text jejího jména je tmavší ([ColorScheme.tertiary]), aby se dobře četl. */

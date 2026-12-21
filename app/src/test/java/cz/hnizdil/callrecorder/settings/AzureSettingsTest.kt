@@ -58,7 +58,7 @@ class AzureSettingsTest {
         assertFalse(store.current().isConfigured)
         val expected = AzureSettings(
             endpoint, "tajny-klic", "model", vocabulary = listOf("Contoso", "Dallmayr"), userName = "Jan",
-            localTranscript = true, localSummary = true, autoSummary = true,
+            transcriptMode = StepMode.LOCAL, summaryMode = StepMode.LOCAL, autoSummary = true,
             transcriptModel = Model.SMALL, summaryModel = Model.GEMMA_E2B,
         )
         store.update { expected }
@@ -78,7 +78,7 @@ class AzureSettingsTest {
         val settings = store.current()
         assertFalse(settings.autoTranscribe)
         assertFalse(settings.autoSummary)
-        assertEquals(Model.WHISPER, settings.transcriptModel)
+        assertEquals(Model.PARAKEET, settings.transcriptModel)
         assertEquals(Model.GEMMA, settings.summaryModel)
         store.update { it.copy(autoTranscribe = true) }
         assertTrue(store.current().autoTranscribe)
@@ -120,7 +120,7 @@ class AzureSettingsTest {
         val file = tmp.newFile("azure.json")
         file.writeText("""{"endpoint":"$endpoint/","key":"tajny-klic","deployment":"gpt-6.2-sol"}""")
         assertEquals(true, importAzureSettings(file, store))
-        assertEquals(AzureSettings(endpoint, "tajny-klic", vocabulary = listOf("pojem")), store.current())
+        assertEquals(AzureSettings(endpoint, "tajny-klic", vocabulary = listOf("pojem"), transcriptMode = StepMode.OFF, summaryMode = StepMode.OFF), store.current())
         assertFalse(file.exists())
     }
 
@@ -172,5 +172,20 @@ class AzureSettingsTest {
         assertEquals("tajny-gemini" to TranscriptService.GEMINI, store.current().let { it.geminiKey to it.transcriptService })
         assertFalse(store.dataStore.data.first().asMap().values.any { "tajny-gemini" in it.toString() })
         assertFalse(AzureSettings(geminiKey = "tajny-gemini").toString().contains("tajny-gemini"))
+    }
+
+    @Test fun upgradedLocalAndDisabledTranscriptionNeverDefaultToSavedCloud() = runTest {
+        val store = newStore()
+        store.dataStore.edit {
+            it[stringPreferencesKey("endpoint")] = endpoint
+            it[stringPreferencesKey("key")] = cipher.encrypt("key")
+            it[stringPreferencesKey("transcript_service")] = "LOCAL"
+        }
+        assertEquals(StepMode.LOCAL, store.current().transcriptMode)
+        store.dataStore.edit { it[stringPreferencesKey("transcript_service")] = "NONE" }
+        assertEquals(StepMode.OFF, store.current().transcriptMode)
+        store.update { it.copy(transcriptMode = StepMode.OFF, summaryMode = StepMode.OFF) }
+        assertTrue(store.current().isConfigured)
+        assertFalse(store.current().canTranscribe || store.current().canSummarize)
     }
 }

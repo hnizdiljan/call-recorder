@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.local.Model
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.PhraseCorrection
@@ -39,30 +40,43 @@ class SummaryProcessor(
     private val backUp: suspend (Long) -> Unit = {},
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val local: Summarizer? = null,
+    private val ready: (Model) -> Boolean = { true },
 ) : CallStep {
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
-    suspend fun request(callId: Long) = withContext(NonCancellable) {
-        if (calls.getById(callId)?.mustNotLeave == true && !azure.current().localSummary) return@withContext
+    suspend fun request(callId: Long) = enqueue(callId, false)
+    suspend fun requestLocal(callId: Long) = enqueue(callId, true)
+
+    private suspend fun enqueue(callId: Long, once: Boolean) = withContext(NonCancellable) {
+        val settings = azure.current()
+        val route = settings.route(false, once)
+        val effective = settings.forRoute(false, route) ?: return@withContext
+        if (effective.localSummary && !ready(effective.summaryModel)) return@withContext
+        if (calls.getById(callId)?.mustNotLeave == true && !effective.localSummary) return@withContext
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
-            scheduler.enqueue(callId, restart = true)
+            scheduler.enqueue(callId, restart = true, route)
         }
     }
 
     /** Doplní shrnutí všem přepsaným hovorům, které ho nemají. Vrací jejich počet. */
-    suspend fun requestMissing(): Int = summaries.findMissing(azure.current().localSummary).onEach { request(it) }.size
+    suspend fun requestMissing(): Int {
+        val settings = azure.current()
+        if (!settings.canSummarize || (settings.localSummary && !ready(settings.summaryModel))) return 0
+        return summaries.findMissing(settings.localSummary).onEach { request(it) }.size
+    }
 
     suspend fun recover() =
-        summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { scheduler.enqueue(it, restart = false) }
+        summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { scheduler.enqueue(it, restart = false, "unknown") }
 
-    override suspend fun run(callId: Long): Outcome {
+    override suspend fun run(callId: Long, expected: String?): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
         return try {
-            val settings = azure.current()
+            val settings = azure.current().forRoute(false, expected)
+                ?: return fail(callId, "Nastavení se změnilo. Spusťte zpracování znovu.")
             if (call.mustNotLeave && !settings.localSummary) {
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
                 return Outcome.DONE
             }
-            if (!settings.localSummary && !settings.isConfigured) return fail(callId, "Chybí připojení k Azure")
+            if (!settings.localSummary && !settings.canSummarize) return fail(callId, "Chybí připojení k Azure")
             // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
             summaries.setStatus(callId, StepStatus.RUNNING, null)
             val phrases = transcripts.getPhrases(callId)
@@ -133,7 +147,7 @@ class SummaryProcessor(
     private suspend fun fail(callId: Long, message: String): Outcome {
         if (summaries.setStatus(callId, StepStatus.FAILED, message) == 1) {
             notifier.showSummaryFailed(callId, message)
-            backUp(callId)
+            if (calls.getById(callId)?.localOnly == false) backUp(callId)
         }
         return Outcome.FAILED
     }

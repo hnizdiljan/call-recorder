@@ -146,7 +146,8 @@ class CallListViewModelTest {
         val failed = call(at(today, 10), status = CallStatus.FAILED)
         assertEquals(false, item(failed.copy(wavPath = null)).canRetry)
         assertEquals(true, item(failed.copy(wavPath = "a.wav")).canRetry)
-        assertEquals(true, item(call(at(today, 10)).copy(transcriptStatus = StepStatus.FAILED)).canRetry)
+        assertEquals(false, item(call(at(today, 10)).copy(transcriptStatus = StepStatus.FAILED)).canRetry)
+        assertEquals(false, item(call(at(today, 10)).copy(transcriptStatus = StepStatus.DONE, summaryStatus = StepStatus.FAILED)).canRetry)
         assertEquals(false, item(call(at(today, 10)).copy(localOnly = true, transcriptStatus = StepStatus.FAILED)).canRetry)
         assertEquals(false, item(call(at(today, 10))).canRetry)
     }
