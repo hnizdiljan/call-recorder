@@ -61,16 +61,25 @@ class DirectAuto(folder: File) {
     }
 }
 
-/** Co je v telefonu připravené pro zprovoznění přímého záznamu. */
-data class PhoneCheck(val wifi: Boolean, val developer: Boolean, val usb: Boolean, val wireless: Boolean)
+/**
+ * Co je v telefonu připravené pro zprovoznění přímého záznamu. [usb]: ladění USB je jistě zapnuté;
+ * [usbOff]: jistě vypnuté. Telefon, který stav skrývá, nemá ani jedno.
+ */
+data class PhoneCheck(val wifi: Boolean, val developer: Boolean, val usb: Boolean, val wireless: Boolean, val usbOff: Boolean = false)
+
+/**
+ * Ladění přes USB podle nastavení; null = neznámé. Android 17 na Pixelu aplikacím hlásí vypnuté vývojářské
+ * možnosti i ladění, i když zapnuté jsou. Věřit se dá jen tehdy, když jsou vývojářské možnosti vidět zapnuté.
+ */
+fun usbState(developer: Int?, adb: Int?): Boolean? = if (developer == 1) adb?.let { it == 1 } else null
 
 /** Přepínač bezdrátového ladění v telefonu. */
 interface DebuggingSwitch {
     /** Má aplikace právo ladění zapínat? Dává jí ho pomocník. */
     val allowed: Boolean
     var isOn: Boolean
-    /** Bez ladění přes USB skončí pomocník, jakmile se vypne bezdrátové. */
-    val usbOn: Boolean
+    /** Bez ladění přes USB skončí pomocník, jakmile se vypne bezdrátové. null = telefon stav neprozradí. */
+    val usbOn: Boolean?
     /** Jsou zapnuté vývojářské možnosti? Některé telefony tvrdí, že ne, i když zapnuté jsou. */
     val developerOn: Boolean
     /** Platí pro spárovaná zařízení časový limit? Vypnout ho může jen uživatel ve vývojářských možnostech. */
@@ -90,8 +99,9 @@ class PhoneDebuggingSwitch(private val context: Context) : DebuggingSwitch {
         get() = runCatching { Settings.Global.getInt(context.contentResolver, WIRELESS_DEBUGGING, 0) == 1 }.getOrDefault(false)
         set(on) { Settings.Global.putInt(context.contentResolver, WIRELESS_DEBUGGING, if (on) 1 else 0) }
 
-    // Když telefon stav neprozradí, zbytečně se neupozorňuje.
-    override val usbOn get() = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 1) == 1 }.getOrDefault(true)
+    override val usbOn get() = usbState(global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED), global(Settings.Global.ADB_ENABLED))
+
+    private fun global(name: String) = runCatching { Settings.Global.getString(context.contentResolver, name)?.toIntOrNull() }.getOrNull()
 
     override val developerOn
         get() = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 }.getOrDefault(false)

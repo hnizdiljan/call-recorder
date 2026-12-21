@@ -16,6 +16,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
 import cz.hnizdil.callrecorder.recording.AppCalls
 
+private class Loaded(val icon: ImageBitmap?)
+
+/** Jen z hlavního vlákna, jako každé skládání obrazovky. */
+private val icons = HashMap<Pair<String, Int>, Loaded>()
+
 /**
  * Ikona aplikace, přes kterou hovor šel, tak jak je v telefonu nainstalovaná; loga aplikace nepřibaluje.
  * Odinstalovanou aplikaci zastoupí obecná ikona hovoru.
@@ -25,11 +30,14 @@ fun AppIcon(app: String, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val pixels = with(LocalDensity.current) { size.roundToPx() }
     val icon: ImageBitmap? = remember(app, pixels) {
-        try {
-            context.packageManager.getApplicationIcon(app).toBitmap(pixels, pixels).asImageBitmap()
-        } catch (e: PackageManager.NameNotFoundException) {
-            null
-        }
+        // Aplikací pro volání je pár; ikona se načte jednou, ne při každém návratu řádku při rolování.
+        icons.getOrPut(app to pixels) {
+            try {
+                Loaded(context.packageManager.getApplicationIcon(app).toBitmap(pixels, pixels).asImageBitmap())
+            } catch (e: PackageManager.NameNotFoundException) {
+                Loaded(null)
+            }
+        }.icon
     }
     val label = AppCalls.label(app)
     if (icon != null) {

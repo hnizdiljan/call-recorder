@@ -137,7 +137,8 @@ private fun Running(
         OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
         Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit znovu") }
     }
-    if (!phone.usb) {
+    // Telefon, který stav ladění skrývá, se nestraší; upozorní se jen na jistě vypnuté.
+    if (phone.usbOff) {
         ProblemCard("Zapněte Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.", "Otevřít") { context.openUsbDebugging() }
     } else if (phone.wireless && !swapsKey) {
         Explanation("Bezdrátové ladění teď kvůli bezpečnosti vypněte. Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí.")

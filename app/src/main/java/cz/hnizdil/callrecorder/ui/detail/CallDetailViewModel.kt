@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,18 +58,20 @@ class CallDetailViewModel(
     val inPhone: StateFlow<Boolean> = settings.map { it.transcribesLocally }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val call: StateFlow<CallEntity?> = dao.observeById(callId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    // Jeden dotaz pro hovor i pro přepis; odvozené stavy z nich jen čtou.
+    private val callRow = dao.observeById(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
+    private val phraseRows = transcripts.observePhrases(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    val call: StateFlow<CallEntity?> = callRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Hovor už neexistuje (na rozdíl od ještě nenačteného). */
-    val missing: StateFlow<Boolean> = dao.observeById(callId).map { it == null }
+    val missing: StateFlow<Boolean> = callRow.map { it == null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val phrases: StateFlow<List<PhraseEntity>> = transcripts.observePhrases(callId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val phrases: StateFlow<List<PhraseEntity>> = phraseRows.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Přepis opravdu není (na rozdíl od ještě nenačteného). */
-    val withoutTranscript: StateFlow<Boolean> = transcripts.observePhrases(callId).map { it.isEmpty() }
+    val withoutTranscript: StateFlow<Boolean> = phraseRows.map { it.isEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val summary: StateFlow<SummaryEntity?> = summaries.observeSummary(callId)

@@ -23,6 +23,12 @@ interface CallDao {
     @Query("SELECT * FROM calls ORDER BY startedAt DESC")
     fun observeAll(): Flow<List<CallEntity>>
 
+    /** Kdo s kým volal, bez hlasitosti a dalších velkých sloupců; pro kartu při zvonění. */
+    @Query("SELECT id, startedAt, phoneNumber, contactName, localOnly FROM calls ORDER BY startedAt DESC")
+    suspend fun people(): List<CallPerson>
+
     @Query("SELECT * FROM calls WHERE id = :id")
     fun observeById(id: Long): Flow<CallEntity?>
 }
+
+data class CallPerson(val id: Long, val startedAt: Long, val phoneNumber: String?, val contactName: String?, val localOnly: Boolean)

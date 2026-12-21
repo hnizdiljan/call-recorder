@@ -30,6 +30,10 @@ interface SummaryDao {
     )
     fun observeOpenTasks(): Flow<List<OpenTask>>
 
+    /** Sleduje jen tabulku úkolů, ne hovory: nepřepočítává se při každé změně stavu hovoru. */
+    @Query("SELECT EXISTS(SELECT 1 FROM tasks WHERE NOT done)")
+    fun observeHasOpenTasks(): Flow<Boolean>
+
     @Query(
         "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
             "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +

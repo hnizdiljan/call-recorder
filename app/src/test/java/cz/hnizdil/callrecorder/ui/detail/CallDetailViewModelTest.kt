@@ -22,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -77,6 +78,20 @@ class CallDetailViewModelTest {
         vm.delete {}
         assertEquals(listOf(7L), cleared)
         assertEquals(true, vm.missing.first { it })
+    }
+
+    /** Hovor i to, jestli ještě existuje, vychází z jednoho dotazu. */
+    @Test
+    fun callIsObservedOnce() = runTest {
+        val dao = FakeCallDao()
+        val vm = CallDetailViewModel(
+            7, dao, CallStorage(tmp.root), FakeFinalizer(), transcripts, db.summaryDao(),
+            requestTranscript = {}, requestSummary = {}, clearNotifications = {},
+        )
+        backgroundScope.launch { vm.call.collect {} }
+        backgroundScope.launch { vm.missing.collect {} }
+        testScheduler.runCurrent()
+        assertEquals(1, dao.observers)
     }
 
     @Test

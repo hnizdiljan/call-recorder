@@ -176,7 +176,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
     }
     // Když se jen nahrává, úkoly nevznikají; dřívější zůstanou po ruce.
     val showTasks by remember {
-        combine(container.azureStore.settings, container.database.summaryDao().observeOpenTasks()) { settings, tasks -> settings.transcribes || tasks.isNotEmpty() }
+        combine(container.azureStore.settings, container.database.summaryDao().observeHasOpenTasks()) { settings, open -> settings.transcribes || open }
     }.collectAsStateWithLifecycle(true)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     fun open(page: SettingsPage) = nav.navigate(page.route) { launchSingleTop = true }

@@ -27,11 +27,34 @@ object SideMixer {
     fun prepare(wav: File): () -> PcmSource = prepare(wav, 0..1)
 
     private fun prepare(wav: File, sides: IntRange): () -> PcmSource {
+        val (gains, block) = gainsOf(wav)
+        return { Mixed(WavSource(wav), gains, block, sides) }
+    }
+
+    /** Kolikrát se hlasitost stran měřila; jen pro testy. */
+    @Volatile internal var analyses = 0
+        private set
+
+    private class Analysis(val path: String, val length: Long, val modified: Long, val gains: List<FloatArray>, val block: Int)
+
+    // Služba běží celý den; měření jen přečká převody jednoho hovoru, pak ho systém smí uvolnit.
+    private var last = java.lang.ref.SoftReference<Analysis>(null)
+
+    /**
+     * Zesílení stran podle celé nahrávky. Společná nahrávka i obě strany přímého záznamu ho mají stejné; spočítá se
+     * proto jednou, ne při každém převodu znovu – u hodinového hovoru je to čtení asi 230 MB a filtr na každý vzorek.
+     */
+    @Synchronized
+    private fun gainsOf(wav: File): Pair<List<FloatArray>, Int> {
+        last.get()?.takeIf { it.path == wav.absolutePath && it.length == wav.length() && it.modified == wav.lastModified() }
+            ?.let { return it.gains to it.block }
         WavSource(wav).use { source ->
             require(source.channels == 2)
             val block = source.sampleRate / SpeechAnalysis.BLOCKS_PER_SECOND
             val gains = blockPowers(source, block).map(::gain)
-            return { Mixed(WavSource(wav), gains, block, sides) }
+            analyses++
+            last = java.lang.ref.SoftReference(Analysis(wav.absolutePath, wav.length(), wav.lastModified(), gains, block))
+            return gains to block
         }
     }
 

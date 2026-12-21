@@ -69,7 +69,7 @@ class DirectSetupTest {
         override var isOn = false
             set(on) { field = on; changes += on }
         override val pairingExpires = true
-        override var usbOn = true
+        override var usbOn: Boolean? = true
         override val developerOn = true
         override val networks = MutableStateFlow<String?>("doma")
         /** Ladění USB je vypnuté, pomocník bez bezdrátového nežije. */
@@ -350,6 +350,16 @@ class DirectSetupTest {
         setup.start().join()
         assertTrue(lastMessage, "Zapněte ještě Ladění přes USB" in lastMessage)
         assertEquals(DirectState.Running, setup.state.value)
+    }
+
+    /** Telefon, který stav ladění USB skrývá, se nestraší, že je vypnuté. */
+    @Test
+    fun hiddenUsbDebuggingIsNotReportedAsOff() = runBlocking {
+        switch.usbOn = null
+        val setup = setup(Phone())
+        setup.start().join()
+        assertTrue(lastMessage, "můžete vypnout" in lastMessage)
+        assertTrue(setup.checkPhone().usb.not() && !setup.checkPhone().usbOff)
     }
 
     /** Odpověď platí i po restartu aplikace, nové zprovoznění se zeptá znovu. */

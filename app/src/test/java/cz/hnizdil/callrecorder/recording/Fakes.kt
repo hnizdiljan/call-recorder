@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.recording
 
 import cz.hnizdil.callrecorder.data.CallDao
+import cz.hnizdil.callrecorder.data.CallPerson
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.settings.MicMode
@@ -11,6 +12,7 @@ import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 class FakeCallDao : CallDao {
     val rows = linkedMapOf<Long, CallEntity>()
@@ -31,7 +33,11 @@ class FakeCallDao : CallDao {
     override suspend fun getById(id: Long) = rows[id]
     override suspend fun findByStatus(vararg status: CallStatus) = rows.values.filter { it.status in status }
     override fun observeAll(): Flow<List<CallEntity>> = flow.map { rows.values.sortedByDescending { it.startedAt } }
-    override fun observeById(id: Long): Flow<CallEntity?> = flow.map { rows[id] }
+    override suspend fun people() = rows.values.sortedByDescending { it.startedAt }
+        .map { CallPerson(it.id, it.startedAt, it.phoneNumber, it.contactName, it.localOnly) }
+    /** Kolikrát se někdo začal dívat na hovor; každé sledování je v aplikaci jeden dotaz do databáze. */
+    var observers = 0
+    override fun observeById(id: Long): Flow<CallEntity?> = flow.onStart { observers++ }.map { rows[id] }
 }
 
 class FakeSettingsStore(initial: RecordingSettings = RecordingSettings()) : SettingsStore {

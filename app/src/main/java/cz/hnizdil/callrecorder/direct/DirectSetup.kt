@@ -145,7 +145,7 @@ class DirectSetup(
     val keyExposed: Boolean get() = store.load()?.exposed == true
     /** Telefon párování po týdnu zapomene; spuštění po restartu by pak chtělo nový kód. */
     val pairingExpires: Boolean get() = switch.pairingExpires
-    fun checkPhone() = PhoneCheck(wifi = switch.network() != null, developer = switch.developerOn, usb = switch.usbOn, wireless = switch.isOn)
+    fun checkPhone() = PhoneCheck(wifi = switch.network() != null, developer = switch.developerOn, usb = switch.usbOn == true, wireless = switch.isOn, usbOff = switch.usbOn == false)
 
     private val busy get() = state.value.let { it == DirectState.WaitingForCode || it == DirectState.EnterCode || it == DirectState.Starting }
 
@@ -336,7 +336,7 @@ class DirectSetup(
         mutableState.value = DirectState.Running
         if (!alone) notifier.showDirectResult(
             true,
-            if (switch.usbOn) "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit."
+            if (switch.usbOn != false) "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit."
             else "Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.",
         )
     }

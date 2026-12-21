@@ -30,7 +30,7 @@ private const val MAX_TASKS = 3
 /** Poslední shrnutý hovor s volajícím a nesplněné sliby. Null, když není co říct nebo je kontakt soukromý. */
 suspend fun lastTime(caller: Caller, calls: CallDao, summaries: SummaryDao, today: LocalDate, zone: ZoneId): LastTime? {
     val number = caller.number ?: return null
-    val theirs = calls.observeAll().first().filter { call ->
+    val theirs = calls.people().filter { call ->
         call.phoneNumber?.let { sameNumber(it, number) } == true || (caller.name != null && call.contactName == caller.name)
     }
     if (theirs.any { it.localOnly }) return null

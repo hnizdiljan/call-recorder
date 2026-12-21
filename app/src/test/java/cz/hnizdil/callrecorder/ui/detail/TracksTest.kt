@@ -100,4 +100,18 @@ class TracksTest {
         assertEquals("hlasitost chybí", wholeCall, lines(MicMode.DIRECT, null))
         assertEquals("z mikrofonu se strany nepoznají", wholeCall, lines(MicMode.DEFAULT, direct))
     }
+
+    /** Proužek přímého záznamu se po nahrání nemění: při rolování seznamem se hlasitost nečte znovu. */
+    @Test
+    fun directStripIsComputedOnce() = runBlocking {
+        var reads = 0
+        val call = CallEntity(
+            id = 1, startedAt = 0, audioPath = "/a.m4a", micMode = MicMode.DIRECT, status = CallStatus.RECORDED,
+            audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
+        )
+        val strips = SpeechStrips({ call }, { reads++; direct }, { flowOf(emptyList<SpeechSegment>()) })
+        val first = strips.of(1).first()
+        assertEquals(first, strips.of(1).first())
+        assertEquals(1, reads)
+    }
 }

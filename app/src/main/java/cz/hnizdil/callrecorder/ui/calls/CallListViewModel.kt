@@ -3,7 +3,7 @@ package cz.hnizdil.callrecorder.ui.calls
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.hnizdil.callrecorder.settings.MicMode
-import cz.hnizdil.callrecorder.ui.detail.speechOf
+import cz.hnizdil.callrecorder.ui.detail.SpeechStrips
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.data.BackupDao
@@ -191,7 +191,10 @@ class CallListViewModel(
         viewModelScope.launch { app.update { it.copy(directTip = false) } }
     }
 
-    fun segments(callId: Long): Flow<List<SpeechSegment>> = speechOf(callId, dao::getById, levels, transcripts::observeSegments)
+    /** Při rolování se proužky přímých hovorů nepočítají znovu. */
+    private val strips = SpeechStrips(dao::getById, levels, transcripts::observeSegments)
+
+    fun segments(callId: Long): Flow<List<SpeechSegment>> = strips.of(callId)
 
     fun setRecordingEnabled(enabled: Boolean) {
         viewModelScope.launch { settings.update { it.copy(enabled = enabled) } }

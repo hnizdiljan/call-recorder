@@ -116,6 +116,17 @@ class SummaryDaoTest {
         assertEquals(listOf("Nabídka"), open.map { it.callTitle }.distinct())
     }
 
+    /** Jestli ukázat záložku Úkoly: stačí vědět, že nějaký otevřený je, bez načítání všech. */
+    @Test
+    fun hasOpenTasksFollowsDoneState() = runTest {
+        assertFalse(dao.observeHasOpenTasks().first())
+        val id = insertCall()
+        dao.replace(id, source(id), summary(id), listOf(task(id, "A")), emptyList())
+        assertTrue(dao.observeHasOpenTasks().first())
+        dao.setTaskDone(dao.observeTasks(id).first().single().id, true)
+        assertFalse(dao.observeHasOpenTasks().first())
+    }
+
     @Test
     fun deletingCallDeletesSummaryAndTasks() = runTest {
         val id = insertCall()

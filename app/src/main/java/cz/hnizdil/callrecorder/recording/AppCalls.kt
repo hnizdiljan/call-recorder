@@ -41,8 +41,10 @@ object AppCalls {
     fun from(app: String, isCall: Boolean, person: CharSequence?, title: CharSequence?): AppCall? {
         if (!isCall || app !in KNOWN) return null
         val name = listOf(person, title).firstNotNullOfOrNull { text ->
-            text?.toString()?.trim()?.replace(Regex("""\s+"""), " ")?.takeIf { it.isNotEmpty() && !it.equals(label(app), ignoreCase = true) }
+            text?.toString()?.trim()?.replace(SPACES, " ")?.takeIf { it.isNotEmpty() && !it.equals(label(app), ignoreCase = true) }
         }
         return AppCall(app, name?.take(MAX_NAME))
     }
 }
+
+private val SPACES = Regex("""\s+""")

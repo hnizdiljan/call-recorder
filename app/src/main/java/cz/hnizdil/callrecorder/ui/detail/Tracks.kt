@@ -62,7 +62,24 @@ fun speakingTimes(levels: ChannelLevels): List<SpeechSegment> {
  */
 fun speechOf(
     callId: Long, call: suspend (Long) -> CallEntity?, levels: (String) -> ChannelLevels?, phrases: (Long) -> Flow<List<SpeechSegment>>,
-): Flow<List<SpeechSegment>> = flow {
-    val direct = call(callId)?.takeIf { it.micMode == MicMode.DIRECT }?.audioPath?.let(levels)?.let(::speakingTimes).orEmpty()
-    if (direct.isNotEmpty()) emit(direct) else emitAll(phrases(callId))
-}.flowOn(Dispatchers.IO)
+): Flow<List<SpeechSegment>> = SpeechStrips(call, levels, phrases).of(callId)
+
+/**
+ * Proužky hovorů pro seznam. Přímý záznam se po nahrání nemění, jeho proužek se proto z hlasitosti počítá jen
+ * jednou, ne pokaždé, když se řádek při rolování znovu objeví.
+ */
+class SpeechStrips(
+    private val call: suspend (Long) -> CallEntity?,
+    private val levels: (String) -> ChannelLevels?,
+    private val phrases: (Long) -> Flow<List<SpeechSegment>>,
+) {
+    private val direct = java.util.concurrent.ConcurrentHashMap<Long, List<SpeechSegment>>()
+
+    fun of(callId: Long): Flow<List<SpeechSegment>> = flow {
+        direct[callId]?.let { return@flow emit(it) }
+        val strip = call(callId)?.takeIf { it.micMode == MicMode.DIRECT }?.audioPath?.let(levels)?.let(::speakingTimes).orEmpty()
+        if (strip.isEmpty()) return@flow emitAll(phrases(callId))
+        direct[callId] = strip
+        emit(strip)
+    }.flowOn(Dispatchers.IO)
+}
