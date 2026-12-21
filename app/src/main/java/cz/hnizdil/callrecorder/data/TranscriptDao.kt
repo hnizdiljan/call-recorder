@@ -50,6 +50,10 @@ interface TranscriptDao {
     /** [inPhone] = přepisuje se v telefonu, takže smějí i hovory, které telefon nesmí opustit. */
     suspend fun findMissing(inPhone: Boolean = false): List<Long>
 
+    /** Smaže chybu staré fronty, jen když hovor pořád čeká; vrací 0, když se mezitím rozběhl nebo skončil. */
+    @Query("UPDATE calls SET transcriptError = NULL WHERE id = :callId AND transcriptStatus = 'QUEUED'")
+    suspend fun clearQueuedError(callId: Long): Int
+
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'RUNNING'")
     suspend fun requeue(callId: Long)

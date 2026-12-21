@@ -46,6 +46,17 @@ class TranscriptDaoTest {
         assertEquals(StepStatus.DONE, calls.getById(id)!!.transcriptStatus)
     }
 
+    /** Přeřazení smaže chybu jen čekajícímu hovoru; rozběhnutý mezitím nechá být. */
+    @Test
+    fun queuedErrorClearsOnlyWhileQueued() = runTest {
+        val id = insertCall()
+        dao.setStatus(id, StepStatus.RUNNING, "x")
+        assertEquals(0, dao.clearQueuedError(id))
+        dao.setStatus(id, StepStatus.QUEUED, "x")
+        assertEquals(1, dao.clearQueuedError(id))
+        assertEquals(null, db.callDao().getById(id)!!.transcriptError)
+    }
+
     @Test
     fun replaceForDeletedCallWritesNothing() = runTest {
         assertEquals(false, dao.replace(99, listOf(phrase(99, 0, "x"))))

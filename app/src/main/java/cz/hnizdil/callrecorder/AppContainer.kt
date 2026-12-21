@@ -146,6 +146,7 @@ class AppContainer(val context: Context) {
             chargingScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false, charging = true),
             trialScheduler = CallStepWorker.scheduler<TrialTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
             hasWork = { CallStepWorker.isWaiting(context, TRANSCRIBE, it) },
+            isTrial = { CallStepWorker.isWaiting(context, TRANSCRIBE, it, TrialTranscribeWorker::class.java) },
         )
     }
 
@@ -201,8 +202,8 @@ class AppContainer(val context: Context) {
     suspend fun recoverProcessing() {
         val work = WorkManager.getInstance(context)
         database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { work.cancelUniqueWork("$LEGACY_IN_PHONE-$it") }
-        transcription.recover()
         startRerouting()
+        transcription.recover()
         summaries.recover()
         backup.recover()
         restore.recover()

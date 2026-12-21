@@ -188,6 +188,21 @@ class CallDetailViewModelTest {
         assertEquals("Čeká na přepis", progress(queued, false, false, inPhone = true)!!.text)
     }
 
+    /** Model pro přepis v telefonu ještě není: hovor ve frontě řekne, že čeká na něj. */
+    @Test
+    fun queuedInPhoneWaitsForModel() {
+        val queued = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.QUEUED)
+        assertEquals("Přepíše se, až se stáhne model", progress(queued, false, false, inPhone = true, waitsForModel = true)!!.text)
+    }
+
+    /** Opakování nepovedeného shrnutí soukromého hovoru se nejdřív zeptá; obyčejné „Zkusit znovu“ by ho tiše poslalo. */
+    @Test
+    fun privateFailedSummaryAsksBeforeSending() {
+        val failed = call().copy(status = CallStatus.RECORDED, localOnly = true, transcriptStatus = StepStatus.DONE, summaryStatus = StepStatus.FAILED)
+        assertEquals(Action.SUMMARIZE_PRIVATE, progress(failed, true, false)!!.action)
+        assertEquals(Action.RETRY_SUMMARY, progress(failed.copy(sendApproved = true), true, false)!!.action)
+    }
+
     @Test
     fun recordingOnlyModeOffersNoTranscript() {
         val done = call().copy(status = CallStatus.RECORDED)

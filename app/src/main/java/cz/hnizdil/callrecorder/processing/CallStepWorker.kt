@@ -63,8 +63,9 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         private const val MAX_ATTEMPTS = 8
 
         /** Krok z fronty [name] pro hovor ještě neskončil. */
-        suspend fun isWaiting(context: Context, name: String, callId: Long): Boolean =
-            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow("$name-$callId").first().any { !it.state.isFinished }
+        suspend fun isWaiting(context: Context, name: String, callId: Long, worker: Class<out CallStepWorker>? = null): Boolean =
+            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow("$name-$callId").first()
+                .any { !it.state.isFinished && (worker == null || worker.name in it.tags) }
 
         /**
          * [needsNetwork] false = krok běží v telefonu; pak jen nesmí vybít téměř prázdnou baterii, a s [charging]

@@ -207,6 +207,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 onTranscribe = viewModel::transcribe, onSummarize = viewModel::summarize,
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
                 waitsForCharger = waitsForCharger,
+                waitsForModel = !modelReady,
             )
             inPhone(
                 localRun, modelReady,

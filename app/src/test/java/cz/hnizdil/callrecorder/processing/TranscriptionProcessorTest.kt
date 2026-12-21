@@ -90,6 +90,7 @@ class TranscriptionProcessorTest {
             chargingScheduler = { id, _ -> queuedLocally += id; queuedForCharger += id },
             trialScheduler = { id, _ -> queuedLocally += id; trials += id },
             hasWork = { it in queuedLocally },
+            isTrial = { it in trials },
         )
     }
 
@@ -580,16 +581,75 @@ class TranscriptionProcessorTest {
         assertTrue(sentFiles.isEmpty())
     }
 
+    /** Model se ještě stahuje: hovor počká ve frontě a po stažení se přepíše, místo aby selhal. */
     @Test
-    fun missingModelFailsWithClearMessageAndDoesNotQueue() = runTest {
+    fun missingModelWaitsForDownload() = runTest {
         useLocal()
         modelReady = false
         val id = insertCall()
         processor.startAfterRecording(id)
         assertTrue(queuedLocally.isEmpty())
-        assertEquals(Outcome.FAILED, processor.run(id))
-        assertEquals(listOf("Model pro přepis v telefonu není stažený"), failures)
-        assertTrue(sentLocally.isEmpty())
+        processor.request(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+        assertTrue(failures.isEmpty() && sentLocally.isEmpty())
+        modelReady = true
+        processor.reroute()
+        assertEquals(listOf(id, id), queuedLocally)
+    }
+
+    /** Ruční pokus v telefonu přeřazení nepřebije: přepíše se v telefonu, jak si uživatel řekl. */
+    @Test
+    fun rerouteLeavesTrialsAlone() = runTest {
+        val id = insertCall()
+        processor.requestInPhone(id)
+        useLocal()
+        processor.reroute()
+        assertEquals(listOf(id), queuedLocally)
+        assertTrue(queuedForCharger.isEmpty())
+    }
+
+    /** Hovor čekající na model se přepíše s nastavením platným, až na něj přijde řada (třeba už vypnutý přepis). */
+    @Test
+    fun waitingCallUsesSettingsAtItsTurn() = kotlinx.coroutines.runBlocking {
+        useLocal()
+        val first = insertCall()
+        val second = insertCall()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        answer = { release.await(); listOf(TranscribedPhrase(null, 0, 500, "Dobrý den.")) }
+        transcripts.setStatus(first, StepStatus.QUEUED, null)
+        transcripts.setStatus(second, StepStatus.QUEUED, null)
+        val a = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(first) }
+        while (call(first).transcriptStatus != StepStatus.RUNNING) kotlinx.coroutines.delay(10)
+        val b = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(second) }
+        kotlinx.coroutines.delay(100)
+        azure.update { it.copy(transcriptService = TranscriptService.NONE) }
+        release.complete(Unit)
+        a.join(); b.join()
+        assertEquals(StepStatus.NONE, call(second).transcriptStatus)
+        assertEquals(listOf("a.m4a"), sentLocally)
+    }
+
+    /** S vypnutým přepisem ruční požadavek nic neschvaluje. */
+    @Test
+    fun requestWithoutServiceApprovesNothing() = runTest {
+        azure.update { it.copy(transcriptService = TranscriptService.NONE) }
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.request(id)
+        assertFalse(call(id).sendApproved)
+    }
+
+    /** Soukromý hovor přepsaný v telefonu se ke shrnutí sám nezařadí; shrnutí by ho poslalo pryč. */
+    @Test
+    fun privateCallTranscribedInPhoneIsNotSummarized() = runTest {
+        azure.update { it.copy(transcriptService = TranscriptService.LOCAL, localModel = "parakeet-ultra") }
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.run(id)
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertTrue(summarized.isEmpty())
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
     }
 
     @Test

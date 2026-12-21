@@ -55,7 +55,7 @@ enum class Action(val label: String) {
 /** Null, když je hovor hotový. */
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
-    summarizes: Boolean = true, waitsForCharger: Boolean = false,
+    summarizes: Boolean = true, waitsForCharger: Boolean = false, waitsForModel: Boolean = false,
 ): Progress? {
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
@@ -67,7 +67,11 @@ fun progress(
         call.transcriptStatus == StepStatus.QUEUED ->
             Progress(
                 call.transcriptError?.let { "$it, zkusím to znovu" }
-                    ?: if (inPhone && waitsForCharger) "Přepíše se, až bude telefon nabíjet" else "Čeká na přepis",
+                    ?: when {
+                        inPhone && waitsForModel -> "Přepíše se, až se stáhne model"
+                        inPhone && waitsForCharger -> "Přepíše se, až bude telefon nabíjet"
+                        else -> "Čeká na přepis"
+                    },
                 working = true,
             )
         call.transcriptStatus == StepStatus.RUNNING -> Progress("Přepisuje se", working = true)
@@ -77,7 +81,7 @@ fun progress(
             Progress(call.summaryError?.let { "$it, zkusím to znovu" } ?: "Čeká na shrnutí", working = true)
         call.summaryStatus == StepStatus.RUNNING -> Progress("Shrnuje se", working = true)
         call.summaryStatus == StepStatus.FAILED ->
-            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = Action.RETRY_SUMMARY)
+            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
         hasSummary -> null
         // Přepis v telefonu jde i bez Azure, shrnutí ne; tlačítko by jen skončilo chybou.
         hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
@@ -90,14 +94,14 @@ fun progress(
 
 fun LazyListScope.state(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
-    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false,
+    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, waitsForModel: Boolean = false,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, waitsForModel) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
