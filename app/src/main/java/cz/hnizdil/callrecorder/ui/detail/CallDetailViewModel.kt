@@ -16,11 +16,17 @@ import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +38,14 @@ fun playableFile(call: CallEntity): File? =
 /** Původní neupravený zvuk, pokud je vedle upraveného uložený. */
 fun originalFile(call: CallEntity): File? =
     call.originalPath?.takeIf { it != call.audioPath }?.let(::File)?.takeIf { it.exists() }
+
+/** Zvukové soubory hovoru ověřené na disku mimo hlavní vlákno. [loaded] rozlišuje načítání od chybějící nahrávky. */
+data class CallFiles(
+    val playable: File? = null,
+    val original: File? = null,
+    val sides: List<File>? = null,
+    val loaded: Boolean = false,
+)
 
 class CallDetailViewModel(
     private val callId: Long,
@@ -45,30 +59,54 @@ class CallDetailViewModel(
     private val clearNotifications: (Long) -> Unit,
     settings: Flow<AzureSettings> = flowOf(AzureSettings()),
 ) : ViewModel() {
+    private val settingsUpdates: SharedFlow<AzureSettings> = settings
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
     /** false = hovory se jen nahrávají, přepis se nenabízí. */
-    val transcribes: StateFlow<Boolean> = settings.map { it.transcribes }
+    val transcribes: StateFlow<Boolean> = settingsUpdates.map { it.transcribes }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Shrnutí připraví jen připojený Azure. */
-    val summarizes: StateFlow<Boolean> = settings.map { it.isConfigured }
+    val summarizes: StateFlow<Boolean> = settingsUpdates.map { it.isConfigured }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Přepisuje se v telefonu, nahrávka ho neopouští. */
-    val inPhone: StateFlow<Boolean> = settings.map { it.transcribesLocally }
+    val inPhone: StateFlow<Boolean> = settingsUpdates.map { it.transcribesLocally }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val call: StateFlow<CallEntity?> = dao.observeById(callId)
+    private val callUpdates: SharedFlow<CallEntity?> = dao.observeById(callId)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    val call: StateFlow<CallEntity?> = callUpdates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Hovor už neexistuje (na rozdíl od ještě nenačteného). */
-    val missing: StateFlow<Boolean> = dao.observeById(callId).map { it == null }
+    val missing: StateFlow<Boolean> = callUpdates.map { it == null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val phrases: StateFlow<List<PhraseEntity>> = transcripts.observePhrases(callId)
+    /** Existence souborů se kontroluje mimo hlavní vlákno a jen při změně cest. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val files: StateFlow<CallFiles> = callUpdates
+        .distinctUntilChangedBy { Triple(it?.audioPath, it?.wavPath, it?.originalPath) }
+        .mapLatest { c ->
+            if (c == null) {
+                CallFiles(loaded = true)
+            } else {
+                val playable = playableFile(c)
+                CallFiles(playable = playable, original = originalFile(c), sides = playable?.let(::sides), loaded = true)
+            }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallFiles())
+
+    private val phraseUpdates: SharedFlow<List<PhraseEntity>> = transcripts.observePhrases(callId)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    val phrases: StateFlow<List<PhraseEntity>> = phraseUpdates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Přepis opravdu není (na rozdíl od ještě nenačteného). */
-    val withoutTranscript: StateFlow<Boolean> = transcripts.observePhrases(callId).map { it.isEmpty() }
+    val withoutTranscript: StateFlow<Boolean> = phraseUpdates.map { it.isEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val summary: StateFlow<SummaryEntity?> = summaries.observeSummary(callId)
@@ -104,7 +142,12 @@ class CallDetailViewModel(
 
     fun delete(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            dao.getById(callId)?.let { storage.deleteFiles(it); dao.delete(it) }
+            dao.getById(callId)?.let { call ->
+                withContext(Dispatchers.IO) {
+                    storage.deleteFiles(call)
+                    dao.delete(call)
+                }
+            }
             clearNotifications(callId)
             onDeleted()
         }

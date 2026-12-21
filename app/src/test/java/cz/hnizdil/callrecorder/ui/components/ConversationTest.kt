@@ -41,4 +41,18 @@ class ConversationTest {
         val c = conversation(listOf(segment(0, 5000, true), segment(1000, 1000, true)), 10_000)!!
         assertEquals(listOf(Band(0f, 0.5f)), c.mine)
     }
+
+    @Test
+    fun seekStateReadsLiveFractionAndLabel() {
+        var current = 0.25f
+        var seeked = -1f
+        val state = SeekState(fraction = { current }, label = { "${(current * 100).toInt()} %" }, onSeek = { seeked = it })
+        assertEquals(0.25f, state.fraction())
+        assertEquals("25 %", state.label())
+        current = 0.75f
+        assertEquals(0.75f, state.fraction())
+        assertEquals("75 %", state.label())
+        state.onSeek(0.5f)
+        assertEquals(0.5f, seeked)
+    }
 }

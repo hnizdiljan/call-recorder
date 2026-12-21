@@ -92,11 +92,12 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         }
         return
     }
-    val file = playableFile(call)
-    val original = originalFile(call)
+    val files by viewModel.files.collectAsStateWithLifecycle()
+    val file = files.playable
+    val original = files.original
     var playOriginal by rememberSaveable { mutableStateOf(false) }
     var listening by rememberSaveable { mutableStateOf(Listening.BOTH) }
-    val sides = remember(file) { file?.let(viewModel::sides) }
+    val sides = files.sides
     val playing = when {
         playOriginal && original != null -> original
         sides != null && listening != Listening.BOTH -> sides[if (listening == Listening.ME) 0 else 1]
@@ -108,17 +109,25 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         derivedStateOf { if (player == null || player.position == 0L) -1 else activePhrase(phrases, player.position) }
     }
     val list = rememberLazyListState()
-    var placed by rememberSaveable { mutableStateOf(startAt == null) }
-    LaunchedEffect(player, phrases) {
-        if (placed || startAt == null || phrases.isEmpty()) return@LaunchedEffect
-        player?.seekTo(startAt)
+    var scrolledToStart by rememberSaveable { mutableStateOf(startAt == null) }
+    var soughtToStart by rememberSaveable { mutableStateOf(startAt == null) }
+    LaunchedEffect(phrases) {
+        if (scrolledToStart || startAt == null || phrases.isEmpty()) return@LaunchedEffect
         // Věty jsou poslední částí seznamu.
         val before = snapshotFlow { list.layoutInfo.totalItemsCount - phrases.size }.first { it > 0 }
         list.scrollToItem(before + activePhrase(phrases, startAt).coerceAtLeast(0), -list.layoutInfo.viewportSize.height / 3)
-        placed = true
+        scrolledToStart = true
+    }
+    LaunchedEffect(player, files.loaded, files.playable) {
+        if (soughtToStart || startAt == null) return@LaunchedEffect
+        if (player != null) {
+            player.seekTo(startAt)
+            soughtToStart = true
+        } else if (files.loaded && files.playable == null) {
+            soughtToStart = true
+        }
     }
     val lengthMs = player?.duration?.takeIf { it > 0 } ?: ((call.durationSec ?: 0) * 1000L)
-    val levels = remember(call.levelsCsv) { call.levelsCsv?.parseLevelsCsv().orEmpty() }
     val fine by produceState<ChannelLevels?>(null, file) { value = file?.let { viewModel.levels(it) } }
     val direct = call.micMode == MicMode.DIRECT
     val strip = remember(phrases, fine, lengthMs) {
@@ -128,9 +137,11 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         conversation(spoken, lengthMs)
     }
     val withoutTranscript by viewModel.withoutTranscript.collectAsStateWithLifecycle()
-    val tracks = remember(fine, levels, withoutTranscript) { if (withoutTranscript) tracks(fine, levels, direct) else null }
     var confirmDelete by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    val needLevels = showInfo || (withoutTranscript && fine == null) || (player != null && strip == null)
+    val levels = remember(call.levelsCsv, needLevels) { if (needLevels) call.levelsCsv?.parseLevelsCsv().orEmpty() else emptyList() }
+    val tracks = remember(fine, levels, withoutTranscript) { if (withoutTranscript) tracks(fine, levels, direct) else null }
     val canTranscribe = call.status == CallStatus.RECORDED && file != null
     val transcribing = call.transcriptStatus == StepStatus.QUEUED || call.transcriptStatus == StepStatus.RUNNING
     fun share() = summary?.let { context.shareAsText(it.title, shareText(call.who, momentLabel(call.startedAt, LocalDate.EPOCH), it, tasks)) }
@@ -164,7 +175,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         bottomBar = { player?.let { PlayerBar(it, strip, levels) } },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "meta") {
+            item(key = "meta", contentType = "meta") {
                 val kind = when (call.direction) {
                     CallDirection.INCOMING -> "Příchozí"
                     CallDirection.OUTGOING -> "Odchozí"

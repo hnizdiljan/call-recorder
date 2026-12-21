@@ -17,6 +17,7 @@ import cz.hnizdil.callrecorder.recording.FakeFinalizer
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -50,8 +52,8 @@ class CallDetailViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() { Dispatchers.resetMain(); db.close() }
 
-    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer()) = CallDetailViewModel(
-        id, FakeCallDao(), CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
+    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer(), dao: FakeCallDao = FakeCallDao()) = CallDetailViewModel(
+        id, dao, CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
         requestTranscript = { requested += it }, requestSummary = { summaryRequested += it },
         clearNotifications = { cleared += it },
     )
@@ -168,5 +170,35 @@ class CallDetailViewModelTest {
         val transcribed = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.DONE)
         assertEquals(Action.SUMMARIZE, progress(transcribed, true, false)?.action)
         assertNull(progress(transcribed, true, false, summarizes = false))
+    }
+
+    @Test
+    fun filesResolvesPlayableOriginalAndSidesOffMain() = runTest {
+        val m4a = tmp.newFile("call.m4a")
+        val flac = tmp.newFile("call.flac")
+        val me = tmp.newFile("call.me.m4a").apply { writeBytes(byteArrayOf(1)) }
+        val other = tmp.newFile("call.other.m4a").apply { writeBytes(byteArrayOf(2)) }
+        val dao = FakeCallDao()
+        val id = dao.insert(call(audio = m4a.path).copy(originalPath = flac.path, status = CallStatus.RECORDED))
+        val vm = viewModel(id, dao = dao)
+        val resolved = vm.files.first { it.loaded }
+        assertEquals(CallFiles(playable = m4a, original = flac, sides = listOf(me, other), loaded = true), resolved)
+    }
+
+    @Test
+    fun deleteRemovesFilesAndCallAndNotifiesCaller() = runTest {
+        val m4a = tmp.newFile("del.m4a")
+        val lev = tmp.newFile("del.lev")
+        val dao = FakeCallDao()
+        val id = dao.insert(call(audio = m4a.path).copy(status = CallStatus.RECORDED))
+        val vm = viewModel(id, dao = dao)
+        val done = CompletableDeferred<Unit>()
+        vm.delete { done.complete(Unit) }
+        done.await()
+        assertFalse(m4a.exists())
+        assertFalse(lev.exists())
+        assertNull(dao.getById(id))
+        assertEquals(listOf(id), cleared)
+        assertEquals(true, vm.missing.first { it })
     }
 }

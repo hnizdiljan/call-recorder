@@ -54,4 +54,18 @@ class CallStorageTest {
         assertFalse(wav.exists()); assertFalse(m4a.exists()); assertFalse(flac.exists()); assertFalse(lev.exists())
         storage.deleteFiles(call)
     }
+
+    @Test
+    fun deleteFilesRemovesDirectAndSideOutputsWithOverlappingPaths() {
+        val wav = tmp.newFile("d.wav"); val m4a = tmp.newFile("d.m4a"); val flac = tmp.newFile("d.flac")
+        val direct = tmp.newFile("d.direct"); val me = tmp.newFile("d.me.m4a"); val other = tmp.newFile("d.other.m4a")
+        val lev = tmp.newFile("d.lev")
+        CallStorage(tmp.root).deleteFiles(
+            CallEntity(
+                startedAt = 0, wavPath = wav.path, audioPath = m4a.path, originalPath = flac.path,
+                audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = CallStatus.RECORDED,
+            ),
+        )
+        listOf(wav, m4a, flac, direct, me, other, lev).forEach { assertFalse(it.name, it.exists()) }
+    }
 }

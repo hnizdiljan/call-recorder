@@ -13,12 +13,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,10 +35,10 @@ import kotlinx.coroutines.launch
 /** Úkoly ze všech hovorů. */
 @Composable
 fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
-    val open by viewModel.open.collectAsStateWithLifecycle()
-    val done by viewModel.done.collectAsStateWithLifecycle()
-    var showDone by rememberSaveable { mutableStateOf(false) }
+    val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val showDone by viewModel.showDone.collectAsStateWithLifecycle()
     val today = rememberToday()
+    LaunchedEffect(today) { viewModel.setToday(today) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -54,24 +52,23 @@ fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
     }
     Scaffold(topBar = { AppBar("Úkoly") }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item(key = "filters") {
+            item(key = "filters", contentType = "filters") {
                 Row(Modifier.padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Otevřené", !showDone) { showDone = false }
-                    Pill("Hotové", showDone) { showDone = true }
+                    Pill("Otevřené", !showDone) { viewModel.setShowDone(false) }
+                    Pill("Hotové", showDone) { viewModel.setShowDone(true) }
                 }
             }
-            val loaded = (if (showDone) done else open) ?: return@LazyColumn
-            if (loaded.isEmpty()) item(key = "empty") {
+            val loaded = ui.sections.takeIf { ui.showDone == showDone } ?: return@LazyColumn
+            if (loaded.isEmpty()) item(key = "empty", contentType = "empty") {
                 if (showDone) {
                     EmptyState(AppIcons.Tasks, "Zatím nic hotového", "Odškrtnuté úkoly najdete tady.")
                 } else {
                     EmptyState(AppIcons.Tasks, "Žádné otevřené úkoly", "Co si v hovoru domluvíte, se tu objeví po jeho shrnutí.")
                 }
             }
-            val sections = if (showDone) listOf(TaskSection("", loaded)) else groupTasks(loaded, today)
-            sections.forEach { section ->
-                if (section.title.isNotEmpty()) item(key = section.title) { SectionTitle(section.title) }
-                items(section.tasks, key = { it.task.id }) { item ->
+            loaded.forEach { section ->
+                if (section.title.isNotEmpty()) item(key = section.title, contentType = "section") { SectionTitle(section.title) }
+                items(section.tasks, key = { it.task.id }, contentType = { "task" }) { item ->
                     val who = callerName(item.contactName, item.phoneNumber, item.app)
                     val unclear = if (item.task.owner == TaskOwner.UNKNOWN) "není jasné, čí" else null
                     TaskRow(

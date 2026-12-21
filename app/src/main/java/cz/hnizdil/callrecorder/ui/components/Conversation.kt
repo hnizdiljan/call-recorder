@@ -93,7 +93,7 @@ private fun DrawScope.bands(bands: List<Band>, top: Float, height: Float, played
 }
 
 /** Co posuvník potřebuje vědět o přehrávači. */
-class SeekState(val fraction: Float, val label: String, val onSeek: (Float) -> Unit)
+class SeekState(val fraction: () -> Float, val label: () -> String, val onSeek: (Float) -> Unit)
 
 /**
  * Posuvník přehrávače v podobě proužku rozhovoru. Bez přepisu ukazuje hlasitost po sekundách,
@@ -104,13 +104,12 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
     val scheme = MaterialTheme.colorScheme
     var dragging by remember { mutableFloatStateOf(-1f) }
     val current by rememberUpdatedState(player)
-    val position = if (dragging >= 0) dragging else player.fraction
     Canvas(
         modifier.fillMaxWidth().height(48.dp)
             .clearAndSetSemantics {
                 contentDescription = "Místo v nahrávce"
-                stateDescription = player.label
-                progressBarRangeInfo = ProgressBarRangeInfo(player.fraction, 0f..1f)
+                stateDescription = current.label()
+                progressBarRangeInfo = ProgressBarRangeInfo(current.fraction(), 0f..1f)
                 setProgress { current.onSeek(it.coerceIn(0f, 1f)); true }
             }
             .pointerInput(Unit) { detectTapGestures { current.onSeek((it.x / size.width).coerceIn(0f, 1f)) } }
@@ -122,6 +121,7 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
                 ) { change, _ -> dragging = (change.position.x / size.width).coerceIn(0f, 1f) }
             },
     ) {
+        val position = if (dragging >= 0) dragging else current.fraction()
         val lane = 8.dp.toPx()
         val gap = 4.dp.toPx()
         val middle = size.height / 2
@@ -139,11 +139,21 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
 private fun DrawScope.loudness(levels: List<Int>, position: Float, played: Color, ahead: Color) {
     val bars = (size.width / 5.dp.toPx()).toInt().coerceAtLeast(1)
     val floor = LevelMeter.FLOOR_DBFS.toFloat()
+    val count = levels.size
     for (i in 0 until bars) {
         // Nejhlasitější sekunda úseku; bez naměřených hodnot jen tenká linka.
-        val from = i * levels.size / bars
-        val to = maxOf(from + 1, (i + 1) * levels.size / bars).coerceAtMost(levels.size)
-        val db = levels.subList(minOf(from, to), to).maxOrNull()?.toFloat() ?: floor
+        val db = if (count == 0) {
+            floor
+        } else {
+            val from = (i.toLong() * count / bars).toInt()
+            val to = maxOf(from + 1, ((i + 1).toLong() * count / bars).toInt()).coerceAtMost(count)
+            var maxDb = Int.MIN_VALUE
+            for (j in from until to) {
+                val v = levels[j]
+                if (v > maxDb) maxDb = v
+            }
+            if (maxDb == Int.MIN_VALUE) floor else maxDb.toFloat()
+        }
         val height = (((db - floor) / -floor).coerceIn(0f, 1f) * 28.dp.toPx()).coerceAtLeast(3.dp.toPx())
         val color = if ((i + 0.5f) / bars <= position) played else ahead
         drawRoundRect(color, Offset(i * size.width / bars, (size.height - height) / 2), Size(3.dp.toPx(), height), CornerRadius(1.5.dp.toPx()))

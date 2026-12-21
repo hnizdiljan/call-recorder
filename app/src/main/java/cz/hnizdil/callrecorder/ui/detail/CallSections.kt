@@ -20,7 +20,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -87,12 +90,12 @@ fun LazyListScope.state(
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
-    items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
-    if (onRetry != null) item(key = "retry") {
+    items(warnings, key = { "warning-$it" }, contentType = { "warning" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
+    if (onRetry != null) item(key = "retry", contentType = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
     val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes) ?: return
-    item(key = "progress") {
+    item(key = "progress", contentType = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -113,7 +116,7 @@ private fun Warning(text: String, modifier: Modifier = Modifier) = Row(modifier,
     Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 }
 
-fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
+fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary", contentType = "summary") {
     SelectionContainer {
         Column(Modifier.padding(start = EDGE, end = EDGE, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(summary.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
@@ -130,7 +133,7 @@ fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
 
 fun LazyListScope.tasks(tasks: List<TaskEntity>, who: String, today: LocalDate, onCalendar: (TaskEntity) -> Unit, onDone: (Long, Boolean) -> Unit) {
     if (tasks.isEmpty()) return
-    item(key = "tasks") {
+    item(key = "tasks", contentType = "tasks") {
         Surface(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                 for (task in tasks) key(task.id) {
@@ -162,11 +165,11 @@ fun LazyListScope.transcript(
     phrases: List<PhraseEntity>, who: String, active: State<Int>, knowsSpeakers: Boolean = true, onPlayFrom: (Long) -> Unit,
 ) {
     if (phrases.isEmpty()) return
-    item(key = "transcript-title") { SectionTitle("Přepis", strong = true) }
-    itemsIndexed(phrases, key = { _, phrase -> phrase.id }) { index, phrase ->
+    item(key = "transcript-title", contentType = "transcript-title") { SectionTitle("Přepis", strong = true) }
+    itemsIndexed(phrases, key = { _, phrase -> phrase.id }, contentType = { _, _ -> "phrase" }) { index, phrase ->
         // Bez rozlišených mluvčích je přepis jeden souvislý text, jméno by lhalo.
         val changedSpeaker = knowsSpeakers && (index == 0 || phrases[index - 1].isMe != phrase.isMe)
-        val isActive = active.value == index
+        val isActive by remember(active, index) { derivedStateOf { active.value == index } }
         Column(
             Modifier.fillMaxWidth()
                 .clickable(onClickLabel = "Přehrát od této věty") { onPlayFrom(phrase.startMs) }
