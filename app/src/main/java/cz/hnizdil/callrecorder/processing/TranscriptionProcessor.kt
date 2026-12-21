@@ -46,7 +46,7 @@ class TranscriptionProcessor(
     private val local: Transcriber = Transcriber { _, _, _ -> throw ServiceException.Rejected("Přepis v telefonu tu není") },
     private val localReady: (String) -> Boolean = { false },
     private val localScheduler: StepScheduler = scheduler,
-    /** Fronta v telefonu, která čeká na nabíječku; ruční pokus jde vždy do [localScheduler]. */
+    /** Fronta v telefonu, která čeká na nabíječku (volba „jen při nabíjení“). */
     private val chargingScheduler: StepScheduler = localScheduler,
     /** Ruční pokus o přepis v telefonu; běží hned a přepíše v telefonu, i když je zvolená jiná služba. */
     private val trialScheduler: StepScheduler = localScheduler,
@@ -119,7 +119,8 @@ class TranscriptionProcessor(
      */
     suspend fun reroute() {
         val settings = azure.current()
-        // Do služby, která ještě nejde (model se stahuje, chybí klíč), by hovory jen selhaly; zůstanou, kde jsou.
+        // Do služby, která ještě nejde (model se stahuje, chybí klíč), se nepřeřazuje; hovory čekající na model
+        // pustí přeřazení po jeho stažení.
         if (settings.transcribes && !canRun(settings)) return
         val queue = queueFor(settings)
         transcripts.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.forEach { id ->
@@ -137,7 +138,10 @@ class TranscriptionProcessor(
 
     /** Po startu služby nebo aplikace naváže na přepisy, kterým se ztratila naplánovaná úloha. */
     suspend fun recover() {
-        val queue = queueFor(azure.current())
+        val settings = azure.current()
+        // Hovory čekající na model by se jen probudily a čekaly dál; pustí je přeřazení po stažení modelu.
+        if (settings.transcribesLocally && !canRun(settings)) return
+        val queue = queueFor(settings)
         // Co svou úlohu má, se neztratilo; pokusný přepis by odtud odešel i do zvolené služby.
         transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).filterNot { hasWork(it) }.forEach { queue.enqueue(it, restart = false) }
     }
@@ -159,7 +163,7 @@ class TranscriptionProcessor(
             // Nastavení nejde přečíst (třeba klíč v úložišti klíčů); hovor to ukáže, jinak by čekal donekonečna.
             return if (calls.getById(callId) == null) Outcome.DONE else fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
         }
-        val settings = if (inPhone && chosen.transcribes) chosen.copy(transcriptService = TranscriptService.LOCAL) else chosen
+        val settings = effective(chosen, inPhone)
         // V telefonu se přepisuje jeden hovor po druhém i se stavem v databázi: čekající hovor zůstane ve frontě a
         // zrušený běh (model dopočítá rozpracovaný úsek) vrátí stav dřív, než se na hovor podívá další běh.
         // Po čekání na zámek platí nastavení, jaké je teď (jiný model, vypnutý přepis).
@@ -167,9 +171,19 @@ class TranscriptionProcessor(
     }
 
     private suspend fun attempt(callId: Long, inPhone: Boolean): Outcome {
-        val chosen = runCatching { azure.current() }.getOrElse { if (it is CancellationException) throw it; return fail(callId, "Přepis selhal (${it.javaClass.simpleName})") }
-        return attempt(callId, if (inPhone && chosen.transcribes) chosen.copy(transcriptService = TranscriptService.LOCAL) else chosen, chosen)
+        val chosen = try {
+            azure.current()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
+        }
+        return attempt(callId, effective(chosen, inPhone), chosen)
     }
+
+    /** Ruční pokus přepisuje v telefonu, i když je zvolená jiná služba; vypnutý přepis platí i pro něj. */
+    private fun effective(chosen: AzureSettings, inPhone: Boolean) =
+        if (inPhone && chosen.transcribes) chosen.copy(transcriptService = TranscriptService.LOCAL) else chosen
 
     private suspend fun attempt(callId: Long, settings: AzureSettings, chosen: AzureSettings): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE

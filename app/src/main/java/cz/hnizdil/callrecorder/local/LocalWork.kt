@@ -110,7 +110,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             // První stažený model se rovnou použije.
             container.azureStore.update { if (container.modelStore.isReady(it.localModel)) it else it.copy(localModel = model.id) }
             // Hovory čekající na model se teď přepíšou.
-            runCatching { container.transcription.reroute() }
+            if (container.azureStore.current().transcribesLocally) runCatching { container.transcription.reroute() }
             Result.success()
         } catch (e: CancellationException) {
             throw e

@@ -598,6 +598,17 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(id, id), queuedLocally)
     }
 
+    /** Hovory čekající na model se při každém otevření aplikace zbytečně nespouštějí; pustí je až stažení modelu. */
+    @Test
+    fun recoveryLeavesCallsWaitingForModel() = runTest {
+        useLocal()
+        modelReady = false
+        val id = insertCall()
+        transcripts.setStatus(id, StepStatus.QUEUED, null)
+        processor.recover()
+        assertTrue(queuedLocally.isEmpty())
+    }
+
     /** Ruční pokus v telefonu přeřazení nepřebije: přepíše se v telefonu, jak si uživatel řekl. */
     @Test
     fun rerouteLeavesTrialsAlone() = runTest {

@@ -71,7 +71,6 @@ import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.importAzureSettings
 import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
 import cz.hnizdil.callrecorder.local.encodesSides
 import cz.hnizdil.callrecorder.data.StepStatus
@@ -147,16 +146,16 @@ class AppContainer(val context: Context) {
             trialScheduler = CallStepWorker.scheduler<TrialTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
             hasWork = { CallStepWorker.isWaiting(context, TRANSCRIBE, it) },
             isTrial = { CallStepWorker.isWaiting(context, TRANSCRIBE, it, TrialTranscribeWorker::class.java) },
-        )
+        ).also(::startRerouting)
     }
 
-    private val rerouting = AtomicBoolean(false)
-
-    /** Změna služby nebo volby nabíjení přeřadí čekající přepisy; jinak by třeba dál čekaly na nabíječku. */
-    private fun startRerouting() {
-        if (!rerouting.compareAndSet(false, true)) return
+    /**
+     * Změna služby nebo volby nabíjení přeřadí čekající přepisy; jinak by třeba dál čekaly na nabíječku. Běží od
+     * prvního použití přepisu, ať proces vznikl jakkoli.
+     */
+    private fun startRerouting(processor: TranscriptionProcessor) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            azureStore.settings.map(transcription::route).distinctUntilChanged().drop(1).collect { runCatching { transcription.reroute() } }
+            azureStore.settings.map(processor::route).distinctUntilChanged().drop(1).collect { runCatching { processor.reroute() } }
         }
     }
     val summaries: SummaryProcessor by lazy {
@@ -202,7 +201,6 @@ class AppContainer(val context: Context) {
     suspend fun recoverProcessing() {
         val work = WorkManager.getInstance(context)
         database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { work.cancelUniqueWork("$LEGACY_IN_PHONE-$it") }
-        startRerouting()
         transcription.recover()
         summaries.recover()
         backup.recover()

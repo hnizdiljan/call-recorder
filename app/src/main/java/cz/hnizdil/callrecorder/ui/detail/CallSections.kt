@@ -88,7 +88,7 @@ fun progress(
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
         // Přepis v telefonu hovor nikam neposílá, varování by nedávalo smysl.
         call.localOnly && !inPhone -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
-        else -> Progress("Hovor zatím není přepsaný", action = if (summarizes) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
+        else -> Progress("Hovor zatím není přepsaný", action = if (summarizes && !call.mustNotLeave) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
     }
 }
 

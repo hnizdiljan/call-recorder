@@ -220,7 +220,8 @@ class CallDetailViewModelTest {
     fun privateCallInPhoneOffersPlainTranscription() {
         val private = call().copy(status = CallStatus.RECORDED, localOnly = true)
         assertEquals(Action.TRANSCRIBE_PRIVATE, progress(private, false, false)?.action)
-        assertEquals(Action.TRANSCRIBE, progress(private, false, false, inPhone = true)?.action)
+        // Shrnutí soukromého hovoru se ptá zvlášť („Přesto shrnout“), tlačítko ho nesmí slibovat.
+        assertEquals(Action.TRANSCRIBE_ONLY, progress(private, false, false, inPhone = true)?.action)
         assertEquals(Action.TRANSCRIBE_ONLY, progress(private, false, false, inPhone = true, summarizes = false)?.action)
     }
 
