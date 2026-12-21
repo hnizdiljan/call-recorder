@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.recording
 
 import java.io.File
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -53,5 +54,48 @@ class ChannelLevelsTest {
         assertNull(ChannelLevels.read(File(tmp.root, "neni.lev")))
         assertNull(ChannelLevels.read(tmp.newFile("prazdny.lev")))
         assertNull(ChannelLevels.read(tmp.newFile("spatny.lev").apply { writeBytes(byteArrayOf(9, 1, 1)) }))
+    }
+
+    private fun fromBytes(vararg bytes: Int): ChannelLevels {
+        val file = tmp.newFile("raw_${System.nanoTime()}.lev")
+        file.writeBytes(ByteArray(bytes.size) { bytes[it].toByte() })
+        return ChannelLevels.read(file)!!
+    }
+
+    @Test
+    fun percentileAndMeanDbEdgeCases() {
+        val empty = fromBytes(1)
+        assertEquals(SpeechAnalysis.db(0.0), empty.percentileDb(0, 0.95), 0.0)
+        assertNull(empty.meanDb(0, listOf(0L..1_000L)))
+
+        val bounds = fromBytes(2, -128, 0)
+        for (share in listOf(0.0, 0.5, 0.95, 1.0)) {
+            assertEquals(-128.0, bounds.percentileDb(0, share), 0.0)
+            assertEquals(0.0, bounds.percentileDb(1, share), 0.0)
+        }
+        assertEquals(SpeechAnalysis.db(10.0.pow(-128.0 / 10.0)), bounds.meanDb(0, listOf(0L..100L))!!, 1e-12)
+        assertEquals(SpeechAnalysis.db(1.0), bounds.meanDb(1, listOf(0L..100L))!!, 1e-12)
+
+        val ch0 = intArrayOf(-20, -128, -50, -50, 0, -90, -10, -50, -90, 0)
+        val ch1 = intArrayOf(-80, -30, -30, -15, -128, -5, -30, -60, -15, -80)
+        val interleaved = IntArray(1 + ch0.size * 2).apply {
+            this[0] = 2
+            for (i in ch0.indices) {
+                this[1 + 2 * i] = ch0[i]
+                this[2 + 2 * i] = ch1[i]
+            }
+        }
+        val levels = fromBytes(*interleaved)
+        val sorted0 = ch0.sorted()
+        val sorted1 = ch1.sorted()
+        for (share in listOf(0.0, 0.1, 0.25, 0.5, 0.75, 0.95, 1.0)) {
+            val idx = ((ch0.size - 1) * share).toInt()
+            assertEquals(sorted0[idx].toDouble(), levels.percentileDb(0, share), 0.0)
+            assertEquals(sorted1[idx].toDouble(), levels.percentileDb(1, share), 0.0)
+        }
+        val expectedMean0 = SpeechAnalysis.db(ch0.sumOf { 10.0.pow(it / 10.0) } / ch0.size)
+        val expectedMean1 = SpeechAnalysis.db(ch1.sumOf { 10.0.pow(it / 10.0) } / ch1.size)
+        assertEquals(expectedMean0, levels.meanDb(0, listOf(0L..1_000L))!!, 1e-12)
+        assertEquals(expectedMean1, levels.meanDb(1, listOf(0L..1_000L))!!, 1e-12)
     }
 }

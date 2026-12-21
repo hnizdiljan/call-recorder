@@ -14,28 +14,98 @@ object SideTranscripts {
 
     /** Mluvčí je strana, na které věta zazněla. [levels] null = hlasitost chybí, nic se nevynechá. */
     fun merge(mine: List<TranscribedPhrase>, others: List<TranscribedPhrase>, levels: ChannelLevels?): List<TranscribedPhrase> {
-        val sides = listOf(mine, others).mapIndexed { side, phrases ->
+        val p95 = levels?.let { l -> DoubleArray(l.channels) { l.percentileDb(it, 0.95) } }
+        fun prepare(side: Int, phrases: List<TranscribedPhrase>): List<IndexedPhrase> {
             // V dlouhém tichu si rozpoznávání občas slova vymyslí.
-            val spoken = if (levels?.channels == 2) SpeakerSides.speechThreshold(levels, side).let { db -> phrases.filter { levels.countAbove(side, it.range, db) > 0 } } else phrases
+            val db = if (levels?.channels == 2) SpeakerSides.speechThreshold(levels, side) else null
+            val spoken = if (db != null) phrases.filter { levels!!.countAbove(side, it.range, db) > 0 } else phrases
             // Dlouhé kusy se rozdělí na věty v místech, kdy strana mluví, ať se rozhovor střídá jako ve skutečnosti.
-            val speech = if (levels?.channels == 2) levels.rangesAbove(side, SpeakerSides.speechThreshold(levels, side)) else emptyList()
-            spoken.flatMap { LongPhrases.bySpeech(it, speech) }.map { it.copy(speaker = side) }
+            val speech = if (db != null) levels!!.rangesAbove(side, db) else emptyList()
+            return spoken
+                .flatMap { LongPhrases.bySpeech(it, speech) }
+                .map { phrase ->
+                    val tagged = phrase.copy(speaker = side)
+                    IndexedPhrase(tagged, tagged.startMs + tagged.durationMs, searchWords(tagged.text).toSet())
+                }
+                .sortedBy { it.phrase.startMs }
         }
-        fun loudness(phrase: TranscribedPhrase): Double {
-            val side = phrase.speaker!!
-            return levels?.meanDb(side, listOf(phrase.range))?.minus(levels.percentileDb(side, 0.95)) ?: 0.0
-        }
+
+        val me = prepare(ME, mine)
+        val other = prepare(OTHER, others)
+        val meEcho = BooleanArray(me.size)
+        val otherEcho = BooleanArray(other.size)
+
         // Skoro stejná věta na obou stranách je ozvěna; patří tomu, u koho je vzhledem k jeho hlasu silnější.
-        fun isEchoOf(a: TranscribedPhrase, b: TranscribedPhrase): Boolean {
-            if (a.startMs > b.startMs + b.durationMs || b.startMs > a.startMs + a.durationMs) return false
-            val words = searchWords(a.text).toSet()
-            val same = searchWords(b.text).toSet()
-            if (minOf(words.size, same.size) < ECHO_WORDS || (words intersect same).size < ECHO_SHARE * maxOf(words.size, same.size)) return false
-            val (la, lb) = loudness(a) to loudness(b)
-            return if (la == lb) a.speaker == ME else la < lb
+        var lo = 0
+        for (i in me.indices) {
+            val m = me[i]
+            while (lo < other.size && other[lo].endMs < m.phrase.startMs) lo++
+            if (m.words.size < ECHO_WORDS) continue
+            var j = lo
+            while (j < other.size && other[j].phrase.startMs <= m.endMs) {
+                val o = other[j]
+                if (!(meEcho[i] && otherEcho[j]) && o.endMs >= m.phrase.startMs && o.words.size >= ECHO_WORDS) {
+                    val maxWords = maxOf(m.words.size, o.words.size)
+                    if (sharedWordCount(m.words, o.words) >= ECHO_SHARE * maxWords) {
+                        val lm = m.loudness(levels, p95)
+                        val loDb = o.loudness(levels, p95)
+                        if (lm <= loDb) meEcho[i] = true else otherEcho[j] = true
+                    }
+                }
+                j++
+            }
         }
-        val (me, other) = sides
-        return (me.filter { m -> other.none { isEchoOf(m, it) } } + other.filter { o -> me.none { isEchoOf(o, it) } }).sortedBy { it.startMs }
+
+        val result = ArrayList<TranscribedPhrase>(me.size + other.size)
+        var i = 0
+        var j = 0
+        while (i < me.size && meEcho[i]) i++
+        while (j < other.size && otherEcho[j]) j++
+        while (i < me.size && j < other.size) {
+            if (me[i].phrase.startMs <= other[j].phrase.startMs) {
+                result.add(me[i++].phrase)
+                while (i < me.size && meEcho[i]) i++
+            } else {
+                result.add(other[j++].phrase)
+                while (j < other.size && otherEcho[j]) j++
+            }
+        }
+        while (i < me.size) {
+            result.add(me[i++].phrase)
+            while (i < me.size && meEcho[i]) i++
+        }
+        while (j < other.size) {
+            result.add(other[j++].phrase)
+            while (j < other.size && otherEcho[j]) j++
+        }
+        return result
+    }
+
+    private class IndexedPhrase(
+        val phrase: TranscribedPhrase,
+        val endMs: Long,
+        val words: Set<String>,
+    ) {
+        private var cachedLoudness = Double.NaN
+
+        fun loudness(levels: ChannelLevels?, p95: DoubleArray?): Double {
+            if (cachedLoudness.isNaN()) {
+                val side = phrase.speaker!!
+                cachedLoudness = if (levels != null && p95 != null && side < p95.size) {
+                    levels.meanDb(side, listOf(phrase.startMs..endMs))?.minus(p95[side]) ?: 0.0
+                } else {
+                    0.0
+                }
+            }
+            return cachedLoudness
+        }
+    }
+
+    private fun sharedWordCount(a: Set<String>, b: Set<String>): Int {
+        val (smaller, larger) = if (a.size <= b.size) a to b else b to a
+        var count = 0
+        for (word in smaller) if (word in larger) count++
+        return count
     }
 
     private val TranscribedPhrase.range get() = startMs..startMs + durationMs

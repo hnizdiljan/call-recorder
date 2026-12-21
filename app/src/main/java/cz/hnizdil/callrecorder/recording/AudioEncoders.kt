@@ -9,6 +9,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 interface AudioEncoder {
     /** Převede celý [source] do souboru (zdroj nezavírá). Při chybě hází a částečný výstup smaže. */
@@ -59,7 +60,7 @@ class FlacEncoder : AudioEncoder {
 
     /** Kodek vydá hlavičku FLAC jako konfiguraci a za ní rámce; soubor je jejich prosté spojení. */
     private class FlacSink(private val out: File) : EncodedSink {
-        private val stream = out.outputStream().buffered()
+        private val stream = out.outputStream().buffered(64 * 1024)
         private var bytes = ByteArray(0)
         private var hasAudio = false
 
@@ -130,38 +131,56 @@ private fun runCodec(source: PcmSource, format: MediaFormat, sink: EncodedSink):
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
         val info = MediaCodec.BufferInfo()
-        val chunk = ShortArray(4096)
+        var chunk = ShortArray(4096)
         var inputDone = false
-        while (true) {
+        var outputDone = false
+        while (!outputDone) {
+            var progressed = false
             if (!inputDone) {
-                val index = codec.dequeueInputBuffer(10_000)
+                val index = codec.dequeueInputBuffer(0)
                 if (index >= 0) {
+                    progressed = true
                     val buffer = codec.getInputBuffer(index)!!
                     buffer.clear()
+                    val maxSamples = minOf(chunk.size, buffer.remaining() / 2)
+                    if (chunk.size != maxSamples) chunk = ShortArray(maxSamples)
                     val n = source.read(chunk)
                     val ptsUs = frames * 1_000_000L / source.sampleRate
                     if (n <= 0) {
                         codec.queueInputBuffer(index, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
-                        buffer.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer().put(chunk, 0, n)
+                        buffer.order(ByteOrder.nativeOrder()).asShortBuffer().put(chunk, 0, n)
                         codec.queueInputBuffer(index, 0, n * 2, ptsUs, 0)
                         frames += n / source.channels
                     }
                 }
             }
-            val index = codec.dequeueOutputBuffer(info, 10_000)
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                sink.onFormat(codec.outputFormat)
-            } else if (index >= 0) {
-                if (info.size > 0) {
-                    val data = codec.getOutputBuffer(index)!!
-                    data.position(info.offset)
-                    data.limit(info.offset + info.size)
-                    sink.onData(data, info)
+            while (true) {
+                val timeoutUs = if (progressed) 0L else 5_000L
+                val index = codec.dequeueOutputBuffer(info, timeoutUs)
+                when {
+                    index == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                    index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        progressed = true
+                        sink.onFormat(codec.outputFormat)
+                    }
+                    index >= 0 -> {
+                        progressed = true
+                        if (info.size > 0) {
+                            val data = codec.getOutputBuffer(index)!!
+                            data.position(info.offset)
+                            data.limit(info.offset + info.size)
+                            sink.onData(data, info)
+                        }
+                        codec.releaseOutputBuffer(index, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                            outputDone = true
+                            break
+                        }
+                    }
+                    else -> break
                 }
-                codec.releaseOutputBuffer(index, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
         }
     } finally {

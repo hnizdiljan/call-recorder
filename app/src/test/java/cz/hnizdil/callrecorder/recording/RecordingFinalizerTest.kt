@@ -263,6 +263,22 @@ class RecordingFinalizerTest {
         val row = dao.getById(id)!!
         assertEquals(CallStatus.FAILED, row.status)
         assertEquals("Nahrávka je prázdná", row.errorMessage)
+        assertFalse(wav.exists())
+        assertNull(row.wavPath)
+    }
+
+    @Test
+    fun corruptWav_deletesUnrecoverableFileAndMarksFailed() = runTest {
+        val wav = File(tmp.root, "bad.wav").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val direct = File(tmp.root, "bad.direct").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val id = insertCall(wav, null)
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.FAILED, row.status)
+        assertEquals("Nahrávka je prázdná", row.errorMessage)
+        assertFalse(wav.exists())
+        assertFalse(direct.exists())
+        assertNull(row.wavPath)
     }
 
     @Test

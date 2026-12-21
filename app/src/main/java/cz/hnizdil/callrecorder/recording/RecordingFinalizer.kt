@@ -60,7 +60,9 @@ class RecordingFinalizer(
             return
         }
         if (!WavWriter.repairHeader(wav)) {
-            dao.update(call.copy(endedAt = endedAt, status = CallStatus.FAILED, errorMessage = "Nahrávka je prázdná"))
+            wav.delete()
+            storage.directFor(wav).delete()
+            dao.update(call.copy(endedAt = endedAt, wavPath = null, status = CallStatus.FAILED, errorMessage = "Nahrávka je prázdná"))
             return
         }
         val info = lookUp(call, endedAt)

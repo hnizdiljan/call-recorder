@@ -475,6 +475,8 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(false to "Přijedete?", true to "Ano.", false to "Dobře."), texts(id))
         assertEquals(setOf("a.me.m4a", "a.other.m4a"), sentFiles.toSet())
         assertNull("původní zvuk už není potřeba", call(id).originalPath)
+        assertFalse(File(tmp.root, "a.me.m4a").exists())
+        assertFalse(File(tmp.root, "a.other.m4a").exists())
     }
 
     @Test
@@ -512,6 +514,8 @@ class TranscriptionProcessorTest {
         sides("me", "other"); playable = false
         processor.run(id)
         assertTrue(File(tmp.root, "a.flac").exists())
+        assertFalse(File(tmp.root, "a.me.m4a").exists())
+        assertFalse(File(tmp.root, "a.other.m4a").exists())
     }
 
     /** Přepis v telefonu nepotřebuje Azure a jde do vlastní fronty bez sítě. */
@@ -592,5 +596,24 @@ class TranscriptionProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(2, sentLocally.size)
         assertEquals(setOf(true, false), texts(id).map { it.first }.toSet())
+    }
+
+    @Test
+    fun sideFilesAreDeletedAfterSuccessEvenWithoutOriginalAndKeptWhenEmpty() = runTest {
+        val emptyId = insertCall()
+        calls.update(call(emptyId).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        answer = { emptyList() }
+        assertEquals(Outcome.DONE, processor.run(emptyId))
+        assertTrue(File(tmp.root, "a.me.m4a").exists())
+        assertTrue(File(tmp.root, "a.other.m4a").exists())
+
+        val okId = insertCall()
+        calls.update(call(okId).copy(micMode = MicMode.DIRECT, originalPath = null))
+        sides("me", "other")
+        answer = { listOf(TranscribedPhrase(0, 0, 500, "Haló?")) }
+        assertEquals(Outcome.DONE, processor.run(okId))
+        assertFalse(File(tmp.root, "a.me.m4a").exists())
+        assertFalse(File(tmp.root, "a.other.m4a").exists())
     }
 }
