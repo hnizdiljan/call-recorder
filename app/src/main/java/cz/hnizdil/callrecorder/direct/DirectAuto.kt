@@ -23,6 +23,7 @@ class DirectAuto(folder: File) {
     private val wanted = File(folder, "direct.auto")
     private val networks = File(folder, "direct.networks")
     private val debugging = File(folder, "direct.debugging")
+    private val asked = File(folder, "direct.asked")
 
     /** Uživatel chce, aby se přímý záznam po restartu spouštěl sám. */
     val isOn: Boolean get() = wanted.exists()
@@ -32,6 +33,11 @@ class DirectAuto(folder: File) {
 
     @Synchronized
     fun turnOff() { wanted.delete(); networks.delete() }
+
+    /** Uživatel už rozhodl, jestli se má přímý záznam spouštět sám; znovu se ho aplikace neptá. */
+    var answered: Boolean
+        get() = asked.exists()
+        set(yes) { if (yes) asked.writeText("") else asked.delete() }
 
     /** Na cizí Wi-Fi by se telefon ptal, jestli ladění povolit, a nemá tam co dělat; samo se zapíná jen tam, kde už záznam běžel. */
     @Synchronized
@@ -55,11 +61,18 @@ class DirectAuto(folder: File) {
     }
 }
 
+/** Co je v telefonu připravené pro zprovoznění přímého záznamu. */
+data class PhoneCheck(val wifi: Boolean, val developer: Boolean, val usb: Boolean, val wireless: Boolean)
+
 /** Přepínač bezdrátového ladění v telefonu. */
 interface DebuggingSwitch {
     /** Má aplikace právo ladění zapínat? Dává jí ho pomocník. */
     val allowed: Boolean
     var isOn: Boolean
+    /** Bez ladění přes USB skončí pomocník, jakmile se vypne bezdrátové. */
+    val usbOn: Boolean
+    /** Jsou zapnuté vývojářské možnosti? Některé telefony tvrdí, že ne, i když zapnuté jsou. */
+    val developerOn: Boolean
     /** Platí pro spárovaná zařízení časový limit? Vypnout ho může jen uživatel ve vývojářských možnostech. */
     val pairingExpires: Boolean
     /** Otisk Wi-Fi, ke které je telefon připojený; null = žádná. */
@@ -76,6 +89,12 @@ class PhoneDebuggingSwitch(private val context: Context) : DebuggingSwitch {
     override var isOn: Boolean
         get() = runCatching { Settings.Global.getInt(context.contentResolver, WIRELESS_DEBUGGING, 0) == 1 }.getOrDefault(false)
         set(on) { Settings.Global.putInt(context.contentResolver, WIRELESS_DEBUGGING, if (on) 1 else 0) }
+
+    // Když telefon stav neprozradí, zbytečně se neupozorňuje.
+    override val usbOn get() = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 1) == 1 }.getOrDefault(true)
+
+    override val developerOn
+        get() = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 }.getOrDefault(false)
 
     override val pairingExpires
         get() = runCatching { Settings.Global.getLong(context.contentResolver, PAIRING_LIMIT, -1) != 0L }.getOrDefault(true)

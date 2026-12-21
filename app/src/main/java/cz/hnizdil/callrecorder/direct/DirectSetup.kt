@@ -11,8 +11,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -110,6 +112,7 @@ class DirectSetup(
     private val allow: (DirectEndpoint) -> Boolean = ::allowDebugging,
     /** Zapne nebo vypne pravidelnou kontrolu [checkUp]. */
     private val scheduleCheckUp: (Boolean) -> Unit = {},
+    private val codeWaitMs: Long = 3 * 60_000L,
 ) {
     private val mutableState = MutableStateFlow<DirectState>(DirectState.Unknown)
     val state: StateFlow<DirectState> = mutableState
@@ -118,9 +121,13 @@ class DirectSetup(
 
     private val mutableAutoStart = MutableStateFlow(autoStartState())
     val autoStart: StateFlow<AutoStart> = mutableAutoStart
+    private val mutableAskAutoStart = MutableStateFlow(!auto.isOn && !auto.answered)
+    /** Nabídnout po zprovoznění spouštění bez uživatele? Sám by si přepínače nemusel všimnout. */
+    val askAutoStart: StateFlow<Boolean> = mutableAskAutoStart
     val isSetUp: Boolean get() = store.isSetUp
     /** Telefon párování po týdnu zapomene; spuštění po restartu by pak chtělo nový kód. */
     val pairingExpires: Boolean get() = switch.pairingExpires
+    fun checkPhone() = PhoneCheck(wifi = switch.network() != null, developer = switch.developerOn, usb = switch.usbOn, wireless = switch.isOn)
 
     private val busy get() = state.value.let { it == DirectState.WaitingForCode || it == DirectState.EnterCode || it == DirectState.Starting }
 
@@ -136,6 +143,10 @@ class DirectSetup(
         debugging.pairingPort(OPENING_WAIT_MS) ?: throw IOException("Okno s kódem se v nastavení telefonu neobjevilo")
         mutableState.value = DirectState.EnterCode
         notifier.askForCode()
+        // Číselnice je nad všemi aplikacemi, po opuštěném párování tam nesmí zůstat.
+        delay(codeWaitMs)
+        notifier.clearDirect()
+        throw IOException("Kód jste nezadali, začněte znovu")
     }
 
     /** Kód z upozornění; po spárování pomocníka rovnou spustí. */
@@ -152,10 +163,19 @@ class DirectSetup(
 
     /** Zapne nebo vypne spouštění po restartu. Právo k tomu dá aplikaci běžící pomocník. */
     fun setAutoStart(on: Boolean) = scope.launch(Dispatchers.IO) {
+        answerAutoStart(true)
         if (on) auto.turnOn() else auto.turnOff()
         askForPermission()
         mutableAutoStart.value = autoStartState()
         scheduleCheckUp(on)
+    }
+
+    /** Uživatel samostatné spouštění nechce; najde ho dál pod přepínačem. */
+    fun declineAutoStart() = scope.launch(Dispatchers.IO) { answerAutoStart(true) }
+
+    private fun answerAutoStart(answered: Boolean) {
+        auto.answered = answered
+        mutableAskAutoStart.value = !answered
     }
 
     private fun askForPermission() {
@@ -187,7 +207,9 @@ class DirectSetup(
         if (!mayStartAlone || !aloneLock.tryLock()) return
         try {
             val waits = ArrayDeque(RETRY_MS)
-            switch.networks.distinctUntilChanged().first { it != null && auto.knows(it) && tryHere(waits) }
+            // Pomocníka mezitím mohl na nové Wi-Fi spustit uživatel, pak už není na co čekat.
+            combine(switch.networks.distinctUntilChanged(), state.map { it == DirectState.Running }.distinctUntilChanged()) { network, runs -> network to runs }
+                .first { (network, runs) -> runs || network != null && auto.knows(network) && tryHere(waits) }
         } finally {
             aloneLock.unlock()
         }
@@ -264,6 +286,7 @@ class DirectSetup(
         store.load()?.let { runCatching { DirectLink.open(it, DirectProtocol.Command.QUIT).close() } }
         store.clear()
         auto.turnOff()
+        answerAutoStart(false)
         scheduleCheckUp(false)
         mutableAutoStart.value = autoStartState()
         mutableState.value = DirectState.Off
@@ -284,7 +307,11 @@ class DirectSetup(
         askForPermission()
         mutableAutoStart.value = autoStartState()
         mutableState.value = DirectState.Running
-        if (!alone) notifier.showDirectResult(true, "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout.")
+        if (!alone) notifier.showDirectResult(
+            true,
+            if (switch.usbOn) "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout."
+            else "Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.",
+        )
     }
 
     /** [alone]: spouští se bez uživatele, neúspěch se ohlásí, až když dojdou pokusy. */

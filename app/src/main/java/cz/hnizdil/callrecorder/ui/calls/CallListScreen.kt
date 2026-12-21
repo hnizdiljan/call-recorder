@@ -61,6 +61,7 @@ import cz.hnizdil.callrecorder.ui.components.EmptyState
 import cz.hnizdil.callrecorder.ui.components.Pill
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
+import cz.hnizdil.callrecorder.ui.components.TipCard
 import cz.hnizdil.callrecorder.ui.components.conversationOverview
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
@@ -73,6 +74,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val directTip by viewModel.directTip.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val checker = remember { SetupChecker(context) }
@@ -97,6 +99,13 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
+            if (directTip && !searching) item(key = "directTip") {
+                TipCard(
+                    "Nahrávejte obě strany čistě",
+                    "Přímý záznam nahraje hovor uvnitř telefonu, ne mikrofonem. Druhá strana je pak lépe slyšet a přepis je přesnější. Zprovoznění zabere pár minut.",
+                    "Ukázat jak", onHide = viewModel::hideDirectTip,
+                ) { onFix(SettingsPage.DIRECT) }
+            }
             item(key = "filters") {
                 Filters(viewModel, onTurnedOff = {
                     scope.launch {

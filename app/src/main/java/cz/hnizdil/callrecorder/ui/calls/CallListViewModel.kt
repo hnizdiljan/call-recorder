@@ -13,6 +13,8 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
+import cz.hnizdil.callrecorder.settings.AppSettings
+import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -20,6 +22,7 @@ import cz.hnizdil.callrecorder.ui.dayLabel
 import cz.hnizdil.callrecorder.ui.friendlyDuration
 import cz.hnizdil.callrecorder.ui.qualityWarning
 import cz.hnizdil.callrecorder.ui.settings.Problem
+import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.settings.settingsProblems
 import cz.hnizdil.callrecorder.ui.timeLabel
 import cz.hnizdil.callrecorder.ui.who
@@ -108,6 +111,10 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
 /** Co seznam ukazuje; [filtered] = část hovorů je schovaná hledáním nebo filtrem. */
 data class CallListState(val sections: List<CallDaySection>, val filtered: Boolean)
 
+/** Tip na přímý záznam má smysl, až když je telefon nastavený a uživatel má s čím srovnávat. */
+fun showsDirectTip(settings: AppSettings, directUsed: Boolean, problem: Problem?, hasCalls: Boolean): Boolean =
+    settings.directTip && !directUsed && problem?.page != SettingsPage.PHONE && hasCalls
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallListViewModel(
     private val dao: CallDao,
@@ -117,6 +124,9 @@ class CallListViewModel(
     azure: AzureSettingsStore,
     backup: BackupSettingsStore,
     backups: BackupDao,
+    private val app: AppSettingsStore,
+    /** Zprovoznil už uživatel přímý záznam? */
+    directUsed: Flow<Boolean>,
     private val requestTranscript: suspend (Long) -> Unit,
     private val requestSummary: suspend (Long) -> Unit,
     private val finalizer: FinalizeScheduler,
@@ -157,6 +167,14 @@ class CallListViewModel(
             settingsProblems(missing, RecordingSettings(), a, b, counts.failed).firstOrNull()
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val directTip: StateFlow<Boolean> =
+        combine(app.settings, directUsed, problem, calls) { settings, used, problem, all -> showsDirectTip(settings, used, problem, all.isNotEmpty()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun hideDirectTip() {
+        viewModelScope.launch { app.update { it.copy(directTip = false) } }
+    }
 
     fun segments(callId: Long): Flow<List<SpeechSegment>> = transcripts.observeSegments(callId)
 
