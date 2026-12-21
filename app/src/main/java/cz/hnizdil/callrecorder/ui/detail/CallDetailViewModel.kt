@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.processing.usesGemini
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
@@ -46,8 +47,8 @@ class CallDetailViewModel(
     private val finalizer: FinalizeScheduler,
     private val transcripts: TranscriptDao,
     private val summaries: SummaryDao,
-    private val requestTranscript: suspend (Long) -> Unit,
-    private val requestSummary: suspend (Long) -> Unit,
+    private val requestTranscript: suspend (callId: Long, approve: Boolean) -> Unit,
+    private val requestSummary: suspend (callId: Long, approve: Boolean) -> Unit,
     private val clearNotifications: (Long) -> Unit,
     settings: Flow<AzureSettings> = flowOf(AzureSettings()),
     private val requestInPhone: suspend (Long) -> Unit = {},
@@ -69,6 +70,14 @@ class CallDetailViewModel(
 
     /** Přepis v telefonu čeká na nabíječku. */
     val waitsForCharger: StateFlow<Boolean> = settings.map { it.transcribesLocally && it.inPhoneWhenCharging }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Zvolená služba přepsat umí; bez připojení nebo modelu by přepis jen skončil chybou. */
+    val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured }.flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** Přepisuje Gemini, nahrávka tedy jde Googlu a do Azure jen text ke shrnutí. */
+    val gemini: StateFlow<Boolean> = combine(settings, dao.observeById(callId)) { azure, call -> usesGemini(azure, call?.durationSec) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Model pro přepis v telefonu je stažený. */
@@ -112,11 +121,12 @@ class CallDetailViewModel(
     /** Uživatel hovor vidí, oznámení o něm už nepotřebuje. */
     fun opened() = clearNotifications(callId)
 
-    fun transcribe() { viewModelScope.launch { requestTranscript(callId) } }
+    /** [approve] = uživatel potvrdil odeslání soukromého hovoru. */
+    fun transcribe(approve: Boolean = false) { viewModelScope.launch { requestTranscript(callId, approve) } }
 
     fun transcribeInPhone() { viewModelScope.launch { requestInPhone(callId) } }
 
-    fun summarize() { viewModelScope.launch { requestSummary(callId) } }
+    fun summarize(approve: Boolean = false) { viewModelScope.launch { requestSummary(callId, approve) } }
 
     fun setTaskDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 
@@ -124,7 +134,7 @@ class CallDetailViewModel(
     fun swapSpeakers() = viewModelScope.launch {
         val summarize = dao.getById(callId)?.mustNotLeave != true
         transcripts.swapSpeakers(callId, summarize)
-        if (summarize) requestSummary(callId)
+        if (summarize) requestSummary(callId, false)
     }
 
     /** Znovu spustí dokončení nahrávky (např. po chybě převodu). */

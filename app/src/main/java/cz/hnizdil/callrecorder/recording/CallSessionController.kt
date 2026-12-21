@@ -89,7 +89,7 @@ class CallSessionController(
         notifier.hideRecording()
         // Řádek zůstal RECORDING/FINALIZING – finalizace zachrání, co se nahrálo.
         if (id != null) runCatching { finalizer.enqueue(id) }
-        notifier.showFailure("Chyba při nahrávání: ${e.message}")
+        notifier.showFailure("Nahrávání se přerušilo. Co se stihlo nahrát, najdete v seznamu hovorů.")
     }
 
     /**
@@ -155,7 +155,7 @@ class CallSessionController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val message = (e as? CaptureException)?.message ?: "Nahrávání se nepodařilo spustit: ${e.message}"
+            val message = (e as? CaptureException)?.message ?: "Nahrávání se nepodařilo spustit (${e.javaClass.simpleName})"
             wav.delete()
             dao.update((dao.getById(id) ?: row.copy(id = id)).copy(wavPath = null, status = CallStatus.FAILED, errorMessage = message))
             notifier.hideRecording()

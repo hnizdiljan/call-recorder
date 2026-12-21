@@ -77,11 +77,9 @@ class AzureSummarizerTest {
         val body = Json.parseToJsonElement(recorded.body!!.utf8()).jsonObject
         assertEquals(JsonPrimitive("muj-model"), body["model"])
         assertEquals(JsonPrimitive("low"), body["reasoning_effort"])
-        assertEquals(
-            "Směr: příchozí\nDruhá strana: Petr Malý\nUživatel: Jan Novák\nZačátek hovoru: pátek 18. 12. 2026 10:15\n\n" +
-                "Přepis:\n0. Já: Prosím.\n1. Petr Malý: Dobrý den.",
-            body.message(1),
-        )
+        val text = body.message(1)
+        assertTrue(text, text.startsWith("Směr: příchozí\nDruhá strana: Petr Malý\nUživatel: Jan Novák\nZačátek hovoru: pátek 18. 12. 2026 10:15\nKalendář: pátek 2026-12-18, "))
+        assertTrue(text, text.endsWith("\n\nPřepis:\n0. Já: Prosím.\n1. Petr Malý: Dobrý den."))
         val format = body.getValue("response_format").jsonObject.getValue("json_schema").jsonObject
         assertEquals(JsonPrimitive(true), format["strict"])
     }
@@ -155,7 +153,7 @@ class AzureSummarizerTest {
             SummaryTask("Poslat fotku", TaskOwner.ME, null), SummaryTask("Poslat nabídku", TaskOwner.OTHER, null), SummaryTask("Zjistit", TaskOwner.UNKNOWN, null),
         )))
         val text = sentBody().message(1)
-        assertTrue(text, "10:15\n\nUž splněné úkoly:\n- me: Poslat fotku\n- other: Poslat nabídku\n- unknown: Zjistit\n\nPřepis:\n0." in text)
+        assertTrue(text, "\n\nUž splněné úkoly:\n- me: Poslat fotku\n- other: Poslat nabídku\n- unknown: Zjistit\n\nPřepis:\n0." in text)
     }
 
     /** Přepis z telefonu mluvčí nerozliší; model je má odhadnout, ne věřit, že vše řekla druhá strana. */
@@ -191,5 +189,25 @@ class AzureSummarizerTest {
     fun meetingKeepsItsHour() {
         respondWith("""{"title":"T","summary":"S","key_points":[],"corrections":[],"tasks":[{"text":"Sejít se","owner":"me","due":"2026-12-21","time":"14:30"}]}""")
         assertEquals(listOf(SummaryTask("Sejít se", TaskOwner.ME, "2026-12-21", "14:30")), summarize().tasks)
+    }
+
+    /** Jména a pojmy ze slovníku pomáhají opravit přeslechy a relativní dny jdou opsat z kalendáře. */
+    @Test
+    fun sendsVocabularyAndCalendar() {
+        respondWith(empty)
+        summarize(request.copy(vocabulary = listOf("Contoso", "Kyndryl")))
+        val text = sentBody().message(1)
+        assertTrue("Známá jména a pojmy: Contoso, Kyndryl" in text)
+        assertTrue("pátek 2026-12-18" in text && "úterý 2026-12-22" in text && "čtvrtek 2026-12-31" in text)
+    }
+
+    /** Skupinový hovor: ostatní účastníci se nesmějí slít do jednoho člověka se jménem schůzky. */
+    @Test
+    fun groupCallKeepsParticipantsApart() {
+        respondWith(empty)
+        summarize(request.copy(phrases = listOf(true to "Ahoj.", false to "Čau.", false to "Zdravím."), voices = listOf(null, 1, 2)))
+        val text = sentBody().message(1)
+        assertTrue(text, "0. Já: Ahoj.\n1. Mluvčí 1: Čau.\n2. Mluvčí 2: Zdravím." in text)
+        assertTrue("víc účastníků" in text)
     }
 }

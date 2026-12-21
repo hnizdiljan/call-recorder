@@ -48,7 +48,7 @@ val CallEntity.qualityWarning: String?
     get() = when {
         silentWarning && SilenceDetector.isMostlySilent(levelsCsv?.parseLevelsCsv().orEmpty()) -> "V nahrávce není zvuk"
         onlyMyVoice -> "Hovor přes Bluetooth, v nahrávce jste slyšet jen vy"
-        headsetWarning -> "Hovor přes sluchátka, druhá strana nejspíš chybí"
+        headsetWarning -> "Hovor přes sluchátka, ${contactName ?: "druhá strana"} v nahrávce nejspíš chybí"
         else -> null
     }
 

@@ -30,6 +30,13 @@ val SetupItem.permission: String?
         SetupItem.ACCESSIBILITY, SetupItem.BATTERY -> null
     }
 
+/**
+ * Povolení, na která se Android už znovu nezeptá: po žádosti zůstala odepřená a [rationale]
+ * (shouldShowRequestPermissionRationale) vrací false. Povolit jdou jen v nastavení telefonu.
+ */
+fun blockedItems(results: Map<String, Boolean>, rationale: (String) -> Boolean): Set<SetupItem> =
+    SetupItem.entries.filterTo(mutableSetOf()) { item -> item.permission?.let { results[it] == false && !rationale(it) } == true }
+
 class SetupChecker(private val context: Context) {
     fun check(): SetupStatus {
         val done = SetupItem.entries.filter { item ->

@@ -16,8 +16,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +34,7 @@ import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.Badge
+import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
 import cz.hnizdil.callrecorder.ui.components.Panel
@@ -59,6 +63,10 @@ fun downloadLine(state: DownloadState): String = when {
     else -> "Čeká na Wi-Fi"
 }
 
+/** Co smazání modelu znamená; [chosen] = přepisuje se právě jím. */
+fun deleteModelText(model: LocalModel, chosen: Boolean): String =
+    (if (chosen) "Přepis v telefonu bez něj nepůjde. " else "") + "Znovu se stáhne ${sizeLabel(model.bytes)}."
+
 /** Výběr a stažení modelu pro přepis přímo v telefonu. */
 @Composable
 fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
@@ -67,15 +75,18 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
     val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
     val context = LocalContext.current
     val store = container.modelStore
-    // Stav souborů se mění s každým stahováním; čte se znovu, když se změní.
-    val ready = remember(downloads) { LocalModels.all.filter(store::isReady).map { it.id }.toSet() }
-    val free = remember(downloads) { store.freeBytes() }
+    var deletions by remember { mutableIntStateOf(0) }
+    var deleting by remember { mutableStateOf<LocalModel?>(null) }
+    // Stav souborů se mění stahováním a mazáním; smazání hotového modelu se ve stahováních neprojeví.
+    val ready = remember(downloads, deletions) { LocalModels.all.filter(store::isReady).map { it.id }.toSet() }
+    val free = remember(downloads, deletions) { store.freeBytes() }
     val ram = remember { context.totalRam() }
-    val partial = remember(downloads) { LocalModels.all.associate { it.id to store.downloadedBytes(it) } }
+    val partial = remember(downloads, deletions) { LocalModels.all.associate { it.id to store.downloadedBytes(it) } }
     FormPage("Přepis v telefonu", onBack) {
         Explanation(
-            "Model se stáhne jednou a pak přepisuje zdarma a bez internetu. Nahrávky telefon neopustí. " +
-                "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech. Shrnutí a úkoly připraví jen připojený Azure.",
+            "Model se stáhne jednou a pak přepisuje zdarma a bez internetu. ${inPhonePrivacy(settings)} " +
+                "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech." +
+                if (settings.isConfigured) "" else " Shrnutí a úkoly připraví jen připojený Azure.",
         )
         Explanation("Stahuje se jen přes Wi-Fi. Přepis hovoru trvá několik minut a víc vybíjí baterii.", Modifier.padding(top = 8.dp))
         Column(Modifier.selectableGroup().padding(top = 8.dp)) {
@@ -89,9 +100,15 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
                     onSelect = { scope.launch { container.azureStore.update { it.copy(transcriptService = TranscriptService.LOCAL, localModel = model.id) } } },
                     onDownload = { container.modelDownloads.start(model) },
                     onCancel = { container.modelDownloads.cancel(model) },
-                    onDelete = { container.modelDownloads.delete(model) },
+                    onDelete = { deleting = model },
                 )
             }
+        }
+    }
+    deleting?.let { model ->
+        ConfirmDialog("Smazat model?", deleteModelText(model, settings.localModel == model.id), "Smazat", onDismiss = { deleting = null }) {
+            container.modelDownloads.delete(model)
+            deletions++
         }
     }
 }

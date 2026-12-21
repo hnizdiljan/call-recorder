@@ -3,8 +3,10 @@ package cz.hnizdil.callrecorder.recording
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +50,37 @@ class RecordingNotificationsTest {
         notifications.showBackupProblem("Na Google Disku není volné místo")
         assertEquals("Na Google Disku není volné místo", shown().single().extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         notifications.showBackupProblem(null)
+        assertTrue(shown().isEmpty())
+    }
+
+    private fun title() = shown().single().extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+    private fun tap(action: String) = DiscardReceiver().onReceive(context, Intent(action))
+
+    /** Jedno klepnutí omylem nesmí nahrávku zahodit. */
+    @Test
+    fun discardAsksFirst() {
+        notifications.showRecording(1)
+        val id = manager.activeNotifications.single().id
+        assertEquals(listOf("Zahodit"), shown().single().actions.map { it.title.toString() })
+
+        tap(DiscardReceiver.ASK)
+        assertEquals("Opravdu zahodit nahrávku?", title())
+        assertEquals("stejné upozornění drží službu v popředí", id, manager.activeNotifications.single().id)
+        val (discard, keep) = shown().single().actions
+        assertEquals(listOf("Zahodit", "Nahrávat dál"), listOf(discard, keep).map { it.title.toString() })
+        assertTrue(discard.isAuthenticationRequired)
+        assertFalse(keep.isAuthenticationRequired)
+
+        tap(DiscardReceiver.KEEP)
+        assertEquals("Nahrávám hovor", title())
+        notifications.hideRecording()
+    }
+
+    @Test
+    fun questionDoesNotOutliveTheCall() {
+        notifications.showRecording(1)
+        notifications.hideRecording()
+        tap(DiscardReceiver.ASK)
         assertTrue(shown().isEmpty())
     }
 

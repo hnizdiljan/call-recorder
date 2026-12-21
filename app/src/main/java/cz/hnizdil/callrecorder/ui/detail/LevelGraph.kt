@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.recording.LevelMeter
 import cz.hnizdil.callrecorder.recording.SilenceDetector
@@ -17,7 +19,8 @@ import cz.hnizdil.callrecorder.recording.SilenceDetector
 fun LevelGraph(levels: List<Int>, modifier: Modifier = Modifier) {
     val loud = MaterialTheme.colorScheme.primary
     val quiet = MaterialTheme.colorScheme.outlineVariant
-    Canvas(modifier.fillMaxWidth().height(64.dp)) {
+    val silent = levels.count { it < SilenceDetector.SILENT_DBFS }
+    Canvas(modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = "Hlasitost nahrávky: ${levels.size - silent} s zvuku, $silent s ticha" }) {
         if (levels.isEmpty()) return@Canvas
         val barWidth = size.width / levels.size
         val floor = LevelMeter.FLOOR_DBFS.toFloat()

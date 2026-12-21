@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
+import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
@@ -58,7 +59,7 @@ data class CallListItem(
     val statusLabel: String?,
     val warning: String?,
     val failed: Boolean,
-    /** Nepovedený krok jde zopakovat; hovor bez zvuku ne. */
+    /** Nepovedený krok jde zopakovat; hovor bez zvuku ne a odeslání soukromého se potvrzuje až v detailu. */
     val canRetry: Boolean,
     val openTasks: Int,
     /** Je z čeho nakreslit proužek rozhovoru. */
@@ -71,17 +72,17 @@ data class CallDaySection(val dayLabel: String, val items: List<CallListItem>)
 
 fun groupCalls(
     calls: List<CallEntity>, today: LocalDate, zone: ZoneId, titles: Map<Long, String> = emptyMap(), openTasks: Map<Long, Int> = emptyMap(),
-    transcribes: Boolean = true,
+    transcribes: Boolean = true, inPhone: Boolean = false,
 ): List<CallDaySection> =
     calls.sortedByDescending { it.startedAt }
         .groupBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
-        .map { (day, dayCalls) -> CallDaySection(dayLabel(day, today), dayCalls.map { it.toItem(zone, titles[it.id], openTasks[it.id] ?: 0, transcribes) }) }
+        .map { (day, dayCalls) -> CallDaySection(dayLabel(day, today), dayCalls.map { it.toItem(zone, titles[it.id], openTasks[it.id] ?: 0, transcribes, inPhone) }) }
 
 /** Bez přepisů nepovedený přepis nikoho nezajímá. */
 private fun CallEntity.failed(transcribes: Boolean) = status == CallStatus.FAILED ||
     transcribes && (transcriptStatus == StepStatus.FAILED || transcriptStatus == StepStatus.DONE && summaryStatus == StepStatus.FAILED)
 
-private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int, transcribes: Boolean) = CallListItem(
+private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int, transcribes: Boolean, inPhone: Boolean) = CallListItem(
     id = id,
     title = who,
     time = timeLabel(startedAt, zone),
@@ -94,11 +95,12 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     // Přímý záznam ukáže, kdo kdy mluvil, i bez přepisu.
     hasStrip = transcriptStatus == StepStatus.DONE || micMode == MicMode.DIRECT && status == CallStatus.RECORDED && audioPath != null,
     failed = failed(transcribes),
-    canRetry = failed(transcribes) && (status != CallStatus.FAILED || wavPath != null),
+    canRetry = if (status == CallStatus.FAILED) wavPath != null else failed(transcribes) && !(mustNotLeave && !(inPhone && transcriptStatus == StepStatus.FAILED)),
     statusLabel = when (status) {
         CallStatus.RECORDING -> "Nahrává se"
         CallStatus.FINALIZING -> "Zpracovává se"
-        CallStatus.FAILED -> "Chyba"
+        // Co se stalo, říká varování pod jménem.
+        CallStatus.FAILED -> "Chyba".takeIf { errorMessage == null }
         CallStatus.RECORDED -> if (!transcribes) "Jen v telefonu".takeIf { localOnly } else when (transcriptStatus) {
             StepStatus.NONE -> if (localOnly) "Jen v telefonu" else null
             StepStatus.QUEUED -> "Čeká na přepis"
@@ -162,7 +164,7 @@ class CallListViewModel(
             val open = counts.associate { it.callId to it.count }
             val shown = calls.filter { (found == null || it.id in found) && (!withTasks || it.id in open) }
             CallListState(
-                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open, azure.transcribes),
+                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open, azure.transcribes, azure.transcribesLocally),
                 filtered = found != null || withTasks,
             )
         }

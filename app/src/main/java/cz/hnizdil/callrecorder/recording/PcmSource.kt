@@ -4,6 +4,8 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 
 /** Postupně čtený 16bitový zvuk; u více kanálů jsou vzorky prokládané. */
 interface PcmSource : Closeable {
@@ -12,6 +14,14 @@ interface PcmSource : Closeable {
 
     /** Naplní [buf] od začátku a vrátí počet vzorků (násobek [channels]); 0 = konec. */
     fun read(buf: ShortArray): Int
+}
+
+/** Čtení skončí, jakmile systém úlohu [job] zastaví; kodek by jinak běžel dál vedle nového pokusu. */
+fun PcmSource.whileActive(job: Job): PcmSource = object : PcmSource by this {
+    override fun read(buf: ShortArray): Int {
+        job.ensureActive()
+        return this@whileActive.read(buf)
+    }
 }
 
 /** Zvuk z WAV souboru, který vytvořil [WavWriter]. */

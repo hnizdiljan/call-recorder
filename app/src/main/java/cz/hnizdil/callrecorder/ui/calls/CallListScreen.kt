@@ -122,7 +122,8 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                 if (loaded.filtered) {
                     EmptyState(AppIcons.Search, "Nic se nenašlo", "Zkuste jiné slovo nebo vypněte filtr.")
                 } else {
-                    EmptyState(AppIcons.Phone, "Zatím žádné hovory", "Až dotelefonujete, nahrávka se tu sama objeví.")
+                    val ready = problem?.page != SettingsPage.PHONE
+                    EmptyState(AppIcons.Phone, "Zatím žádné hovory", if (ready) "Až dotelefonujete, nahrávka se tu sama objeví." else "Nejdřív dokončete nastavení telefonu, pak se hovory nahrají samy.")
                 }
             }
             loaded.sections.forEach { section ->

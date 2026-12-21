@@ -49,32 +49,42 @@ data class Progress(val text: String, val working: Boolean = false, val failed: 
 
 enum class Action(val label: String) {
     TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_ONLY("Přepsat"), TRANSCRIBE_PRIVATE("Přesto přepsat a shrnout"), SUMMARIZE("Shrnout"), SUMMARIZE_PRIVATE("Přesto shrnout"),
-    RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu")
+    RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu"), SET_UP("Nastavit přepis")
 }
+
+/** Co přesně odejde z telefonu, když uživatel povolí zpracování soukromého hovoru. */
+fun sendingText(action: Action, gemini: Boolean): String = when {
+    action == Action.SUMMARIZE_PRIVATE -> "Text přepisu se pošle do Azure ke shrnutí."
+    gemini -> "Nahrávka se pošle Googlu k přepsání a text přepisu do Azure ke shrnutí."
+    else -> "Nahrávka se pošle do Azure k přepsání a shrnutí."
+} + " Vrátit to nejde."
 
 /** Null, když je hovor hotový. */
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
-    summarizes: Boolean = true, waitsForCharger: Boolean = false, waitsForModel: Boolean = false,
+    summarizes: Boolean = true, waitsForCharger: Boolean = false, canTranscribe: Boolean = true,
 ): Progress? {
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
         CallStatus.FINALIZING -> Progress("Nahrávka se připravuje", working = true)
         else -> null // chybu nahrávky ukazuje hlavička
     }
+    // Bez připojené služby nebo modelu by každé tlačítko skončilo chybou.
+    val setUp = if (inPhone) "Pro přepis stáhněte model do telefonu nebo připojte Azure." else "Pro přepis připojte Azure nebo stáhněte model do telefonu."
     if (!transcribes) return Progress("Hovor zůstává jen v telefonu").takeIf { call.localOnly }
     return when {
         call.transcriptStatus == StepStatus.QUEUED ->
             Progress(
                 call.transcriptError?.let { "$it, zkusím to znovu" }
                     ?: when {
-                        inPhone && waitsForModel -> "Přepíše se, až se stáhne model"
+                        inPhone && !canTranscribe -> "Přepíše se, až se stáhne model"
                         inPhone && waitsForCharger -> "Přepíše se, až bude telefon nabíjet"
                         else -> "Čeká na přepis"
                     },
-                working = true,
+                working = canTranscribe, action = if (canTranscribe) null else Action.SET_UP,
             )
         call.transcriptStatus == StepStatus.RUNNING -> Progress("Přepisuje se", working = true)
+        call.transcriptStatus == StepStatus.FAILED && !canTranscribe -> Progress(setUp, failed = true, action = Action.SET_UP)
         call.transcriptStatus == StepStatus.FAILED ->
             Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = if (call.mustNotLeave && !inPhone) Action.TRANSCRIBE_PRIVATE else Action.RETRY_TRANSCRIPT)
         call.summaryStatus == StepStatus.QUEUED ->
@@ -87,6 +97,7 @@ fun progress(
         hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
         // Přepis v telefonu hovor nikam neposílá, varování by nedávalo smysl.
+        !canTranscribe -> Progress(setUp, action = Action.SET_UP)
         call.localOnly && !inPhone -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
         else -> Progress("Hovor zatím není přepsaný", action = if (summarizes && !call.mustNotLeave) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
     }
@@ -94,14 +105,15 @@ fun progress(
 
 fun LazyListScope.state(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
-    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, waitsForModel: Boolean = false,
+    onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, canTranscribe: Boolean = true,
+    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {},
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning)
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, waitsForModel) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -110,8 +122,13 @@ fun LazyListScope.state(
             if (now.failed) Warning(now.text) else Text(now.text, style = MaterialTheme.typography.bodyLarge)
             if (now.working) LinearProgressIndicator(Modifier.fillMaxWidth())
             now.action?.let { action ->
-                val transcribes = action !in listOf(Action.SUMMARIZE, Action.SUMMARIZE_PRIVATE, Action.RETRY_SUMMARY)
-                Button(if (transcribes) onTranscribe else onSummarize) { Text(action.label) }
+                val run: () -> Unit = when (action) {
+                    Action.SET_UP -> onSetUp
+                    Action.TRANSCRIBE_PRIVATE, Action.SUMMARIZE_PRIVATE -> { { onPrivate(action) } }
+                    Action.SUMMARIZE, Action.RETRY_SUMMARY -> onSummarize
+                    Action.TRANSCRIBE, Action.TRANSCRIBE_ONLY, Action.RETRY_TRANSCRIPT -> onTranscribe
+                }
+                Button(run) { Text(action.label) }
             }
         }
     }
@@ -185,7 +202,8 @@ fun LazyListScope.transcript(
         ) {
             if (changedSpeaker) Text(
                 if (phrase.isMe) "Já" else who, style = MaterialTheme.typography.bodyLarge,
-                color = if (phrase.isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                // Na podbarvené větě by základní modrá měla málo kontrastu.
+                color = if (!phrase.isMe) MaterialTheme.colorScheme.tertiary else if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
             )
             Text(
                 phrase.shownText, style = MaterialTheme.typography.bodyLarge,

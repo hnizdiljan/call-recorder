@@ -195,7 +195,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                             selected = route == item.route, onClick = { nav.goTop(item.route) },
                             icon = { Icon(item.icon, null) }, label = { Text(item.label, style = MaterialTheme.typography.bodySmall) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = scheme.primary, selectedTextColor = scheme.primary, indicatorColor = scheme.surface,
+                                selectedIconColor = scheme.onPrimaryContainer, selectedTextColor = scheme.onPrimaryContainer, indicatorColor = scheme.primaryContainer,
                                 unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant,
                             ),
                         )
@@ -236,7 +236,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
-                key(id) { CallDetailScreen(vm, at, onOpenPerson = { nav.navigate("person/$id") }, onOpenModels = { open(SettingsPage.MODELS) }, onBack = ::back) }
+                key(id) { CallDetailScreen(vm, at, onOpenPerson = { nav.navigate("person/$id") }, onOpenModels = { open(SettingsPage.MODELS) }, onSetUp = { open(SettingsPage.PROCESSING) }, onBack = ::back) }
             }
             composable("person/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable

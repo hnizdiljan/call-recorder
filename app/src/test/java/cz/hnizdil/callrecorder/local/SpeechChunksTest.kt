@@ -81,4 +81,15 @@ class SpeechChunksTest {
         val hum = FloatArray(10 * rate) { (0.002 * sin(2 * PI * 50 * it / rate)).toFloat() }
         assertTrue(SpeechChunks.split(hum).isEmpty())
     }
+
+    /** Dlouhá řeč bez pauzy se dělí v nejtišším místě ke konci okna, ne uprostřed slova. */
+    @Test
+    fun longSpeechIsCutAtTheQuietestPlace() {
+        val db = DoubleArray(40 * 50) { -20.0 }
+        for (i in 1_100..1_110) db[i] = -34.0 // 22. sekunda: jen krátké ztišení
+        val chunks = SpeechChunks.split(db)
+        assertEquals(1_105.0, chunks[0].end / 320.0, 6.0)
+        assertEquals(chunks[0].end, chunks[1].start)
+        assertTrue(chunks.all { it.end - it.start <= 25 * 16_000 })
+    }
 }

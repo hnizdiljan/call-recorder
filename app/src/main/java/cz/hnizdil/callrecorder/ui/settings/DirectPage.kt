@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -36,6 +38,7 @@ import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.PhoneCheck
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
@@ -104,6 +107,7 @@ private fun AutoStartDialog(onTurnOn: () -> Unit, onDecline: () -> Unit) = Alert
         Text(
             "Po restartu telefonu a po přepnutí USB se přímý záznam vypne. Na Wi-Fi, kde už běžel, ho aplikace může znovu spustit automaticky. " +
                 "Dostane k tomu právo měnit nastavení telefonu a na pár vteřin zapne bezdrátové ladění.",
+            Modifier.verticalScroll(rememberScrollState()),
         )
     },
     confirmButton = { TextButton(onTurnOn) { Text("Zapnout") } },
@@ -166,7 +170,12 @@ private fun Running(
             Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit znovu") }
         }
     }
-    TextButton(onTurnOff, Modifier.padding(horizontal = 8.dp)) { Text("Vypnout přímý záznam", color = MaterialTheme.colorScheme.error) }
+    var turningOff by remember { mutableStateOf(false) }
+    TextButton({ turningOff = true }, Modifier.padding(horizontal = 8.dp)) { Text("Vypnout přímý záznam", color = MaterialTheme.colorScheme.error) }
+    if (turningOff) ConfirmDialog(
+        "Vypnout přímý záznam?", "Hovory se budou nahrávat jen mikrofonem, takže druhá strana může být hůř slyšet; znovu ho zprovozníte průvodcem na této stránce.",
+        "Vypnout", onDismiss = { turningOff = false }, onConfirm = onTurnOff,
+    )
 }
 
 @Composable

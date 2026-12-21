@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import cz.hnizdil.callrecorder.data.CallDao
@@ -94,6 +95,13 @@ class CallerCard(private val service: AccessibilityService) {
             last.tasks.forEach { addView(line(it, 14f, quiet, 2)) }
             contentDescription = (listOf(last.who, last.topic) + last.tasks).joinToString(". ")
             setOnClickListener { hide() }
+            // Čtečka jinak řekne jen „aktivujete dvojitým klepnutím“.
+            setAccessibilityDelegate(object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Zavřít"))
+                }
+            })
         }
         return LinearLayout(service).apply {
             setPadding(dp(16), 0, dp(16), 0)

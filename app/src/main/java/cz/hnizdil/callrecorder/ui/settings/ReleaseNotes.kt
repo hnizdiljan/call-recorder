@@ -10,7 +10,7 @@ val RELEASES = listOf(
     Release(
         "0.9.0", LocalDate.of(2026, 12, 20),
         listOf(
-            "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí, Přepis v telefonu si stáhnete model.",
+            "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.",
             "Aplikace umí hovory i jen nahrávat, bez připojení ke službám. Zapnete to tamtéž.",
             "Hovor bez přepisu ukáže svůj průběh. Klepnutím si ho pustíte od kteréhokoli místa.",
             "Přepis po stranách se střídá jako skutečný rozhovor, už nejsou za sebou dlouhé bloky každé strany. Starší hovor opravíte v menu hovoru, Přepsat znovu.",
@@ -68,7 +68,7 @@ val RELEASES = listOf(
         listOf(
             "Složku pro zálohu na Google Disku si můžete vybrat.",
             "Hovory, které volaný nepřijal, se neukládají ani nepřepisují.",
-            "Ve shrnutí je jméno z kontaktů místo označení „protistrana“.",
+            "Ve shrnutí je jméno z kontaktů místo obecného označení.",
             "V hovoru nahraném mikrofonem auta se váš hlas už nepřipíše druhé straně.",
             "Světlý a tmavý vzhled, nové ikony a stránka O aplikaci.",
         ),

@@ -10,6 +10,7 @@ import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +30,7 @@ class RecordingFinalizerTest {
     private var onLookup: () -> Unit = {}
     private var lookupError: Exception? = null
     private val rules = mutableMapOf<String?, PrivacyRule>()
+    private val nameRules = mutableMapOf<String?, PrivacyRule>()
     private val encoder = object : AudioEncoder {
         var failWith: Exception? = null
         var onEncode: () -> Unit = {}
@@ -67,7 +69,7 @@ class RecordingFinalizerTest {
         return buf.copyOf(read(buf))
     }
     private val finalizer by lazy {
-        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, _ -> rules[number] }, { rules.isNotEmpty() }, sideEncoder, { split }, openEnhanced = { wav, direct, sides -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct, sides) }, clock = { 9_999L })
+        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, name -> listOfNotNull(rules[number], nameRules[name]).minOrNull() }, { rules.isNotEmpty() || nameRules.isNotEmpty() }, sideEncoder, { split }, openEnhanced = { wav, direct, sides -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct, sides) }, clock = { 9_999L })
     }
 
     private suspend fun insertCall(wav: File, levels: String?, status: CallStatus = CallStatus.FINALIZING, endedAt: Long? = 61_000L) =
@@ -230,7 +232,7 @@ class RecordingFinalizerTest {
         finalizer.finalize(id)
         val row = dao.getById(id)!!
         assertEquals(CallStatus.FAILED, row.status)
-        assertEquals("Převod zvuku selhal: kodek", row.errorMessage)
+        assertEquals("Převod zvuku se nepovedl (IOException)", row.errorMessage)
         assertTrue(wav.exists())
         assertEquals(wav.path, row.wavPath)
     }
@@ -465,5 +467,54 @@ class RecordingFinalizerTest {
         finalizer.finalize(id, again = true)
         assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
         assertTrue(sides.isEmpty())
+    }
+
+    /** Volal přes WhatsApp, číslo telefon nezná: rozhoduje jméno z oznámení, i když výpis ukazuje jen starší hovor. */
+    @Test
+    fun unrecordedContactFromAppIsDeleted() = runTest {
+        nameRules["Maminka"] = PrivacyRule.NO_RECORD
+        info = CallInfo("+420111", null, CallDirection.INCOMING, certain = false)
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(app = "com.whatsapp", contactName = "Maminka"))
+        finalizer.finalize(id)
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(tmp.root.listFiles().isNullOrEmpty())
+    }
+
+    /** Do hovoru přes WhatsApp se přidal běžný hovor s někým jiným: nahrávka obsahuje oba, nesmí tedy odejít ani se smazat. */
+    @Test
+    fun appCallOverlappedByAnotherStaysInThePhone() = runTest {
+        for (rule in PrivacyRule.entries) {
+            nameRules["Maminka"] = rule
+            info = CallInfo("+420111", "Kolega", CallDirection.INCOMING)
+            val id = insertCall(loudWav("$rule.wav"), "-20,-20")
+            dao.update(dao.getById(id)!!.copy(app = "com.whatsapp", contactName = "Maminka"))
+            finalizer.finalize(id)
+            assertTrue("$rule", dao.getById(id)!!.localOnly)
+        }
+    }
+
+    /** Pravidlo přidané až po hovoru dosavadní nahrávky nemaže; platí to i při opakovaném zpracování. */
+    @Test
+    fun laterRuleDoesNotDeleteOldAppCall() = runTest {
+        nameRules["Maminka"] = PrivacyRule.NO_RECORD
+        info = CallInfo(null, null, CallDirection.UNKNOWN)
+        val id = insertCall(loudWav(), "-20,-20")
+        dao.update(dao.getById(id)!!.copy(app = "com.whatsapp", contactName = "Maminka", localOnly = true))
+        finalizer.finalize(id)
+        assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+    }
+
+    /** Zastavená úloha nesmí dál převádět zvuk na pozadí vedle nového pokusu. */
+    @Test
+    fun cancelledFinalizationStopsReading() = runTest {
+        val wav = loudWav()
+        val id = insertCall(wav, "-20,-20")
+        val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { finalizer.finalize(id) }
+        encoder.onEncode = { job.cancel() }
+        job.join()
+        assertTrue(wav.exists())
+        assertEquals(CallStatus.FINALIZING, dao.getById(id)!!.status)
+        assertTrue("záloha se už nepřevádí", backup.samples.isEmpty())
     }
 }

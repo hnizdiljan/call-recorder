@@ -1,8 +1,6 @@
 package cz.hnizdil.callrecorder.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -31,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -56,6 +52,7 @@ import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Badge
+import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
@@ -164,7 +161,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         SectionTitle("Přepis dělá")
         Column(Modifier.selectableGroup()) {
             ServiceOption(
-                "Azure", "Asi 0,10 USD za hodinu hovoru",
+                "Azure", azureText(settings),
                 selected = settings.activeService == TranscriptService.AZURE, connected = settings.isConfigured,
                 onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
             )
@@ -174,7 +171,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
             )
             ServiceOption(
-                "V telefonu", "Zdarma a bez internetu, ale méně přesné. Nahrávky telefon neopustí.",
+                "V telefonu", "Zdarma a bez internetu, ale méně přesné. ${inPhonePrivacy(settings)}",
                 selected = settings.transcribesLocally, connected = localReady,
                 onSelect = { choose(TranscriptService.LOCAL) }, onConnect = { onOpen(SettingsPage.MODELS) },
                 connectedLabel = "Staženo", connectLabel = "Vybrat model",
@@ -204,12 +201,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 scope.launch { store.update { it.copy(splitSides = on) } }
             }
         }
-        val summary = when {
-            settings.isConfigured -> "Vždy Azure, ${settings.deployment}"
-            settings.transcribesLocally -> "Jen s připojeným Azure, teď se nepřipravují"
-            else -> "Vždy Azure, nepřipojeno"
-        }
-        SettingRow("Shrnutí a úkoly", summary, onClick = { onOpen(SettingsPage.AZURE) })
+        SettingRow("Shrnutí a úkoly", summaryLine(settings), onClick = { onOpen(SettingsPage.AZURE) })
         OlderCalls(container)
     }
 }
@@ -225,34 +217,44 @@ private fun ServiceOption(
     Row(verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, onClick = null)
         Text(name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
-        if (onConnect == null) return@Row
-        if (connected) Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Upravit", role = Role.Button, onClick = onConnect)) { Badge(connectedLabel) }
-        else ActionText(connectLabel, onClick = onConnect)
     }
     Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Pod textem: vedle názvu by se to s velkým písmem nevešlo a klepnutí vedle by přepnulo službu.
+    if (onConnect != null) FlowRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (connected) Badge(connectedLabel)
+        ActionText(if (connected) "Upravit" else connectLabel, onClick = onConnect)
+    }
 }
 
-/** Doplnění přepisů a shrnutí hovorů, které je nemají. Běží na pozadí. */
+/** Doplnění přepisů a shrnutí hovorů, které je nemají. Běží na pozadí; na placené se nejdřív zeptá. */
 @Composable
 private fun OlderCalls(container: AppContainer) {
     val scope = rememberCoroutineScope()
-    val inPhone = container.azureStore.settings.collectAsStateWithLifecycle(null).value?.transcribesLocally == true
+    val settings = container.azureStore.settings.collectAsStateWithLifecycle(null).value
+    val inPhone = settings?.transcribesLocally == true
+    val cost = settings?.let(::olderCallsCost)
     val missing by remember(inPhone) { container.database.summaryDao().observeMissingCount(inPhone) }.collectAsStateWithLifecycle(0)
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val state = message ?: if (missing == 0) "Všechny hovory jsou zpracované." else "${counted(missing, "hovor", "hovory", "hovorů")} bez přepisu nebo shrnutí"
-    SettingRow("Doplnit starší hovory", state, trailing = {
-        if (missing > 0) ActionText("Spustit", enabled = !busy) {
-            busy = true
-            scope.launch {
-                message = when (val count = container.processMissing()) {
-                    null -> if (container.azureStore.current().transcribesLocally) "Nejdřív stáhněte model." else "Nejdřív připojte Azure."
-                    else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. Během několika minut budou hotové."
-                }
-                busy = false
+    var confirming by remember { mutableStateOf(false) }
+    val calls = counted(missing, "hovor", "hovory", "hovorů")
+    val state = message ?: if (missing == 0) "Všechny hovory jsou zpracované." else "$calls bez přepisu nebo shrnutí"
+    fun start() {
+        busy = true
+        scope.launch {
+            message = when (val count = container.processMissing()) {
+                null -> if (container.azureStore.current().transcribesLocally) "Nejdřív stáhněte model." else "Nejdřív připojte Azure."
+                else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. Během několika minut budou hotové."
             }
+            busy = false
         }
+    }
+    SettingRow("Doplnit starší hovory", state, trailing = {
+        if (missing > 0) ActionText("Spustit", enabled = !busy) { if (cost != null) confirming = true else start() }
     })
+    if (confirming && cost != null) ConfirmDialog("Doplnit $calls?", cost, "Doplnit", onDismiss = { confirming = false }, danger = false) { start() }
 }
 
 /** Údaje, které pomáhají přepisu a shrnutí. Ukládají se samy při psaní. */
@@ -273,11 +275,11 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
         OutlinedTextField(
             name, { text -> name = text; save { it.copy(userName = text.trim()) } },
             Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), label = { Text("Moje jméno") }, singleLine = true,
-            supportingText = { Text("Shrnutí pak pozná, kdy se mluví o vás.") },
+            supportingText = { Text("Shrnutí pak pozná, kdy se mluví o vás, a přepis jméno nezkomolí.") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
         )
         SectionTitle("Slovník")
-        Explanation("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službě, která hovory přepisuje.")
+        Explanation("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují.")
         OutlinedTextField(
             word, { word = it }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp),
             label = { Text("Nový pojem") }, singleLine = true,

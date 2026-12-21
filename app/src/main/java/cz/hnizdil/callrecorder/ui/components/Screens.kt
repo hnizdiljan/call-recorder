@@ -86,15 +86,24 @@ fun Panel(modifier: Modifier = Modifier, selected: Boolean = false, content: @Co
     border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
 ) { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), content = content) }
 
-/** Zaoblený přepínací štítek nad seznamem. */
+/**
+ * Zaoblený přepínací štítek nad seznamem. Bez [alert] je to volba a vybraná má fajfku, ať ji nerozliší jen barva;
+ * s [alert] je to stav, který říká sám text, a true ho ukáže jako varování.
+ */
 @Composable
-fun Pill(text: String, checked: Boolean, alert: Boolean = false, onClick: () -> Unit) {
+fun Pill(text: String, checked: Boolean, alert: Boolean? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         checked = checked, onCheckedChange = { onClick() }, shape = CircleShape,
-        color = when { alert -> scheme.errorContainer; checked -> scheme.primaryContainer; else -> scheme.surfaceContainer },
-        contentColor = when { alert -> scheme.onErrorContainer; checked -> scheme.onPrimaryContainer; else -> scheme.onSurfaceVariant },
-    ) { Text(text, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), style = MaterialTheme.typography.bodyMedium) }
+        color = when { alert == true -> scheme.errorContainer; checked -> scheme.primaryContainer; else -> scheme.surfaceContainer },
+        contentColor = when { alert == true -> scheme.onErrorContainer; checked -> scheme.onPrimaryContainer; else -> scheme.onSurfaceVariant },
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Nižší než řádek textu, takže štítek výšku nemění.
+            if (checked && alert == null) Icon(AppIcons.Check, null, Modifier.padding(end = 6.dp).size(16.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 /** Stav v zaobleném štítku. */

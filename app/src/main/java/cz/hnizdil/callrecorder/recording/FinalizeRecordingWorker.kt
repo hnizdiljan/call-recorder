@@ -22,7 +22,7 @@ class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : Coroutin
             if (runAttemptCount < 3) {
                 Result.retry()
             } else {
-                runCatching { finalizer.markFailed(callId, "Zpracování nahrávky selhalo: ${e.message}") }
+                runCatching { finalizer.markFailed(callId, "Zpracování nahrávky se nepovedlo (${e.javaClass.simpleName})") }
                 Result.failure()
             }
         }

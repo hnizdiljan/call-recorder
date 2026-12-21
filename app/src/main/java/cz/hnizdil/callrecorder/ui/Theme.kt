@@ -21,9 +21,10 @@ import androidx.compose.ui.unit.sp
  * (a zároveň všechno, na co se dá klepnout), zelená druhá strana.
  */
 private val Light = lightColorScheme(
-    primary = Color(0xFF2F6FD6), onPrimary = Color.White,
+    // Čitelná i jako text na šedé kartě: 4,7 : 1.
+    primary = Color(0xFF2968CE), onPrimary = Color.White,
     primaryContainer = Color(0xFFE4EEFC), onPrimaryContainer = Color(0xFF1F5FC4),
-    secondary = Color(0xFF2F6FD6), onSecondary = Color.White,
+    secondary = Color(0xFF2968CE), onSecondary = Color.White,
     secondaryContainer = Color(0xFFE4EEFC), onSecondaryContainer = Color(0xFF1B1B1A),
     tertiary = Color(0xFF2C7A45), onTertiary = Color.White,
     background = Color.White, onBackground = Color(0xFF1B1B1A),

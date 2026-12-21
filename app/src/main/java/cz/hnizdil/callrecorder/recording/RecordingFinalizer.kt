@@ -10,6 +10,8 @@ import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 
 /**
  * Dokončí nahrávku po hovoru: oprava WAV, upravené M4A pro přehrávání a přepis, bezztrátová
@@ -88,7 +90,7 @@ class RecordingFinalizer(
             dao.update(
                 call.copy(
                     endedAt = endedAt, levelsCsv = levels.toLevelsCsv(), status = CallStatus.FAILED,
-                    errorMessage = "Převod zvuku selhal: ${e.message}",
+                    errorMessage = "Převod zvuku se nepovedl (${e.javaClass.simpleName})",
                 ),
             )
             return
@@ -103,21 +105,23 @@ class RecordingFinalizer(
     }
 
     /** Převede upravený zvuk; když úprava selže, použije původní. */
-    private fun encodeForListening(wav: File, m4a: File, direct: Boolean, sides: SideMixer.Analysis?) {
+    private suspend fun encodeForListening(wav: File, m4a: File, direct: Boolean, sides: SideMixer.Analysis?) {
+        val job = currentCoroutineContext().job
         try {
-            openEnhanced(wav, direct, sides).use { encoder.encode(it, m4a) }
+            openEnhanced(wav, direct, sides).use { encoder.encode(it.whileActive(job), m4a) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            MonoSource(WavSource(wav)).use { encoder.encode(it, m4a) }
+            MonoSource(WavSource(wav)).use { encoder.encode(it.whileActive(job), m4a) }
         }
     }
 
     /** Strany zvlášť jen zpřesňují přepis; když se nepovedou obě, přepíše se společná nahrávka. */
     private suspend fun encodeSides(wav: File, analysis: SideMixer.Analysis?) {
         val sides = storage.sidesFor(wav)
+        val job = currentCoroutineContext().job
         try {
-            if (splitSides()) sides.forEachIndexed { channel, file -> SpeechEnhancer.openSide(wav, channel, analysis).use { sideEncoder.encode(it, file) } }
+            if (splitSides()) sides.forEachIndexed { channel, file -> SpeechEnhancer.openSide(wav, channel, analysis).use { sideEncoder.encode(it.whileActive(job), file) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -126,8 +130,9 @@ class RecordingFinalizer(
     }
 
     /** Bezztrátová záloha původního zvuku; když FLAC nejde vytvořit, zůstane zálohou samotný WAV. */
-    private fun backUp(wav: File, flac: File): File = try {
-        WavSource(wav).use { backupEncoder.encode(it, flac) }
+    private suspend fun backUp(wav: File, flac: File): File = try {
+        val job = currentCoroutineContext().job
+        WavSource(wav).use { backupEncoder.encode(it.whileActive(job), flac) }
         flac
     } catch (e: CancellationException) {
         throw e
@@ -155,6 +160,8 @@ class RecordingFinalizer(
         if (phoneNumber != null) copy(
             contactName = contactName ?: info.contactName.takeIf { info.number != null && sameNumber(info.number, phoneNumber) }, direction = info.direction,
         )
+        // Nejistý záznam je nejspíš předchozí běžný hovor; jméno z oznámení aplikace nesmí přepsat.
+        else if (app != null && contactName != null && !info.certain) this
         else copy(phoneNumber = info.number, contactName = info.contactName, direction = info.direction)
 
     /**
@@ -163,6 +170,12 @@ class RecordingFinalizer(
      * u kterého se neví, s kým byl, pokud nějaká pravidla jsou.
      */
     private suspend fun privacy(call: CallEntity, info: CallInfo?): PrivacyRule? {
+        // U hovoru z aplikace je číslo neznámé, zato jméno z jejího oznámení platí víc než výpis běžných hovorů.
+        val inApp = if (call.app != null && call.phoneNumber == null) call.contactName?.let { ruleFor(null, it) } else null
+        if (inApp != null) {
+            val joined = info != null && (info.certain && info.number != null || info.others.isNotEmpty())
+            return if (inApp == PrivacyRule.NO_RECORD && !call.localOnly && !joined) inApp else PrivacyRule.LOCAL_ONLY
+        }
         val rule = if (call.phoneNumber != null) ruleFor(call.phoneNumber, call.contactName) else info?.let { ruleFor(it.number, it.contactName) }
         return when {
             // Opakovaný pokus už má číslo z výpisu uložené; jednou nejistý hovor zůstává nejistý.

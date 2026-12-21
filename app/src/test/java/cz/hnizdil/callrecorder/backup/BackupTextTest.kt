@@ -7,6 +7,7 @@ import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.time.ZoneId
@@ -27,6 +28,16 @@ class BackupTextTest {
         assertEquals("2026-12-18 13-26 A-B- -C-", backupName(call("A/B: \"C?"), zone))
         assertEquals("2026-12-18 13-26 +420777", backupName(call(null, "+420777"), zone))
         assertEquals("2026-12-18 13-26 Skryté číslo", backupName(call(null), zone))
+    }
+
+    /** Zálohu na Disku mohl někdo upravit; vadný termín nebo hlasitost nesmí po obnovení shodit seznam hovorů a úkolů. */
+    @Test
+    fun damagedBackupIsRepaired() {
+        val text = """{"startedAt":1,"silent":true,"levels":"x,-20","tasks":[{"text":"A","due":"zítra","time":"9:00"},{"text":"B","due":"2026-12-21","time":"xx"}]}"""
+        val backup = CallBackup.parse(text)!!
+        assertEquals(listOf(null, "2026-12-21"), backup.tasks.map { it.due })
+        assertEquals(listOf<String?>(null, null), backup.tasks.map { it.time })
+        assertEquals(listOf(-20), backup.levels!!.parseLevelsCsv())
     }
 
     @Test

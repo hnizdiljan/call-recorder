@@ -27,13 +27,14 @@ interface Assistant {
 class AzureAssistant(http: AzureHttp) : Assistant {
     private val chat = AzureChat(http)
 
+    // Podklady jsou před otázkou: další otázka má stejný začátek a Azure ho z mezipaměti počítá levněji.
     override suspend fun choose(question: Question, index: String, azure: AzureSettings): Lead {
-        val result = chat.ask<LeadAnswer>(azure, CHOOSE, describe(question) + "\n\nHovory:\n" + index, "lead", LEAD_SCHEMA, ERRORS)
+        val result = chat.ask<LeadAnswer>(azure, CHOOSE, "Hovory:\n" + index + "\n\n" + describe(question), "lead", LEAD_SCHEMA, ERRORS)
         return Lead(result.calls, result.words.filter { it.isNotBlank() }, result.answer?.trim()?.ifEmpty { null })
     }
 
     override suspend fun answer(question: Question, transcripts: String, azure: AzureSettings): Reply {
-        val result = chat.ask<ReplyAnswer>(azure, ANSWER, describe(question) + "\n\nPřepisy:\n" + transcripts, "reply", REPLY_SCHEMA, ERRORS)
+        val result = chat.ask<ReplyAnswer>(azure, ANSWER, "Přepisy:\n" + transcripts + "\n\n" + describe(question), "reply", REPLY_SCHEMA, ERRORS)
         return Reply(result.answer.trim(), result.sources.map { Place(it.call, it.sentence) })
     }
 

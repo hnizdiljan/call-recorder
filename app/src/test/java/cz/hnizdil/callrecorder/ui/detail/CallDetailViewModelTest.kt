@@ -27,7 +27,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -53,7 +55,7 @@ class CallDetailViewModelTest {
 
     private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer()) = CallDetailViewModel(
         id, FakeCallDao(), CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
-        requestTranscript = { requested += it }, requestSummary = { summaryRequested += it },
+        requestTranscript = { id, _ -> requested += id }, requestSummary = { id, _ -> summaryRequested += id },
         clearNotifications = { cleared += it },
     )
 
@@ -88,7 +90,7 @@ class CallDetailViewModelTest {
         val runs = kotlinx.coroutines.flow.MutableStateFlow<cz.hnizdil.callrecorder.local.LocalRun?>(null)
         val vm = CallDetailViewModel(
             id, dao, CallStorage(tmp.root), FakeFinalizer(), transcripts, db.summaryDao(),
-            requestTranscript = {}, requestSummary = {}, clearNotifications = {}, runs = runs,
+            requestTranscript = { _, _ -> }, requestSummary = { _, _ -> }, clearNotifications = {}, runs = runs,
         )
         backgroundScope.launch { vm.localRun.collect {} }
         fun run(recording: String) = cz.hnizdil.callrecorder.local.LocalRun(recording, null, 1, 2, true, 0, 0, 0, 0)
@@ -106,7 +108,7 @@ class CallDetailViewModelTest {
         val dao = FakeCallDao()
         val vm = CallDetailViewModel(
             7, dao, CallStorage(tmp.root), FakeFinalizer(), transcripts, db.summaryDao(),
-            requestTranscript = {}, requestSummary = {}, clearNotifications = {},
+            requestTranscript = { _, _ -> }, requestSummary = { _, _ -> }, clearNotifications = {},
         )
         backgroundScope.launch { vm.call.collect {} }
         backgroundScope.launch { vm.missing.collect {} }
@@ -188,11 +190,29 @@ class CallDetailViewModelTest {
         assertEquals("Čeká na přepis", progress(queued, false, false, inPhone = true)!!.text)
     }
 
+    /** Bez Azure i modelu by „Přepsat“ i „Zkusit znovu“ jen dokola končily chybou; tlačítko vede do nastavení. */
+    @Test
+    fun withoutServiceLeadsToSetUp() {
+        val new = call().copy(status = CallStatus.RECORDED)
+        for (status in listOf(StepStatus.NONE, StepStatus.FAILED)) {
+            assertEquals(Action.SET_UP, progress(new.copy(transcriptStatus = status), false, false, canTranscribe = false)?.action)
+        }
+        assertNull("hotový hovor nic nepotřebuje", progress(new.copy(transcriptStatus = StepStatus.DONE), true, true, canTranscribe = false))
+    }
+
+    /** Před odesláním soukromého hovoru musí být jasné, co a komu odejde. */
+    @Test
+    fun sendingNamesTheRecipient() {
+        assertTrue("Googlu" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = true))
+        assertFalse("Googlu" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = false))
+        assertTrue(sendingText(Action.SUMMARIZE_PRIVATE, gemini = true).startsWith("Text přepisu se pošle do Azure"))
+    }
+
     /** Model pro přepis v telefonu ještě není: hovor ve frontě řekne, že čeká na něj. */
     @Test
     fun queuedInPhoneWaitsForModel() {
         val queued = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.QUEUED)
-        assertEquals("Přepíše se, až se stáhne model", progress(queued, false, false, inPhone = true, waitsForModel = true)!!.text)
+        assertEquals("Přepíše se, až se stáhne model", progress(queued, false, false, inPhone = true, canTranscribe = false)!!.text)
     }
 
     /** Opakování nepovedeného shrnutí soukromého hovoru se nejdřív zeptá; obyčejné „Zkusit znovu“ by ho tiše poslalo. */

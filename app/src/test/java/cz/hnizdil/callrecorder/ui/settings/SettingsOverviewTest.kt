@@ -2,12 +2,14 @@ package cz.hnizdil.callrecorder.ui.settings
 
 import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SettingsOverviewTest {
@@ -83,6 +85,45 @@ class SettingsOverviewTest {
         assertEquals("Vypnuté", noticesLine(AppSettings(reminders = false, callerCard = false)))
         assertEquals("Zámek, soukromé kontakty, mazání nahrávek", privacyLine(AppSettings(), 0))
         assertEquals("Zamčená aplikace, 2 soukromé kontakty, mazání nahrávek po roce", privacyLine(AppSettings(locked = true, keepAudioDays = 365), 2))
+    }
+
+    /** Kdo volí službu, musí vědět, kolik stojí a kam data jdou. */
+    @Test
+    fun servicesSayPriceAndWhereDataGo() {
+        assertEquals("Asi 0,10 USD za hodinu hovoru. Nahrávky se posílají do vašeho účtu Azure.", azureText(azure.copy(splitSides = false)))
+        assertTrue("0,20 USD" in azureText(azure))
+        assertEquals("Nahrávky telefon neopustí.", inPhonePrivacy(AzureSettings()))
+        assertTrue("pošle do Azure" in inPhonePrivacy(azure))
+        assertEquals("Vždy Azure, gpt-6.2-sol, asi 0,05–0,10 USD za hodinu hovoru", summaryLine(azure))
+        assertEquals("Vždy Azure, nepřipojeno", summaryLine(AzureSettings()))
+        assertEquals("Jen s připojeným Azure, teď se nepřipravují", summaryLine(AzureSettings(transcriptService = TranscriptService.LOCAL)))
+    }
+
+    @Test
+    fun olderCallsAskOnlyWhenPaid() {
+        assertTrue("0,10 USD" in olderCallsCost(azure)!!)
+        assertTrue("0,19 USD" in olderCallsCost(azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k"))!!)
+        assertNull(olderCallsCost(azure.copy(transcriptService = TranscriptService.LOCAL)))
+        assertNull("bez připojení se nic nespustí", olderCallsCost(AzureSettings()))
+    }
+
+    /** Odebrání klíče Gemini nesmí hovory přepisované v telefonu začít posílat do Azure. */
+    @Test
+    fun removingGeminiKeyKeepsOtherServices() {
+        val gemini = azure.copy(geminiKey = "k")
+        fun after(service: TranscriptService) = gemini.copy(transcriptService = service).withoutGemini()
+        assertEquals("", after(TranscriptService.GEMINI).geminiKey)
+        assertEquals(TranscriptService.AZURE, after(TranscriptService.GEMINI).transcriptService)
+        assertEquals(TranscriptService.LOCAL, after(TranscriptService.LOCAL).transcriptService)
+        assertEquals(TranscriptService.NONE, after(TranscriptService.NONE).transcriptService)
+    }
+
+    @Test
+    fun restoreAndModelTextsAreAccurate() {
+        assertEquals(listOf("Zbývá 1 hovor", "Zbývají 3 hovory", "Zbývá 5 hovorů"), listOf(1, 3, 5).map(::restoreLeftText))
+        val model = LocalModels.all.first()
+        assertEquals("Přepis v telefonu bez něj nepůjde. Znovu se stáhne ${sizeLabel(model.bytes)}.", deleteModelText(model, chosen = true))
+        assertEquals("Znovu se stáhne ${sizeLabel(model.bytes)}.", deleteModelText(model, chosen = false))
     }
 
     @Test

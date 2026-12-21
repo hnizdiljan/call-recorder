@@ -121,4 +121,30 @@ class CallArchiveTest {
         assertTrue(read!!.length < 151_000)
         assertTrue("(zbytek hovoru se nevešel)" in read!! && "Krátký hovor." in read!!)
     }
+
+    /** Odpověď zazněla až ke konci dlouhého hovoru: pošle se okolí nalezeného slova, ne jen začátek. */
+    @Test
+    fun longCallIsReadAroundTheFoundWord() = runTest {
+        val sentence = "Tohle je docela obyčejná dlouhá věta o ničem. ".repeat(4)
+        val texts = Array(1_200) { sentence }.also { it[1_100] = "Ta faktura přijde v úterý." }
+        val jan = call("Jan", *texts)
+        lead = Lead(listOf(jan), listOf("faktur"), null)
+        reply = Reply("V úterý.", listOf(Place(jan, 1_100)))
+        val answer = archive.ask("Kdy přijde faktura?", emptyList())
+        assertTrue("1100. Já: Ta faktura přijde v úterý." in read!!)
+        assertTrue("okolí", "1099. " in read!! && "1101. " in read!!)
+        assertTrue("(část hovoru vynechaná)" in read!!)
+        assertTrue(read!!.length < 151_000)
+        assertEquals(1_100_000L, answer.sources.single().startMs)
+    }
+
+    /** Místo, které krátké hovory nevyužijí, dostane ten dlouhý. */
+    @Test
+    fun unusedSpaceGoesToTheLongCall() = runTest {
+        val sentence = "Tohle je docela obyčejná dlouhá věta o ničem. ".repeat(4)
+        val long = call("Jan", *Array(1_200) { sentence })
+        lead = Lead(listOf(long) + List(5) { call("Petr $it", "Krátký hovor.") }, emptyList(), null)
+        archive.ask("Co?", emptyList())
+        assertTrue("${read!!.length}", read!!.length > 140_000)
+    }
 }

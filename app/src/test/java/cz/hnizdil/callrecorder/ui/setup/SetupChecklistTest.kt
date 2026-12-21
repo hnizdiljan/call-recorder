@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.ui.setup
 
+import android.Manifest
 import android.content.ComponentName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +40,12 @@ class SetupChecklistTest {
         val status = SetupStatus(setOf(SetupItem.MICROPHONE))
         assertEquals(SetupItem.entries.drop(1), status.missing)
         assertFalse(status.isComplete)
+    }
+
+    /** Jen odepřené povolení, na které se Android už nezeptá, vede do nastavení telefonu. */
+    @Test fun blockedAfterFinalDenial() {
+        val results = mapOf(Manifest.permission.RECORD_AUDIO to false, Manifest.permission.READ_CONTACTS to false, Manifest.permission.READ_CALL_LOG to true)
+        assertEquals(setOf(SetupItem.MICROPHONE), blockedItems(results) { it == Manifest.permission.READ_CONTACTS })
     }
 
     @Test fun completeWhenAllDone() =

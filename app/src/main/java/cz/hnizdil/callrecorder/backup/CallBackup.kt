@@ -13,6 +13,8 @@ import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -84,7 +86,15 @@ data class CallBackup(
         )
 
         /** null, když soubor někdo přepsal něčím jiným. */
-        fun parse(text: String): CallBackup? = try { JSON.decodeFromString(serializer(), text) } catch (e: SerializationException) { null }
+        fun parse(text: String): CallBackup? = try { JSON.decodeFromString(serializer(), text).valid() } catch (e: SerializationException) { null }
+
+        /** Soubor na Disku mohl někdo upravit; termín, který není datum, by shodil seznam úkolů při každém otevření. */
+        private fun CallBackup.valid() = copy(
+            tasks = tasks.map { task ->
+                val due = task.due?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
+                task.copy(due = due, time = task.time?.takeIf { due != null && runCatching { LocalTime.parse(it) }.isSuccess })
+            },
+        )
 
         /** Hovor z doby, kdy se ukládala jen nahrávka: s kým byl, prozradí jen jméno souboru. */
         fun fromFileName(startedAt: Long, fileName: String): CallBackup {

@@ -36,6 +36,7 @@ import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.settings.cleanKey
 import cz.hnizdil.callrecorder.settings.normalizeEndpoint
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
@@ -84,6 +85,7 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
     val scope = rememberCoroutineScope()
     val saved = store.settings.collectAsStateWithLifecycle(null).value ?: return
     var key by remember { mutableStateOf("") }
+    var removing by remember { mutableStateOf(false) }
     val problem = if (key.isBlank() && saved.geminiKey.isEmpty()) "Vyplňte klíč" else keyProblem(key)
     FormPage("Gemini", onBack) {
         Explanation("Když Gemini vyberete pro přepis, dostane Google nahrávky hovorů kratších než 15 minut. Aplikace ho žádá, ať je neukládá.")
@@ -99,10 +101,16 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
             check = check,
             success = if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
         )
-        if (saved.geminiKey.isNotEmpty()) TextButton(
-            { scope.launch { store.update { it.copy(geminiKey = "", transcriptService = if (it.transcribes) TranscriptService.AZURE else it.transcriptService) } } }, Modifier.padding(horizontal = 8.dp),
-        ) { Text("Odebrat klíč", color = MaterialTheme.colorScheme.error) }
+        if (saved.geminiKey.isNotEmpty()) TextButton({ removing = true }, Modifier.padding(horizontal = 8.dp)) {
+            Text("Odebrat klíč", color = MaterialTheme.colorScheme.error)
+        }
     }
+    if (removing) ConfirmDialog(
+        "Odebrat klíč?",
+        (if (saved.activeService == TranscriptService.GEMINI) "Hovory pak bude přepisovat Azure" else "Gemini pak nepůjde vybrat pro přepis") +
+            "; klíč se z aplikace smaže a zpátky ho vložíte z Google AI Studia.",
+        "Odebrat", onDismiss = { removing = false },
+    ) { scope.launch { store.update { it.withoutGemini() } } }
 }
 
 private fun keyProblem(key: String): String? =

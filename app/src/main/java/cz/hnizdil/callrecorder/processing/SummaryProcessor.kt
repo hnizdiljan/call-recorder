@@ -21,6 +21,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
+/**
+ * Kdo z ostatních mluví v které větě, když je jich v hovoru víc; prázdné = druhá strana je jeden člověk. Kdo řekl
+ * jen pár slov, je spíš chyba rozpoznání hlasu.
+ */
+private fun participants(phrases: List<PhraseEntity>): List<Int?> {
+    val others = phrases.filter { !it.isMe && it.speaker != null }.groupingBy { it.speaker!! }.eachCount().filterValues { it >= MIN_SENTENCES }.keys
+    if (others.size < 2) return emptyList()
+    val numbers = others.withIndex().associate { (i, speaker) -> speaker to i + 1 }
+    return phrases.map { if (it.isMe) null else numbers[it.speaker] }
+}
+
+private const val MIN_SENTENCES = 3
+
 interface SummaryNotifier {
     fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int)
     fun showSummaryFailed(callId: Long, message: String)
@@ -41,8 +54,12 @@ class SummaryProcessor(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : CallStep {
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
-    suspend fun request(callId: Long) = withContext(NonCancellable) {
-        transcripts.approve(callId)
+    suspend fun request(callId: Long, approve: Boolean = false) = withContext(NonCancellable) {
+        // Shrnutí vždy opouští telefon; soukromý hovor ho dostane, jen když to uživatel výslovně potvrdil.
+        if (calls.getById(callId)?.mustNotLeave == true) {
+            if (!approve) return@withContext
+            transcripts.approve(callId)
+        }
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
             scheduler.enqueue(callId, restart = true)
         }
@@ -80,6 +97,8 @@ class SummaryProcessor(
                 Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
                 summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
                 speakersKnown = speakersKnown(phrases, call.micMode),
+                voices = if (call.app == null) emptyList() else participants(phrases),
+                vocabulary = settings.vocabulary,
             )
             save(call, phrases, summarizer.summarize(request, settings))
             Outcome.DONE

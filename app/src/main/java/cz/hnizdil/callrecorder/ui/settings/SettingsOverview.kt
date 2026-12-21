@@ -56,6 +56,35 @@ fun processingLine(s: AzureSettings, localReady: Boolean = false): String {
     return service + if (s.autoTranscribe) ", hned po hovoru" else ", jen na požádání"
 }
 
+private fun azurePrice(s: AzureSettings) =
+    "asi 0,10 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,20 USD" else ""
+
+private const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
+
+/** Volba Azure: cena a kam nahrávky jdou. */
+fun azureText(s: AzureSettings): String = azurePrice(s).replaceFirstChar(Char::uppercase) + ". Nahrávky se posílají do vašeho účtu Azure."
+
+/** Kam jdou data při přepisu v telefonu; s připojeným Azure z něj odchází aspoň text ke shrnutí. */
+fun inPhonePrivacy(s: AzureSettings): String =
+    if (s.isConfigured) "Nahrávky telefon neopustí, text přepisu se kvůli shrnutí pošle do Azure." else "Nahrávky telefon neopustí."
+
+fun summaryLine(s: AzureSettings): String = when {
+    s.isConfigured -> "Vždy Azure, ${s.deployment}, $SUMMARY_PRICE"
+    s.transcribesLocally -> "Jen s připojeným Azure, teď se nepřipravují"
+    else -> "Vždy Azure, nepřipojeno"
+}
+
+/** Co stojí doplnění starších hovorů; null, když se přepisuje v telefonu nebo se bez připojení nic nespustí. */
+fun olderCallsCost(s: AzureSettings): String? {
+    if (s.transcribesLocally || !s.isConfigured) return null
+    val transcript = if (s.activeService == TranscriptService.GEMINI) "Gemini stojí asi 0,19 USD za hodinu hovoru" else "Azure stojí ${azurePrice(s)}"
+    return "Doplnění je placené. Přepis přes $transcript. Shrnutí stojí $SUMMARY_PRICE."
+}
+
+/** Bez klíče Gemini nejde; přepis v telefonu ani vypnutý přepis se tím nemění. */
+fun AzureSettings.withoutGemini(): AzureSettings =
+    copy(geminiKey = "", transcriptService = if (transcriptService == TranscriptService.GEMINI) TranscriptService.AZURE else transcriptService)
+
 fun backupLine(s: BackupSettings, last: String?): String = when {
     !s.enabled -> "Vypnutá"
     last != null -> "Google Disk, naposledy $last"

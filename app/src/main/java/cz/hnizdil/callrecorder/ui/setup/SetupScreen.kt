@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -68,9 +69,16 @@ fun SetupScreen(onBack: () -> Unit) {
         CallRecorderAccessibilityService.instance?.refreshRegistration()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    val activity = LocalActivity.current
+    // Další žádost o ně by se vrátila bez okna a tlačítko by nic neudělalo.
+    var blocked by remember { mutableStateOf(emptySet<SetupItem>()) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        blocked = blocked + blockedItems(results) { activity?.shouldShowRequestPermissionRationale(it) != false }
+        refresh()
+    }
     fun open(intent: Intent) = context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     val app = Uri.parse("package:${context.packageName}")
+    fun openAppDetails() = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
 
     FormPage("Oprávnění telefonu", onBack) {
         if (status.missing.isNotEmpty()) SectionTitle("Ještě povolte")
@@ -78,14 +86,24 @@ fun SetupScreen(onBack: () -> Unit) {
             if (item == SetupItem.ACCESSIBILITY) {
                 Row(item, done = false)
                 Column(Modifier.padding(start = EDGE, end = EDGE, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("1. V informacích o aplikaci klepněte na ⋮ a zvolte Povolit omezená nastavení.", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton({ open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)) }) { Text("Informace o aplikaci") }
-                    Text("2. V usnadnění zapněte službu Call Recorder.", style = MaterialTheme.typography.bodyMedium)
+                    Text("1. V usnadnění zapněte službu Call Recorder.", style = MaterialTheme.typography.bodyMedium)
                     Button({ open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Otevřít usnadnění") }
+                    // Android volbu v nabídce ⋮ ukáže, až když zapnutí jednou odmítne.
+                    Text(
+                        "2. Když to Android odmítne, v informacích o aplikaci klepněte na ⋮, zvolte Povolit omezená nastavení a službu zapněte znovu.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(::openAppDetails) { Text("Informace o aplikaci") }
                     Text(
                         "Když službu zapnout nejde, vypněte v telefonu rozšířenou ochranu (Advanced Protection).",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            } else if (item in blocked) {
+                Row(item, done = false)
+                Column(Modifier.padding(start = EDGE, end = EDGE, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Android se už znovu nezeptá. Povolte to v Oprávněních.", style = MaterialTheme.typography.bodyMedium)
+                    Button(::openAppDetails) { Text("Otevřít nastavení aplikace") }
                 }
             } else {
                 Row(item, done = false) {
@@ -99,6 +117,10 @@ fun SetupScreen(onBack: () -> Unit) {
         if (status.done.isNotEmpty()) SectionTitle("Hotovo")
         SetupItem.entries.filter { it in status.done }.forEach { Row(it, done = true) }
         if (status.isComplete) Explanation("Telefon je připravený, hovory se nahrají samy.")
+        Explanation(
+            "Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy; často je potřeba druhou stranu informovat nebo mít její souhlas.",
+            Modifier.padding(top = 12.dp),
+        )
     }
 }
 

@@ -70,8 +70,9 @@ object SpeechChunks {
                 continue
             }
             while (e - s > maxFrames) {
-                groups += intArrayOf(s, s + maxFrames)
-                s += maxFrames
+                val cut = quietest(db, s + maxFrames * 4 / 5, s + maxFrames)
+                groups += intArrayOf(s, cut)
+                s = cut
             }
             groups += intArrayOf(s, e)
         }
@@ -89,10 +90,15 @@ object SpeechChunks {
         val length = last[1] - before[0]
         val from = max(before[0] + length * 2 / 5, last[1] - maxFrames)
         val to = min(before[0] + length * 3 / 5, before[0] + maxFrames)
-        val cut = (from..to).minByOrNull { i -> (i - 5..i + 5).sumOf { db[it.coerceIn(db.indices)] } } ?: return
+        if (from > to) return
+        val cut = quietest(db, from, to)
         before[1] = cut
         last[0] = cut
     }
+
+    /** Nejtišší místo mezi rámci [from] a [to], ať řez nepadne doprostřed slova; ze stejně tichých to pozdější. */
+    private fun quietest(db: DoubleArray, from: Int, to: Int): Int =
+        (to downTo from).minBy { i -> (i - 5..i + 5).sumOf { db[it.coerceIn(db.indices)] } }
 
     /** Zesílí tichý úsek (tanh zabrání přebuzení) a přidá okraj ticha, jak to modely čekají. */
     fun prepare(samples: FloatArray): FloatArray {

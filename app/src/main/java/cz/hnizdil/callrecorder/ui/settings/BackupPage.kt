@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -21,6 +23,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -41,6 +46,7 @@ import cz.hnizdil.callrecorder.data.BackupDao
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
@@ -162,6 +168,7 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { viewModel.consentAnswered(it.data) }
     LaunchedEffect(viewModel) { viewModel.consent.collect { launcher.launch(IntentSenderRequest.Builder(it.intentSender).build()) } }
 
+    var disconnecting by remember { mutableStateOf(false) }
     val connected = settings.account.isNotEmpty()
     FormPage("Záloha", onBack) {
         if (connected && settings.enabled) Problem(settings, counts?.failed ?: 0, viewModel)
@@ -182,8 +189,12 @@ fun BackupPage(viewModel: BackupViewModel, onBack: () -> Unit) {
             SwitchRow("Přidat přepis a shrnutí", "Textový soubor vedle nahrávky. Bez něj se při obnově vrátí jen nahrávky.", settings.includeText, viewModel::setIncludeText)
         }
         Explanation("Smazání hovoru v telefonu zálohu nesmaže. Soubory na Disku nejsou šifrované, otevře je každý, kdo má přístup k vašemu účtu.", Modifier.padding(top = 12.dp))
-        TextButton({ viewModel.disconnect() }, Modifier.padding(horizontal = 8.dp)) { Text("Odpojit účet") }
+        TextButton({ disconnecting = true }, Modifier.padding(horizontal = 8.dp)) { Text("Odpojit účet") }
     }
+    if (disconnecting) ConfirmDialog(
+        "Odpojit účet?", "Hovory se přestanou zálohovat, soubory na Disku zůstanou; zálohování obnovíte novým připojením účtu.", "Odpojit",
+        onDismiss = { disconnecting = false },
+    ) { viewModel.disconnect() }
     missing?.let { RestoreDialog(it, settings.wifiOnly, onConfirm = { viewModel.restoreMissing() }, onDismiss = { viewModel.missing.value = null }) }
 }
 
@@ -192,16 +203,18 @@ private fun Restore(settings: BackupSettings, busy: Boolean, viewModel: BackupVi
     SettingRow("Obnovit hovory z Disku", "Doplní do telefonu, co v něm chybí", onClick = { if (!busy) viewModel.checkMissing() })
 } else {
     SettingRow(
-        "Obnovuji hovory z Disku", "Zbývá ${settings.restoreLeft}" + if (settings.wifiOnly) ", stahuje se jen přes Wi-Fi" else "",
+        "Obnovuji hovory z Disku", restoreLeftText(settings.restoreLeft) + if (settings.wifiOnly) ", stahuje se jen přes Wi-Fi" else "",
         trailing = { ActionText("Zastavit") { viewModel.stopRestoring() } },
     )
 }
+
+fun restoreLeftText(left: Int): String = (if (left in 2..4) "Zbývají " else "Zbývá ") + counted(left, "hovor", "hovory", "hovorů")
 
 @Composable
 private fun RestoreDialog(missing: Missing, wifiOnly: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Obnovit hovory z Disku?") },
-    text = { Text(restoreText(missing) + if (wifiOnly) " Stahuje se jen přes Wi-Fi." else "") },
+    text = { Text(restoreText(missing) + if (wifiOnly) " Stahuje se jen přes Wi-Fi." else "", Modifier.verticalScroll(rememberScrollState())) },
     confirmButton = { TextButton(onConfirm) { Text("Obnovit") } },
     dismissButton = { TextButton(onDismiss) { Text("Zrušit") } },
 )
@@ -274,6 +287,6 @@ private fun ComingSoon(name: String, icon: ImageVector) = Panel {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null)
         Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
-        Quiet("Coming soon")
+        Quiet("Připravujeme")
     }
 }

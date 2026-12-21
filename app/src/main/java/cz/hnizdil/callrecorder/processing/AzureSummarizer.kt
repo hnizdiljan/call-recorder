@@ -27,6 +27,10 @@ data class SummaryRequest(
     val onlyUser: Boolean = false,
     /** false = přepis nerozlišuje mluvčí. */
     val speakersKnown: Boolean = true,
+    /** Číslo ostatního účastníka u každé věty; prázdné = druhá strana je jeden člověk. */
+    val voices: List<Int?> = emptyList(),
+    /** Jména a pojmy, které přepis komolí. */
+    val vocabulary: List<String> = emptyList(),
 )
 
 data class SummaryTask(val text: String, val owner: TaskOwner, val due: String?, val time: String? = null)
@@ -73,7 +77,13 @@ class AzureSummarizer(http: AzureHttp) : Summarizer {
         append("Směr: $direction\n")
         append("Druhá strana: ${request.otherParty ?: "neznámé číslo"}\n")
         if (request.userName.isNotBlank()) append("Uživatel: ${request.userName}\n")
-        append("Začátek hovoru: ${START.format(request.startedAt)}\n\n")
+        append("Začátek hovoru: ${START.format(request.startedAt)}\n")
+        // Model počítá dny v týdnu nespolehlivě, opsat je umí.
+        append("Kalendář: ${(0L..CALENDAR_DAYS).joinToString { DAY.format(request.startedAt.plusDays(it)) }}\n")
+        val known = request.vocabulary.take(MAX_WORDS)
+        if (known.isNotEmpty()) append("Známá jména a pojmy: ${known.joinToString()}\n")
+        append("\n")
+        if (request.voices.isNotEmpty()) append("V hovoru je víc účastníků, „Mluvčí 1, 2…“ je rozlišuje podle hlasu. Jméno druhé strany může být jen název schůzky; kdo je kdo, poznáš leda z obsahu.\n\n")
         if (request.onlyUser) append("V nahrávce je jen uživatel, druhou stranu není slyšet. Shrň, co plyne z jeho slov, a její odpovědi si nedomýšlej.\n\n")
         if (request.doneTasks.isNotEmpty()) {
             append("Už splněné úkoly:\n")
@@ -87,9 +97,12 @@ class AzureSummarizer(http: AzureHttp) : Summarizer {
             append(" (nerozlišuje, kdo mluví; kdo co řekl a čí je který úkol, odhadni z obsahu, a když to nejde, vlastníka úkolu nech neznámého)")
             request.phrases.forEachIndexed { i, (_, text) -> append("\n$i. $text") }
         } else {
-            request.phrases.forEachIndexed { i, (isMe, text) -> append("\n$i. ${if (isMe) "Já" else other}: $text") }
+            request.phrases.forEachIndexed { i, (isMe, text) -> append("\n$i. ${if (isMe) "Já" else voice(request, i) ?: other}: $text") }
         }
     }
+
+    private fun voice(request: SummaryRequest, i: Int): String? =
+        if (request.voices.isEmpty()) null else request.voices.getOrNull(i)?.let { "Mluvčí $it" } ?: "Další účastník"
 
     private fun owner(value: String) = when (value) {
         "me" -> TaskOwner.ME
@@ -128,6 +141,10 @@ class AzureSummarizer(http: AzureHttp) : Summarizer {
         )
         val START: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d. M. yyyy H:mm", Locale.forLanguageTag("cs"))
 
+        val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", Locale.forLanguageTag("cs"))
+        const val CALENDAR_DAYS = 14L
+        const val MAX_WORDS = 200
+
         val HOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
         val SCHEMA: JsonObject = Json.decodeFromString(
@@ -151,11 +168,11 @@ Vrať:
 - summary: 1–4 věty, co se řešilo a jak to dopadlo. O uživateli piš ve druhé osobě („Domluvili jste…“, „Pošlete…“), o druhé straně piš jménem, které je uvedené nahoře nebo zaznělo v hovoru. Nikdy nepiš „protistrana“ ani „druhá strana“; když jméno neznáš, piš „volající“ u příchozího a „volaný“ u odchozího hovoru. Totéž platí pro key_points a tasks.
 - key_points: konkrétní fakta, která se hodí dohledat (částky, data, časy, jména, rozhodnutí). Neopakuj úkoly. Když nic takového nezaznělo, vrať prázdný seznam.
 - tasks: jen to, co někdo opravdu slíbil nebo co po něm druhý chtěl a on to neodmítl. Nepatří sem nezávazné úvahy, zdvořilosti, hotové věci ani to, co bylo vzápětí odvoláno. text začíná slovesem v infinitivu a dává smysl i bez přepisu. owner: me = má to udělat uživatel, other = druhá strana, unknown = není jasné kdo.
-  due: datum ve tvaru RRRR-MM-DD, jen když v hovoru zaznělo; relativní údaje („příští úterý“, „do pondělí“) spočítej od začátku hovoru. Jinak null.
+  due: datum ve tvaru RRRR-MM-DD, jen když v hovoru zaznělo; relativní údaje („příští úterý“, „do pondělí“) najdi v kalendáři nahoře: „v úterý“ je nejbližší úterý po hovoru, „příští úterý“ úterý v příštím týdnu. Jinak null.
   time: hodina ve tvaru HH:MM, jen když u termínu zazněla. Jinak null.
   Úkol je i domluvená schůzka, návštěva nebo hovor („Sejít se s Petrem Malým v kanceláři“); owner je me.
   Když jsou před přepisem uvedené už splněné úkoly a z hovoru pořád plynou, vrať je také, s doslova stejným textem a ownerem; stejný úkol nevracej podruhé jinými slovy.
-- corrections: věty přepisu, kde rozpoznávání řeči zjevně zaměnilo slovo za podobně znějící a správné znění jednoznačně plyne ze souvislosti: index věty, celá opravená věta, uncertain=false. Větám, které nedávají smysl a správné znění neznáš, nech text beze změny a dej uncertain=true. Hovorovou češtinu, vulgarismy a nedokončené věty neopravuj. Nic nedoplňuj.
+- corrections: věty přepisu, kde rozpoznávání řeči zjevně zaměnilo slovo za podobně znějící a správné znění jednoznačně plyne ze souvislosti: index věty, celá opravená věta, uncertain=false. Větám, které nedávají smysl a správné znění neznáš, nech text beze změny a dej uncertain=true. Zkomolená jména oprav podle známých jmen a pojmů, když jsou uvedené. Hovorovou češtinu, vulgarismy a nedokončené věty neopravuj. Nic nedoplňuj.
 
 Nic si nevymýšlej. Když je hovor krátký nebo bez obsahu, stačí jedna věta shrnutí a prázdné seznamy.
         """.trim()

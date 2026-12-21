@@ -9,6 +9,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.ftsQuery
+import cz.hnizdil.callrecorder.data.searchWords
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.ui.taskLine
 import cz.hnizdil.callrecorder.ui.who
@@ -51,7 +52,7 @@ class CallArchive(
         val read = (chosen + found).distinct().take(MAX_CALLS)
         if (read.isEmpty()) return ArchiveAnswer("V hovorech o tom nic není.", emptyList())
         val phrases = read.associate { it.id to transcripts.getPhrases(it.id) }
-        val reply = assistant.answer(question, transcripts(read, phrases), settings)
+        val reply = assistant.answer(question, transcripts(read, phrases, lead.words.flatMap(::searchWords)), settings)
         val sources = reply.places.mapNotNull { place ->
             val call = byId[place.callId] ?: return@mapNotNull null
             phrases[place.callId]?.getOrNull(place.phrase)?.let { call.source(it.startMs) }
@@ -83,24 +84,50 @@ class CallArchive(
         }
     }
 
-    private fun transcripts(read: List<CallEntity>, phrases: Map<Long, List<PhraseEntity>>) = buildString {
-        // Každému hovoru stejný díl místa, ať jeden dlouhý nevytlačí ostatní.
-        val share = MAX_TRANSCRIPTS / read.size
-        for (call in read) {
-            append(heading(call)).append('\n')
-            val end = length + share
-            val known = speakersKnown(phrases.getValue(call.id), call.micMode)
-            for ((i, phrase) in phrases.getValue(call.id).withIndex()) {
-                val who = if (!known) "" else if (phrase.isMe) "Já: " else "${call.who}: "
-                val line = "$i. $who${phrase.shownText}\n"
-                if (length + line.length > end) {
-                    append("(zbytek hovoru se nevešel)\n")
-                    break
-                }
-                append(line)
-            }
-            append('\n')
+    private fun transcripts(read: List<CallEntity>, phrases: Map<Long, List<PhraseEntity>>, words: List<String>): String {
+        val lines = read.associate { call ->
+            val sentences = phrases.getValue(call.id)
+            val known = speakersKnown(sentences, call.micMode)
+            call.id to sentences.mapIndexed { i, phrase -> "$i. ${if (!known) "" else if (phrase.isMe) "Já: " else "${call.who}: "}${phrase.shownText}\n" }
         }
+        // Každému hovoru stejný díl místa, ať jeden dlouhý nevytlačí ostatní; co krátké nevyužijí, dostanou delší.
+        val room = mutableMapOf<Long, Int>()
+        var left = MAX_TRANSCRIPTS
+        lines.entries.sortedBy { (_, text) -> text.sumOf { it.length } }.forEachIndexed { i, (id, text) ->
+            room[id] = minOf(text.sumOf { it.length }, left / (lines.size - i)).also { left -= it }
+        }
+        return buildString {
+            for (call in read) {
+                append(heading(call)).append('\n')
+                val text = lines.getValue(call.id)
+                val shown = excerpt(text, room.getValue(call.id)) { i -> searchWords(phrases.getValue(call.id)[i].shownText).any { word -> words.any(word::startsWith) } }
+                var next = 0
+                for (i in shown) {
+                    if (i > next) append("(část hovoru vynechaná)\n")
+                    append(text[i])
+                    next = i + 1
+                }
+                if (next < text.size) append("(zbytek hovoru se nevešel)\n")
+                append('\n')
+            }
+        }
+    }
+
+    /** Pořadí vět, které se vejdou do [room] znaků: celý hovor, jinak okolí vět s hledaným slovem, jinak začátek. */
+    private fun excerpt(lines: List<String>, room: Int, isFound: (Int) -> Boolean): List<Int> {
+        if (lines.sumOf { it.length } <= room) return lines.indices.toList()
+        val found = lines.indices.filter(isFound)
+        val shown = java.util.TreeSet<Int>()
+        var left = room
+        // Okolí všech nalezených míst roste najednou, aby se dostalo na každé.
+        val order = if (found.isEmpty()) lines.indices.asSequence() else lines.indices.asSequence().flatMap { step -> found.asSequence().flatMap { sequenceOf(it - step, it + step) } }
+        for (i in order) {
+            if (i !in lines.indices || i in shown) continue
+            if (lines[i].length > left) break
+            left -= lines[i].length
+            shown += i
+        }
+        return shown.toList()
     }
 
     private fun heading(call: CallEntity): String {

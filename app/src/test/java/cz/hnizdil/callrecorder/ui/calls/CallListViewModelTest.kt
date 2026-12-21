@@ -109,13 +109,24 @@ class CallListViewModelTest {
             ),
             today, zone,
         ).single().items
-        assertEquals("Chyba", items[0].statusLabel)
+        assertNull("co se stalo, říká varování", items[0].statusLabel)
         assertEquals("Mikrofon se nepodařilo spustit", items[0].warning)
         assertEquals("V nahrávce není zvuk", items[1].warning)
         assertEquals("Nahrává se", items[2].statusLabel)
         assertEquals("Zpracovává se", items[3].statusLabel)
         assertNull(items[4].statusLabel)
         assertNull(items[4].warning)
+    }
+
+    /** Opakování by soukromý hovor odeslalo; to se potvrzuje až v detailu. V telefonu se přepsat může hned. */
+    @Test
+    fun privateCallCannotBeRetriedFromTheList() {
+        val failed = call(at(today, 10)).copy(localOnly = true, transcriptStatus = StepStatus.FAILED)
+        val noSummary = failed.copy(transcriptStatus = StepStatus.DONE, summaryStatus = StepStatus.FAILED)
+        fun canRetry(call: CallEntity, inPhone: Boolean) = groupCalls(listOf(call), today, zone, inPhone = inPhone).single().items.single().canRetry
+        assertEquals(listOf(false, true), listOf(false, true).map { canRetry(failed, it) })
+        assertEquals("shrnutí jde vždy do Azure", listOf(false, false), listOf(false, true).map { canRetry(noSummary, it) })
+        assertEquals(true, canRetry(failed.copy(sendApproved = true), false))
     }
 
     /** Hovor z první verze: příznak ticha má, ale zvuk v něm je. */
@@ -137,7 +148,9 @@ class CallListViewModelTest {
     @Test
     fun headsetCallShowsWarning() {
         val item = groupCalls(listOf(call(at(today, 10)).copy(headsetWarning = true)), today, zone).single().items.single()
-        assertEquals("Hovor přes sluchátka, druhá strana nejspíš chybí", item.warning)
+        assertEquals("Hovor přes sluchátka, druhá strana v nahrávce nejspíš chybí", item.warning)
+        val named = call(at(today, 10)).copy(headsetWarning = true, contactName = "Eva Malá")
+        assertEquals("Hovor přes sluchátka, Eva Malá v nahrávce nejspíš chybí", groupCalls(listOf(named), today, zone).single().items.single().warning)
     }
 
     @Test

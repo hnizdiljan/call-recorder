@@ -136,7 +136,7 @@ fun PrivacyPage(container: AppContainer, onBack: () -> Unit) {
             title = { Text("Mazat nahrávky ${keepLabel(days).lowercase()}?") },
             text = {
                 val now = if (count == 0) "Teď se nic nesmaže." else "Hned se smaže ${counted(count, "nahrávka", "nahrávky", "nahrávek")}."
-                Text("$now Další se budou mazat samy. Smazanou nahrávku už nejde vrátit, přepis zůstane.")
+                Text("$now Další se budou mazat samy. Smazanou nahrávku už nejde vrátit, přepis zůstane.", Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 TextButton({ confirming = null; save { it.copy(keepAudioDays = days) } }) { Text("Mazat", color = MaterialTheme.colorScheme.error) }

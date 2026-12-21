@@ -467,7 +467,7 @@ class TranscriptionProcessorTest {
         assertEquals(emptyList<Any>(), enqueued)
         processor.run(id)
         assertEquals(emptyList<String>(), sentFiles)
-        processor.request(id)
+        processor.request(id, approve = true)
         processor.run(id)
         assertEquals(listOf("a.m4a"), sentFiles)
     }
@@ -632,7 +632,7 @@ class TranscriptionProcessorTest {
         transcripts.setStatus(second, StepStatus.QUEUED, null)
         val a = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(first) }
         while (call(first).transcriptStatus != StepStatus.RUNNING) kotlinx.coroutines.delay(10)
-        val b = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(second) }
+        val b = launch(kotlinx.coroutines.Dispatchers.Default) { processor.inPhone.run(second) }
         kotlinx.coroutines.delay(100)
         azure.update { it.copy(transcriptService = TranscriptService.NONE) }
         release.complete(Unit)
@@ -804,12 +804,16 @@ class TranscriptionProcessorTest {
         transcripts.setStatus(second, StepStatus.QUEUED, null)
         val a = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(first) }
         while (call(first).transcriptStatus != StepStatus.RUNNING) kotlinx.coroutines.delay(10)
-        val b = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(second) }
-        kotlinx.coroutines.delay(200)
+        // Čekající úloha hned skončí: nedrží telefon vzhůru a odpojení nabíječky jí neubere pokus.
+        assertEquals(Outcome.DONE, processor.run(second))
         assertEquals(StepStatus.QUEUED, call(second).transcriptStatus)
+        assertTrue(queuedLocally.isEmpty())
         release.complete(Unit)
-        a.join(); b.join()
+        a.join()
+        assertEquals("další pustí ten dokončený", listOf(second), queuedLocally)
+        processor.run(second)
         assertEquals(StepStatus.DONE, call(second).transcriptStatus)
+        assertEquals(listOf(second), queuedLocally)
     }
 
     /** Pokusné tlačítko: hovor se přepíše v telefonu, i když jinak přepisuje Azure. */
@@ -913,5 +917,47 @@ class TranscriptionProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(listOf(true to "Ahoj.", false to "Nazdar."), texts(id))
         assertTrue(speakersKnown(transcripts.getPhrases(id), call(id).micMode))
+    }
+
+    /** „Zkusit znovu“ v seznamu není souhlas: soukromý hovor zůstane, jak je, a nic se nenaplánuje. */
+    @Test
+    fun plainRequestLeavesPrivateCallAlone() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true, transcriptStatus = StepStatus.FAILED))
+        processor.request(id)
+        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
+        assertFalse(call(id).sendApproved)
+        assertTrue(enqueued.isEmpty())
+        processor.request(id, approve = true)
+        assertTrue(call(id).sendApproved)
+        assertEquals(listOf(id to true), enqueued)
+    }
+
+    /** Výpadek u jedné strany nesmí znovu platit za druhou, která už přepsaná je. */
+    @Test
+    fun retrySendsOnlyTheMissingSide() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        var broken = true
+        answer = { audio ->
+            if (audio.name == "a.other.m4a" && broken) throw ServiceException.Temporary("Výpadek")
+            listOf(TranscribedPhrase(null, 0, 500, audio.name))
+        }
+        assertEquals(Outcome.RETRY, processor.run(id))
+        broken = false
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(1, sentFiles.count { it == "a.me.m4a" })
+        assertEquals(2, sentFiles.count { it == "a.other.m4a" })
+        // Ruční nový přepis už zase platí za obě.
+        processor.run(id)
+        assertEquals(2, sentFiles.count { it == "a.me.m4a" })
+    }
+
+    @Test
+    fun userNameHelpsTheTranscript() = runTest {
+        azure.update { it.copy(userName = "Jan Hnízdil") }
+        processor.run(insertCall())
+        assertEquals(listOf("Jan Novák", "Jan Hnízdil", "Contoso"), sentPhrases)
     }
 }

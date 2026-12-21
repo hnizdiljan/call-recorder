@@ -133,9 +133,12 @@ private fun runCodec(source: PcmSource, format: MediaFormat, sink: EncodedSink):
         val chunk = ShortArray(4096)
         var inputDone = false
         while (true) {
+            // Kodek vrací po rámcích, na jeden vstup jich připadá víc. Čeká se, jen když není co odebrat ani dodat.
+            var idle = true
             if (!inputDone) {
-                val index = codec.dequeueInputBuffer(10_000)
+                val index = codec.dequeueInputBuffer(0)
                 if (index >= 0) {
+                    idle = false
                     val buffer = codec.getInputBuffer(index)!!
                     buffer.clear()
                     val n = source.read(chunk)
@@ -150,7 +153,7 @@ private fun runCodec(source: PcmSource, format: MediaFormat, sink: EncodedSink):
                     }
                 }
             }
-            val index = codec.dequeueOutputBuffer(info, 10_000)
+            val index = codec.dequeueOutputBuffer(info, if (idle) 10_000 else 0)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 sink.onFormat(codec.outputFormat)
             } else if (index >= 0) {

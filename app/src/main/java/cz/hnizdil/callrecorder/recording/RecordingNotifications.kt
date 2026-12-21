@@ -79,17 +79,39 @@ class RecordingNotifications(private val context: Context, private val service: 
 
     override fun clearDirect() = manager.cancel(ID_DIRECT)
 
-    override fun showRecording(callId: Long) {
-        val discard = PendingIntent.getBroadcast(
-            context, 0, Intent(context, DiscardReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = Notification.Builder(context, CHANNEL_RECORDING)
+    override fun showRecording(callId: Long) = synchronized(RECORDING_LOCK) {
+        recording = true
+        startRecording(recordingNotification(asksToDiscard = false))
+    }
+
+    /**
+     * Zahození nejde vrátit, proto se na něj upozornění ještě zeptá; false = zase běžná podoba. Jen se vymění obsah,
+     * popředí služby i nahrávání běží dál. Když hovor mezitím skončil, nestane se nic.
+     */
+    fun askToDiscard(ask: Boolean) = synchronized(RECORDING_LOCK) {
+        if (recording) manager.notify(ID_RECORDING, recordingNotification(ask))
+    }
+
+    private fun recordingNotification(asksToDiscard: Boolean): Notification {
+        fun action(label: String, action: String, needsOwner: Boolean = false): Notification.Action {
+            val intent = PendingIntent.getBroadcast(context, 0, Intent(action, null, context, DiscardReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
+            return Notification.Action.Builder(null, label, intent).setAuthenticationRequired(needsOwner).build()
+        }
+        val builder = Notification.Builder(context, CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_stat_mic)
-            .setContentTitle("Nahrávám hovor")
+            .setContentTitle(if (asksToDiscard) "Opravdu zahodit nahrávku?" else "Nahrávám hovor")
             .setOngoing(true)
             .setContentIntent(openApp(null))
-            .addAction(Notification.Action.Builder(null, "Zahodit", discard).build())
-            .build()
+        if (asksToDiscard) {
+            // Ze zamčeného telefonu smí nahrávku zahodit jen ten, kdo ho odemkne.
+            builder.addAction(action("Zahodit", DiscardReceiver.DISCARD, needsOwner = true)).addAction(action("Nahrávat dál", DiscardReceiver.KEEP))
+        } else {
+            builder.addAction(action("Zahodit", DiscardReceiver.ASK))
+        }
+        return builder.build()
+    }
+
+    private fun startRecording(notification: Notification) {
         val s = service
         if (s == null) {
             manager.notify(ID_RECORDING, notification)
@@ -103,7 +125,8 @@ class RecordingNotifications(private val context: Context, private val service: 
         }
     }
 
-    override fun hideRecording() {
+    override fun hideRecording() = synchronized(RECORDING_LOCK) {
+        recording = false
         service?.let { runCatching { it.stopForeground(Service.STOP_FOREGROUND_REMOVE) } }
         manager.cancel(ID_RECORDING)
         manager.cancel(ID_HEADSET)
@@ -211,6 +234,9 @@ class RecordingNotifications(private val context: Context, private val service: 
         const val CHANNEL_DIRECT = "direct"
         const val CHANNEL_REMINDERS = "reminders"
         private const val REQUEST_TASKS = -1000
+        /** Dotaz na zahození posílá [DiscardReceiver] přes vlastní instanci; po hovoru by upozornění nesmělo ožít. */
+        private val RECORDING_LOCK = Any()
+        private var recording = false
         private const val ID_RECORDING = 1
         private const val ID_FAILURE = 2
         private const val ID_HEADSET = 3

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -244,7 +245,7 @@ class SummaryProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id))
         assertNull(sent)
         assertEquals(StepStatus.NONE, calls.getById(id)!!.summaryStatus)
-        processor.request(id)
+        processor.request(id, approve = true)
         processor.run(id)
         assertEquals("Petr Malý", sent!!.otherParty)
     }
@@ -257,5 +258,32 @@ class SummaryProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(StepStatus.NONE, call(id).summaryStatus)
         assertTrue(failures.isEmpty())
+    }
+
+    /** Opakování shrnutí soukromého hovoru bez výslovného souhlasu nic neodešle ani neschválí. */
+    @Test
+    fun plainRequestLeavesPrivateCallAlone() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true, summaryStatus = StepStatus.FAILED))
+        processor.request(id)
+        assertFalse(call(id).sendApproved)
+        assertTrue(enqueued.isEmpty())
+        processor.request(id, approve = true)
+        assertTrue(call(id).sendApproved)
+        assertEquals(listOf(id to true), enqueued)
+    }
+
+    /** Víc hlasů má smysl rozlišovat jen u hovoru z aplikace; u běžného hovoru je to chyba rozpoznání hlasu. */
+    @Test
+    fun onlyAppCallsHaveMoreParticipants() = runTest {
+        suspend fun group(app: String?): List<Int?> {
+            val id = insertCall()
+            calls.update(call(id).copy(app = app))
+            transcripts.replace(id, List(12) { i -> PhraseEntity(callId = id, speaker = i % 3, isMe = i % 3 == 0, startMs = i * 1_000L, durationMs = 500, text = "Tohle je věta číslo $i.") })
+            processor.run(id)
+            return sent!!.voices
+        }
+        assertTrue(group(null).isEmpty())
+        assertEquals(listOf(null, 1, 2), group("com.microsoft.teams").take(3))
     }
 }

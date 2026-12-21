@@ -54,13 +54,13 @@ fun LazyListScope.trackRows(
 
 /** Kdo je která stopa; když jsou strany uložené zvlášť, jde tu jednu z nich pustit samotnou. */
 @Composable
-private fun Speakers(who: String, listening: Listening?, onListen: (Listening) -> Unit) = FlowRow(
+fun Speakers(who: String, listening: Listening?, onListen: (Listening) -> Unit) = FlowRow(
     Modifier.padding(horizontal = EDGE, vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(if (listening == null) 20.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     if (listening == null) {
         Text("Já", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-        Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.otherVoice)
+        Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.tertiary)
     } else {
         Pill("Oba", listening == Listening.BOTH) { onListen(Listening.BOTH) }
         Pill("Jen já", listening == Listening.ME) { onListen(Listening.ME) }
