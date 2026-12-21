@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -644,6 +645,80 @@ class TranscriptionProcessorTest {
         processor.reroute()
         assertEquals(listOf(id, id), queuedLocally)
         assertEquals(listOf(id), queuedForCharger)
+    }
+
+    /** Soukromý hovor poslaný k přepisu v telefonu tím není schválený k odeslání; po přepnutí na Azure nikam neodejde. */
+    @Test
+    fun inPhoneRequestDoesNotApproveSending() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.request(id)
+        assertFalse(call(id).sendApproved)
+        azure.update { it.copy(transcriptService = TranscriptService.AZURE, endpoint = "https://a.cognitiveservices.azure.com", key = "klic") }
+        processor.reroute()
+        processor.run(id)
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+    }
+
+    /** Doplnění chybějících přepisů soukromé hovory neschvaluje, ani když jde do služby. */
+    @Test
+    fun fillingMissingApprovesNothing() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true, transcriptStatus = StepStatus.NONE))
+        processor.requestMissing()
+        assertFalse(call(id).sendApproved)
+    }
+
+    /** Přepnutí na službu, která ještě nejde (model nestažený), čekající hovory nezkazí: zůstanou, kde jsou. */
+    @Test
+    fun rerouteWaitsForUsableService() = runTest {
+        val id = insertCall()
+        processor.request(id)
+        modelReady = false
+        useLocal()
+        processor.reroute()
+        assertEquals(listOf(id to true), enqueued)
+        assertTrue(queuedLocally.isEmpty())
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+    }
+
+    /** Přeřazený hovor nenese chybu staré fronty („málo paměti, zkusím to znovu“). */
+    @Test
+    fun rerouteClearsOldError() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.request(id)
+        transcripts.setStatus(id, StepStatus.QUEUED, "Volné paměti je 1,0 GB")
+        azure.update { it.copy(transcriptService = TranscriptService.AZURE, endpoint = "https://a.cognitiveservices.azure.com", key = "klic") }
+        processor.reroute()
+        assertNull(call(id).transcriptError)
+    }
+
+    /**
+     * Zrušený přepis v telefonu dobíhá rozpracovaný úsek modelu; nový běh téhož hovoru na něj počká a nepovažuje
+     * ho za spadlý.
+     */
+    @Test
+    fun cancelledRunIsNotMistakenForCrash() = kotlinx.coroutines.runBlocking {
+        useLocal()
+        val id = insertCall()
+        transcripts.setStatus(id, StepStatus.QUEUED, null)
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var first = true
+        answer = {
+            if (first) { first = false; withContext(kotlinx.coroutines.NonCancellable) { release.await() } }
+            listOf(TranscribedPhrase(null, 0, 500, "Dobrý den."))
+        }
+        val old = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(id) }
+        while (call(id).transcriptStatus != StepStatus.RUNNING) kotlinx.coroutines.delay(10)
+        old.cancel()
+        val again = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(id) }
+        kotlinx.coroutines.delay(200)
+        release.complete(Unit)
+        old.join(); again.join()
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertTrue(failures.isEmpty())
     }
 
     /** Hovor čekající, až model uvolní jiný hovor, není „rozběhnutý“: pád při tom prvním ho neoznačí jako spadlý. */

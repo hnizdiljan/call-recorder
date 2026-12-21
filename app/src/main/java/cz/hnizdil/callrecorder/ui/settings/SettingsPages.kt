@@ -193,7 +193,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
             SwitchRow(
                 "Přepisovat jen při nabíjení",
-                "Přepis vytíží telefon na několik minut. Při nabíjení nebere baterii, přepis ale počká, až telefon připojíte. Platí pro další přepisy.",
+                "Přepis vytíží telefon na několik minut. Při nabíjení nebere baterii, přepis ale počká, až telefon připojíte.",
                 settings.inPhoneWhenCharging,
             ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
         }
