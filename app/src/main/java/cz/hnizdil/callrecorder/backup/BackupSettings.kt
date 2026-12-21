@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.map
 
 data class BackupSettings(
     val enabled: Boolean = false,
-    /** Účet Google, na jehož Disk se zálohuje; prázdný = nepřipojeno. */
+    /** E-mail Googlu nebo identifikátor osobního disku Microsoft; prázdný = nepřipojeno. */
     val account: String = "",
     /** Jméno složky, do které uživatel zálohu umístil; prázdné = přímo na Disku. */
     val folder: String = "",
@@ -37,7 +37,11 @@ data class BackupSettings(
     val restoreLeft: Int = 0,
     /** Proč se poslední obnova nedokončila. */
     val restoreProblem: String? = null,
-)
+    val oneDrive: Boolean = false,
+    val encryptedRefresh: String = "",
+) {
+    val service get() = if (oneDrive) "OneDrive" else "Google Disk"
+}
 
 /** Nejdřív se vrátí hovory s přepisy, pak se k nim stahují nahrávky. */
 enum class RestoreStep { CALLS, AUDIO }
@@ -61,6 +65,8 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
             val next = transform(prefs.toSettings())
             prefs[ENABLED] = next.enabled
             prefs[ACCOUNT] = next.account
+            prefs[ONE_DRIVE] = next.oneDrive
+            if (next.encryptedRefresh.isEmpty()) prefs.remove(REFRESH) else prefs[REFRESH] = next.encryptedRefresh
             prefs[FOLDER] = next.folder
             prefs[WIFI_ONLY] = next.wifiOnly
             prefs[INCLUDE_TEXT] = next.includeText
@@ -78,6 +84,8 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
         val defaults = BackupSettings()
         return BackupSettings(
             enabled = this[ENABLED] ?: defaults.enabled,
+            oneDrive = this[ONE_DRIVE] ?: false,
+            encryptedRefresh = this[REFRESH].orEmpty(),
             account = this[ACCOUNT] ?: defaults.account,
             folder = this[FOLDER] ?: defaults.folder,
             wifiOnly = this[WIFI_ONLY] ?: defaults.wifiOnly,
@@ -94,6 +102,8 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
 
     private companion object {
         val ENABLED = booleanPreferencesKey("enabled")
+        val ONE_DRIVE = booleanPreferencesKey("one_drive")
+        val REFRESH = stringPreferencesKey("ms_refresh")
         val ACCOUNT = stringPreferencesKey("account")
         val FOLDER = stringPreferencesKey("folder")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")

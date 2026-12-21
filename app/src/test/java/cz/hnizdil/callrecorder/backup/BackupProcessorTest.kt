@@ -296,11 +296,14 @@ class BackupProcessorTest {
     }
 
     @Test
-    fun connectingSavesAccountAndQueuesEverything() = runBlocking {
+    fun connectingRequiresSeparateOptIn() = runBlocking {
         store.update { BackupSettings(problem = "x", needsSignIn = true) }
         val id = insertCall()
         processor.connect("token")
-        assertEquals(BackupSettings(enabled = true, account = "jan@example.com"), store.current())
+        assertFalse(store.current().enabled)
+        assertTrue(queued().isEmpty())
+        processor.setEnabled(true)
+        assertEquals(BackupSettings(enabled = true, account = "jan@example.com", dataSaved = true), store.current())
         assertEquals(setOf(id), queued())
         assertEquals("staré upozornění už neplatí", listOf<String?>(null), problems)
     }
@@ -471,6 +474,30 @@ class BackupProcessorTest {
         store.update { it.copy(includeText = false) }
         backUp(id)
         assertEquals("uložené přepisy zůstávají", 1, saved().phrases.size)
+    }
+
+    @Test
+    fun reEnablingWithMissingLocalTranscriptPreservesCloudText() = runBlocking {
+        val id = insertCall()
+        transcribe(id)
+        backUp(id)
+        processor.setEnabled(false)
+        db.transcriptDao().deletePhrases(id)
+        processor.setEnabled(true)
+        processor.run()
+        assertEquals("Dobrý den.", saved().phrases.single().text)
+    }
+
+    @Test
+    fun cleanedAudioWithoutConsentDoesNotUploadContactOnly() = runBlocking {
+        val id = insertCall()
+        transcribe(id)
+        db.callDao().update(call(id).copy(audioPath = null))
+        processor.setIncludeText(false)
+        backUp(id)
+        assertTrue(drive.data().isEmpty())
+        assertEquals(0, db.backupDao().observeCounts(false).first().total)
+        assertEquals(StepStatus.NONE, status(id).first)
     }
 
     /** Bez souhlasu s přepisy v záloze nesmí odejít ani v datech. */

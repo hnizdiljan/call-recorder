@@ -19,7 +19,7 @@ data class Missing(val calls: Int, val recordings: Int) {
 }
 
 /**
- * Obnova hovorů z Google Disku. Doplňuje jen to, co v telefonu chybí, a nic nepřepisuje, takže se dá kdykoli
+ * Obnova hovorů ze zálohy. Doplňuje jen to, co v telefonu chybí, a nic nepřepisuje, takže se dá kdykoli
  * přerušit a pustit znovu. Hovor se pozná podle začátku, stejně jako při zálohování.
  */
 class RestoreProcessor(
@@ -42,8 +42,14 @@ class RestoreProcessor(
 
     private val lock = Mutex()
 
-    suspend fun check(): Missing = auth.withToken(store.current().account) { token ->
-        val there = onDrive(token)
+    private suspend fun <T> withSource(settings: BackupSettings, block: suspend (RestoreSource, String) -> T): T {
+        return auth.withToken(settings.account) { block(drive, it) }
+    }
+
+    suspend fun awaitStopped() = lock.withLock { Unit }
+
+    suspend fun check(): Missing = withSource(store.current()) { source, token ->
+        val there = onDrive(source, token)
         val here = backups.startTimes().toSet()
         Missing(there.calls.count { it !in here }, withoutAudio(there).size)
     }
@@ -54,7 +60,10 @@ class RestoreProcessor(
     }
 
     /** Co se už vrátilo, zůstane. */
-    suspend fun stop() = store.update { it.copy(restore = null) }
+    suspend fun stop() {
+        store.update { it.copy(restore = null) }
+        scheduler.cancel()
+    }
 
     /** Uživatel změnil, jestli se smí stahovat i přes mobilní data. */
     suspend fun networkChanged() {
@@ -74,7 +83,7 @@ class RestoreProcessor(
             val settings = store.current()
             if (settings.restore == null) return Outcome.DONE
             try {
-                auth.withToken(settings.account) { restore(it, clock() + MAX_RUN_MS) }
+                withSource(settings) { source, token -> restore(source, token, clock() + MAX_RUN_MS) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ServiceException.Temporary) {
@@ -87,7 +96,10 @@ class RestoreProcessor(
     }
 
     /** Pokusy došly. */
-    suspend fun giveUp() = fail("Obnova se nedokončila, Google Disk neodpovídá. Spusťte ji znovu.")
+    suspend fun giveUp() {
+        val settings = store.current()
+        if (settings.restore != null) fail("Obnova se nedokončila, ${settings.service} neodpovídá. Spusťte ji znovu.")
+    }
 
     private suspend fun fail(message: String, needsSignIn: Boolean = false) {
         store.update { it.copy(restore = null, restoreProblem = message) }
@@ -98,19 +110,19 @@ class RestoreProcessor(
         }
     }
 
-    private suspend fun restore(token: String, end: Long) {
+    private suspend fun restore(source: RestoreSource, token: String, end: Long) {
         var refused = 0
         /** Soubor, který mezitím zmizel z Disku nebo se stáhl poškozený, nesmí zastavit ostatní. */
         suspend fun attempt(block: suspend () -> Boolean) {
             if (!try { block() } catch (e: ServiceException.Rejected) { false }) refused++
         }
-        val there = onDrive(token)
+        val there = onDrive(source, token)
         if (store.current().restore == RestoreStep.CALLS) {
             val missing = (there.calls - backups.startTimes().toSet()).sortedDescending()
             val recordings = withoutAudio(there).size
             missing.forEachIndexed { i, startedAt ->
                 if (!goOn(end, missing.size - i + recordings)) return
-                attempt { restoreCall(token, startedAt, there); true }
+                attempt { restoreCall(source, token, startedAt, there); true }
             }
             // Co od teď uživatel smaže, se při pokračování nesmí vrátit.
             store.update { if (it.restore == null) it else it.copy(restore = RestoreStep.AUDIO) }
@@ -122,9 +134,12 @@ class RestoreProcessor(
             if (storage.freeSpace() < (file.size ?: 0) + RESERVE) {
                 throw ServiceException.Rejected("V telefonu není dost místa, nahrávky se neobnovily všechny")
             }
-            attempt { restoreAudio(token, call, file) }
+            attempt { restoreAudio(source, token, call, file) }
         }
-        store.update { it.copy(restore = null, restoreProblem = if (refused > 0) "Něco se z Disku nestáhlo, zkuste obnovu znovu" else null) }
+        store.update { it.copy(restore = null, restoreProblem = when {
+            refused == 0 -> null
+            else -> "Něco se z Disku nestáhlo, zkuste obnovu znovu"
+        }) }
     }
 
     /** false = uživatel obnovu zastavil, nebo dochází čas úlohy a pokračuje další. */
@@ -139,21 +154,23 @@ class RestoreProcessor(
         return true
     }
 
-    private suspend fun restoreCall(token: String, startedAt: Long, there: OnDrive) {
-        val saved = there.data[startedAt]?.let { CallBackup.parse(drive.readText(token, it.id)) }?.copy(startedAt = startedAt)
+    private suspend fun restoreCall(source: RestoreSource, token: String, startedAt: Long, there: OnDrive) {
+        val parsed = there.data[startedAt]?.let { CallBackup.parse(source.readText(token, it.id)) }
+        val saved = parsed?.copy(startedAt = startedAt)
             ?: CallBackup.fromFileName(startedAt, (there.audio[startedAt] ?: there.data[startedAt])?.name.orEmpty())
         // Kontakt mohl být mezitím označený za soukromý.
         backups.insertRestored(saved.call(localOnly = ruleFor(saved.number, saved.name) != null), saved)
     }
 
     /** false = stažený soubor neodpovídá tomu na Disku. */
-    private suspend fun restoreAudio(token: String, call: CallEntity, file: DriveFile): Boolean {
+    private suspend fun restoreAudio(source: RestoreSource, token: String, call: CallEntity, file: DriveFile): Boolean {
         val target = storage.restoredFile(call.startedAt, EXTENSIONS[file.mimeType] ?: "m4a")
         val part = File(target.path + ".part")
         try {
             // Stažený soubor mohl zůstat z pokusu, který systém zastavil těsně před zápisem.
-            if (!target.exists() || file.md5Checksum != md5(target)) {
-                drive.download(token, file.id, part)
+            if (!target.exists() || file.md5Checksum == null || file.md5Checksum != md5(target)) {
+                source.download(token, file.id, part)
+                if (file.size != null && part.length() != file.size) return false
                 if (file.md5Checksum != null && file.md5Checksum != md5(part)) return false
                 if (!part.renameTo(target)) return false
             }
@@ -164,11 +181,12 @@ class RestoreProcessor(
         }
     }
 
-    private suspend fun onDrive(token: String): OnDrive {
+    private suspend fun onDrive(source: RestoreSource, token: String): OnDrive {
         // Ze dvou kopií platí starší, tu záloha aktualizuje.
-        suspend fun files(kind: String) = drive.list(token, kind).reversed()
+        val inventory = source.inventory(token)
+        fun files(entries: List<DriveFile>) = entries.reversed()
             .mapNotNull { file -> file.appProperties["call"]?.toLongOrNull()?.let { it to file } }.toMap()
-        return OnDrive(files(BackupProcessor.DATA), files(BackupProcessor.AUDIO))
+        return OnDrive(files(inventory.data), files(inventory.audio))
     }
 
     private suspend fun withoutAudio(there: OnDrive): List<CallEntity> {
