@@ -14,7 +14,8 @@ class AudioCleaner(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Kolik nahrávek by se hned smazalo, kdyby se uchovávaly jen [days] dnů. */
-    suspend fun count(days: Int): Int = old(days).size
+    suspend fun count(days: Int): Int =
+        transcripts.countOldAudio(clock() - TimeUnit.DAYS.toMillis(days.toLong()), backedUpOnly = backup.current().enabled)
 
     /** Uklidí podle nastavení; bez něj nic nemaže. */
     suspend fun clean() {

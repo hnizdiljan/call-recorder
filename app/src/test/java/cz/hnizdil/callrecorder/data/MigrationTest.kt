@@ -12,7 +12,9 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,9 +36,15 @@ class MigrationTest {
             for (table in tables) {
                 val name = table.getString("tableName")
                 db.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", name))
-                val indices = table.optJSONArray("indices") ?: continue
-                for (i in 0 until indices.length()) {
-                    db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", name))
+                val indices = table.optJSONArray("indices")
+                if (indices != null) {
+                    for (i in 0 until indices.length()) {
+                        db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", name))
+                    }
+                }
+                val triggers = table.optJSONArray("contentSyncTriggers")
+                if (triggers != null) {
+                    for (i in 0 until triggers.length()) db.execSQL(triggers.getString(i))
                 }
             }
             val setup = schema.getJSONArray("setupQueries")
@@ -48,7 +56,9 @@ class MigrationTest {
             extra.forEach(db::execSQL)
             db.version = version
         }
-        val database = Room.databaseBuilder(context, AppDatabase::class.java, "migration.db").build()
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "migration.db")
+            .addMigrations(AppDatabase.MIGRATION_7_8)
+            .build()
         check(database)
         return database.callDao().getById(3)!!.also { database.close() }
     }
@@ -101,5 +111,60 @@ class MigrationTest {
             assertEquals(emptyList<ContactRule>(), db.contactRuleDao().all())
         }
         assertFalse(call.localOnly)
+    }
+
+    @Test
+    fun version7UpgradesIndexesSummaryFtsAndStrips() = runTest {
+        val extra = listOf(
+            "UPDATE calls SET durationSec = 40 WHERE id = 3",
+            "INSERT INTO calls (id, startedAt, direction, audioPath, audioSource, speakerMethod, speakerApplied, status, silentWarning) " +
+                "VALUES (4, 2000, 'INCOMING', '/b.m4a', 'MIC', 'OFF', 0, 'RECORDED', 0)",
+            "INSERT INTO phrases (callId, isMe, startMs, durationMs, text, correctedText, uncertain) VALUES (3, 1, 0, 10000, 'Dobrý den.', NULL, 0)",
+            "INSERT INTO phrases (callId, isMe, startMs, durationMs, text, correctedText, uncertain) VALUES (3, 0, 20000, 10000, 'Na shledanou.', NULL, 0)",
+            "INSERT INTO phrases (callId, isMe, startMs, durationMs, text, correctedText, uncertain) VALUES (4, 1, 0, 1000, 'Bez délky.', NULL, 0)",
+            "INSERT INTO summaries (callId, title, summary, keyPoints) VALUES (3, 'Servis klimatizace', 'Domluva na úterý.', '12 000 Kč\nPoslat fakturu')",
+        )
+        val call = upgradeFrom(7, extra) { db ->
+            val indexes = mutableSetOf<String>()
+            db.openHelper.readableDatabase.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'").use { c ->
+                while (c.moveToNext()) indexes += c.getString(0)
+            }
+            for (expected in listOf(
+                "index_calls_startedAt", "index_calls_status", "index_calls_transcriptStatus",
+                "index_calls_summaryStatus", "index_calls_backupStatus",
+                "index_phrases_callId_startMs", "index_tasks_callId", "index_tasks_done_callId",
+            )) {
+                assertTrue("chybí index $expected", expected in indexes)
+            }
+            assertFalse("starý index phrases(callId) měl zmizet", "index_phrases_callId" in indexes)
+
+            assertEquals(listOf(3L), db.summaryDao().searchCalls(ftsQuery("klima")!!))
+            assertEquals(listOf(3L), db.summaryDao().searchCalls(ftsQuery("utery")!!))
+            assertEquals(listOf(3L), db.summaryDao().searchCalls(ftsQuery("faktur")!!))
+
+            val callWithoutDuration = db.callDao().getById(4)!!
+            assertNull(callWithoutDuration.strip)
+        }
+        assertNotNull(call.strip)
+        assertEquals("0-250|500-750", call.strip)
+    }
+
+    /** Migrace 7→8 nesmí přestavbou tabulky ztratit `sqlite_sequence`, jinak by nový hovor zdědil ID smazaného. */
+    @Test
+    fun version7To8PreservesAutoincrementSequenceAfterDelete() = runTest {
+        val extra = listOf(
+            "INSERT INTO calls (id, startedAt, direction, audioPath, audioSource, speakerMethod, speakerApplied, status, silentWarning) " +
+                "VALUES (4, 2000, 'INCOMING', '/b.m4a', 'MIC', 'OFF', 0, 'RECORDED', 0)",
+            "DELETE FROM calls WHERE id = 4",
+        )
+        upgradeFrom(7, extra) { db ->
+            val nextId = db.callDao().insert(
+                CallEntity(
+                    startedAt = 3000, direction = CallDirection.OUTGOING,
+                    audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = CallStatus.RECORDED,
+                ),
+            )
+            assertEquals(5L, nextId)
+        }
     }
 }

@@ -2,7 +2,9 @@ package cz.hnizdil.callrecorder.ui
 
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallListRow
 import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.isBluetoothInput
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.SilenceDetector
@@ -37,6 +39,16 @@ val CallEntity.who: String
         else -> callerName(null, null)
     }
 
+val CallListRow.who: String
+    get() = when {
+        contactName != null || phoneNumber != null || app != null -> callerName(contactName, phoneNumber, app)
+        status == CallStatus.RECORDING -> "Probíhající hovor"
+        status == CallStatus.FINALIZING && direction == CallDirection.UNKNOWN -> "Právě ukončený hovor"
+        else -> callerName(null, null)
+    }
+
+val CallListRow.onlyMyVoice: Boolean get() = isBluetoothInput(micInput)
+
 fun callerName(contact: String?, number: String?, app: String? = null): String =
     contact ?: number ?: app?.let { "Hovor přes ${AppCalls.label(it)}" } ?: "Skryté číslo"
 
@@ -47,6 +59,14 @@ fun callerName(contact: String?, number: String?, app: String? = null): String =
 val CallEntity.qualityWarning: String?
     get() = when {
         silentWarning && SilenceDetector.isMostlySilent(levelsCsv?.parseLevelsCsv().orEmpty()) -> "V nahrávce není zvuk"
+        onlyMyVoice -> "Hovor přes Bluetooth, v nahrávce jste slyšet jen vy"
+        headsetWarning -> "Hovor přes sluchátka, druhá strana nejspíš chybí"
+        else -> null
+    }
+
+val CallListRow.qualityWarning: String?
+    get() = when {
+        silentWarning && SilenceDetector.isMostlySilent(silentLevelsCsv?.parseLevelsCsv().orEmpty()) -> "V nahrávce není zvuk"
         onlyMyVoice -> "Hovor přes Bluetooth, v nahrávce jste slyšet jen vy"
         headsetWarning -> "Hovor přes sluchátka, druhá strana nejspíš chybí"
         else -> null

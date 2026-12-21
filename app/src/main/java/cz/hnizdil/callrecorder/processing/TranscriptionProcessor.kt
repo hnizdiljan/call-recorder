@@ -5,8 +5,10 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PhraseEntity
+import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TranscriptDao
+import cz.hnizdil.callrecorder.data.encodeOverviewStrip
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.recording.ChannelLevels
@@ -14,6 +16,7 @@ import cz.hnizdil.callrecorder.recording.isPlayable
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.ui.detail.speakingTimes
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -186,15 +189,17 @@ class TranscriptionProcessor(
             call.micMode == MicMode.DIRECT -> SpeakerSides.mineByChannel(phrases, levels)
             else -> null
         } ?: phrases.map { it.speaker in mine }
-        val saved = transcripts.replace(
-            call.id,
-            phrases.mapIndexed { i, it ->
-                PhraseEntity(
-                    callId = call.id, speaker = it.speaker, isMe = isMine[i],
-                    startMs = it.startMs, durationMs = it.durationMs, text = it.text,
-                )
-            },
-        )
+        val entities = phrases.mapIndexed { i, it ->
+            PhraseEntity(
+                callId = call.id, speaker = it.speaker, isMe = isMine[i],
+                startMs = it.startMs, durationMs = it.durationMs, text = it.text,
+            )
+        }
+        val direct = if (call.micMode == MicMode.DIRECT && levels != null) speakingTimes(levels) else emptyList()
+        val segments = direct.ifEmpty { entities.map { SpeechSegment(it.startMs, it.durationMs, it.isMe) } }
+        val durationMs = call.durationSec?.takeIf { it > 0 }?.times(1000L)
+            ?: segments.maxOfOrNull { it.startMs + it.durationMs } ?: 0L
+        val saved = transcripts.replace(call.id, entities, encodeOverviewStrip(segments, durationMs))
         // Ke shrnutí je hovor zařazený už v databázi; kdyby se úloha nenaplánovala, naváže na něj recover().
         if (saved && phrases.isNotEmpty()) runCatching { summaryScheduler.enqueue(call.id, restart = true) }
         val original = call.originalPath

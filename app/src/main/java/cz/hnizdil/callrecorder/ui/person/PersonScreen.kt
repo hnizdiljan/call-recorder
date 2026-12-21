@@ -43,10 +43,10 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
     Scaffold(topBar = { AppBar(person?.who.orEmpty(), onBack) }) { padding ->
         val p = person ?: return@Scaffold
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "totals") { Explanation(p.totals) }
-            if (p.canHaveRule) item(key = "rule") { SettingRow("Soukromí", p.rule.label, onClick = { choosing = true }) }
+            item(key = "totals", contentType = "totals") { Explanation(p.totals) }
+            if (p.canHaveRule) item(key = "rule", contentType = "rule") { SettingRow("Soukromí", p.rule.label, onClick = { choosing = true }) }
             p.last?.let { (call, summary) ->
-                item(key = "last") {
+                item(key = "last", contentType = "last") {
                     SectionTitle("Naposledy, ${momentLabel(call.startedAt, today)}")
                     Column(
                         Modifier.fillMaxWidth().clickable { onOpenCall(call.id) }.padding(horizontal = EDGE, vertical = 6.dp),
@@ -57,8 +57,8 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                     }
                 }
             }
-            if (p.tasks.isNotEmpty()) item(key = "tasks-title") { SectionTitle("Otevřené úkoly") }
-            items(p.tasks, key = { "task-${it.task.id}" }) { item ->
+            if (p.tasks.isNotEmpty()) item(key = "tasks-title", contentType = "tasks-title") { SectionTitle("Otevřené úkoly") }
+            items(p.tasks, key = { "task-${it.task.id}" }, contentType = { "task" }) { item ->
                 val owner = when (item.task.owner) {
                     TaskOwner.ME -> "Vy"
                     TaskOwner.OTHER -> p.who
@@ -70,8 +70,8 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                 )
             }
             p.sections.forEach { section ->
-                item(key = "day-" + section.dayLabel) { SectionTitle(section.dayLabel) }
-                items(section.items, key = { it.id }) { call -> CallRow(call, viewModel::segments, onRetry = null) { onOpenCall(call.id) } }
+                item(key = "day-" + section.dayLabel, contentType = "day") { SectionTitle(section.dayLabel) }
+                items(section.items, key = { it.id }, contentType = { "call" }) { call -> CallRow(call, viewModel::segments, onRetry = null) { onOpenCall(call.id) } }
             }
         }
         if (choosing) RuleDialog(p.who, p.rule, onDismiss = { choosing = false }) { choosing = false; viewModel.setRule(it) }

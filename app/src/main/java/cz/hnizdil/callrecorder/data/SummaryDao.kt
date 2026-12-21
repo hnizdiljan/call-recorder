@@ -7,6 +7,9 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+/** Poslední shrnutý hovor ze zadaných. */
+data class LatestCallTitle(val callId: Long, val startedAt: Long, val title: String)
+
 /** Shrnutí, úkoly a jejich stav. */
 @Dao
 interface SummaryDao {
@@ -19,8 +22,37 @@ interface SummaryDao {
     @Query("SELECT * FROM summaries")
     fun observeSummaries(): Flow<List<SummaryEntity>>
 
+    @Query("SELECT * FROM summaries")
+    suspend fun getAllSummaries(): List<SummaryEntity>
+
+    @Query("SELECT * FROM tasks ORDER BY done, due IS NULL, due, id")
+    suspend fun getAllTasks(): List<TaskEntity>
+
+    @Query("SELECT * FROM summaries WHERE callId IN (:callIds)")
+    fun observeSummariesForCalls(callIds: List<Long>): Flow<List<SummaryEntity>>
+
     @Query("SELECT callId, title FROM summaries")
     fun observeTitles(): Flow<List<CallTitle>>
+
+    @Query(
+        "SELECT summaries.callId, calls.startedAt, summaries.title " +
+            "FROM summaries JOIN calls ON calls.id = summaries.callId " +
+            "WHERE summaries.callId IN (:callIds) ORDER BY calls.startedAt DESC LIMIT 1",
+    )
+    suspend fun findLatestTitleForCalls(callIds: List<Long>): LatestCallTitle?
+
+    /** Dávkovaná varianta [findLatestTitleForCalls] pro kontakty s velkým počtem hovorů. */
+    @Transaction
+    suspend fun findLatestTitleForCallsChunked(callIds: List<Long>): LatestCallTitle? {
+        if (callIds.isEmpty()) return null
+        if (callIds.size <= SQL_CHUNK_SIZE) return findLatestTitleForCalls(callIds)
+        return callIds.chunked(SQL_CHUNK_SIZE)
+            .mapNotNull { findLatestTitleForCalls(it) }
+            .maxByOrNull { it.startedAt }
+    }
+
+    @Query("SELECT EXISTS(SELECT 1 FROM tasks WHERE NOT done)")
+    fun observeHasOpenTasks(): Flow<Boolean>
 
     /** Nejbližší termíny první, úkoly bez termínu na konci od nejnovějšího hovoru. */
     @Query(
@@ -33,12 +65,50 @@ interface SummaryDao {
     @Query(
         "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
             "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
+            "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
+    )
+    suspend fun openTasks(): List<OpenTask>
+
+    @Query(
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
+            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
+            "WHERE NOT tasks.done AND tasks.callId IN (:callIds) " +
+            "ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
+    )
+    fun observeOpenTasksForCalls(callIds: List<Long>): Flow<List<OpenTask>>
+
+    @Query(
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
+            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
+            "WHERE NOT tasks.done AND tasks.callId IN (:callIds) " +
+            "ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id LIMIT :limit",
+    )
+    suspend fun findOpenTasksForCalls(callIds: List<Long>, limit: Int): List<OpenTask>
+
+    /** Dávkovaná varianta [findOpenTasksForCalls] se zachováním globálního řazení a limitu. */
+    @Transaction
+    suspend fun findOpenTasksForCallsChunked(callIds: List<Long>, limit: Int): List<OpenTask> {
+        if (callIds.isEmpty() || limit <= 0) return emptyList()
+        if (callIds.size <= SQL_CHUNK_SIZE) return findOpenTasksForCalls(callIds, limit)
+        return callIds.chunked(SQL_CHUNK_SIZE)
+            .flatMap { findOpenTasksForCalls(it, limit) }
+            .sortedWith(compareBy<OpenTask>({ it.task.due == null }, { it.task.due }, { -it.startedAt }, { it.task.id }))
+            .take(limit)
+    }
+
+    @Query(
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
+            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
             "WHERE tasks.done ORDER BY calls.startedAt DESC, tasks.id",
     )
     fun observeDoneTasks(): Flow<List<OpenTask>>
 
     @Query("SELECT callId, COUNT(*) AS count FROM tasks WHERE NOT done GROUP BY callId")
     fun observeOpenTaskCounts(): Flow<List<OpenTaskCount>>
+
+    /** Hovory se shrnutím, které odpovídá dotazu z [ftsQuery]. */
+    @Query("SELECT summaries.callId FROM summaries JOIN summaries_fts ON summaries.callId = summaries_fts.rowid WHERE summaries_fts MATCH :query")
+    suspend fun searchCalls(query: String): List<Long>
 
     @Query("SELECT callId, title || ' ' || summary || ' ' || keyPoints AS text FROM summaries")
     suspend fun searchTexts(): List<CallText>
@@ -95,7 +165,7 @@ interface SummaryDao {
     @Query("DELETE FROM tasks WHERE callId = :callId")
     suspend fun deleteTasks(callId: Long)
 
-    @Query("UPDATE phrases SET correctedText = NULL, uncertain = 0 WHERE callId = :callId")
+    @Query("UPDATE phrases SET correctedText = NULL, uncertain = 0 WHERE callId = :callId AND (correctedText IS NOT NULL OR uncertain != 0)")
     suspend fun clearCorrections(callId: Long)
 
     @Query("UPDATE phrases SET correctedText = :text, uncertain = :uncertain WHERE id = :phraseId")
@@ -128,5 +198,7 @@ interface SummaryDao {
         return true
     }
 }
+
+private const val SQL_CHUNK_SIZE = 500
 
 private fun taskKey(text: String) = text.trim().trimEnd('.').lowercase()

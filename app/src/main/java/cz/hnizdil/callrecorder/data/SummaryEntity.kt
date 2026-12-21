@@ -23,7 +23,7 @@ enum class TaskOwner { ME, OTHER, UNKNOWN }
 @Entity(
     tableName = "tasks",
     foreignKeys = [ForeignKey(CallEntity::class, ["id"], ["callId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("callId")],
+    indices = [Index("callId"), Index("done", "callId")],
 )
 data class TaskEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

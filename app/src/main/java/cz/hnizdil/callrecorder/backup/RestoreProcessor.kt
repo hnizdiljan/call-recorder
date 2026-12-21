@@ -4,6 +4,8 @@ import cz.hnizdil.callrecorder.data.BackupDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.data.encodeOverviewStrip
 import cz.hnizdil.callrecorder.processing.Outcome
 import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
@@ -157,7 +159,13 @@ class RestoreProcessor(
                 if (file.md5Checksum != null && file.md5Checksum != md5(part)) return false
                 if (!part.renameTo(target)) return false
             }
-            if (backups.setAudio(call.id, target.path, seconds(target)) == 0) target.delete()
+            val durationSec = seconds(target)
+            if (backups.setAudio(call.id, target.path, durationSec) == 0) {
+                target.delete()
+            } else if (call.durationSec == null && durationSec != null && durationSec > 0 && call.transcriptStatus == StepStatus.DONE) {
+                val segments = backups.segments(call.id)
+                if (segments.isNotEmpty()) backups.setStrip(call.id, encodeOverviewStrip(segments, durationSec * 1000L))
+            }
             return true
         } finally {
             part.delete()

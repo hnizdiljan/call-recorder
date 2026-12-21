@@ -63,11 +63,49 @@ class TranscriptDaoTest {
     @Test
     fun swapSpeakersFlipsSides() = runTest {
         val id = insertCall(); val other = insertCall()
-        dao.replace(id, listOf(phrase(id, 0, "a", isMe = true), phrase(id, 1, "b", isMe = false)))
+        calls.update(calls.getById(id)!!.copy(durationSec = 40))
+        dao.replace(id, listOf(phrase(id, 0, "a", isMe = true).copy(durationMs = 10_000), phrase(id, 20_000, "b", isMe = false).copy(durationMs = 10_000)))
         dao.replace(other, listOf(phrase(other, 0, "c", isMe = true)))
+        assertEquals("0-250|500-750", calls.getById(id)!!.strip)
         dao.swapSpeakers(id, summarize = true)
         assertEquals(listOf(false, true), dao.observePhrases(id).first().map { it.isMe })
+        assertEquals("500-750|0-250", calls.getById(id)!!.strip)
         assertEquals(listOf(true), dao.observePhrases(other).first().map { it.isMe })
+    }
+
+    @Test
+    fun swapSpeakersHandlesOneSidedStripAndExplicitStrip() = runTest {
+        val id = insertCall()
+        dao.replace(id, listOf(phrase(id, 0, "jen já", isMe = true)), strip = "0-250|")
+        assertEquals("0-250|", calls.getById(id)!!.strip)
+        dao.swapSpeakers(id, summarize = false)
+        assertEquals("|0-250", calls.getById(id)!!.strip)
+        dao.swapSpeakers(id, summarize = false)
+        assertEquals("0-250|", calls.getById(id)!!.strip)
+    }
+
+    @Test
+    fun swapSpeakersKeepsDirectChannelStripConsistentWithDetail() = runTest {
+        val id = insertCall()
+        calls.update(calls.getById(id)!!.copy(micMode = cz.hnizdil.callrecorder.settings.MicMode.DIRECT))
+        dao.replace(id, listOf(phrase(id, 0, "přímý", isMe = true)), strip = "0-250|500-750")
+        dao.swapSpeakers(id, summarize = false)
+        assertEquals("0-250|500-750", calls.getById(id)!!.strip)
+    }
+
+    @Test
+    fun countOldAudioMatchesFindOldAudio() = runTest {
+        val old = calls.insert(
+            CallEntity(
+                startedAt = 10, audioPath = "/old.m4a", status = CallStatus.RECORDED,
+                transcriptStatus = StepStatus.DONE, backupStatus = StepStatus.DONE,
+                audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF,
+            ),
+        )
+        dao.insertPhrases(listOf(phrase(old, 0, "ano")))
+        assertEquals(dao.findOldAudio(100, backedUpOnly = false).size, dao.countOldAudio(100, backedUpOnly = false))
+        assertEquals(1, dao.countOldAudio(100, backedUpOnly = true))
+        assertEquals(0, dao.countOldAudio(5, backedUpOnly = false))
     }
 
     @Test

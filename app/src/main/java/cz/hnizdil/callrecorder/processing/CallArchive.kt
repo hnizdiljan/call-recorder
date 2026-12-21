@@ -3,9 +3,8 @@ package cz.hnizdil.callrecorder.processing
 import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallDirection
-import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallListRow
 import cz.hnizdil.callrecorder.data.PhraseEntity
-import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.ftsQuery
@@ -16,7 +15,6 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.flow.first
 
 /** Hovor, ze kterého odpověď plyne; [startMs] je místo v nahrávce, null = celý hovor. */
 data class Source(val callId: Long, val who: String, val startedAt: Long, val startMs: Long?)
@@ -38,7 +36,7 @@ class CallArchive(
     suspend fun ask(text: String, previous: List<Pair<String, String>>): ArchiveAnswer {
         val settings = azure.current()
         if (!settings.isConfigured) throw ServiceException.Rejected("Chybí připojení k Azure")
-        val known = calls.observeAll().first().filter { it.transcriptStatus == StepStatus.DONE && !it.localOnly }
+        val known = calls.findTranscribedPublic()
         if (known.isEmpty()) throw ServiceException.Rejected("Zatím tu není žádný přepsaný hovor, ze kterého by šlo odpovědět")
         val byId = known.associateBy { it.id }
         val question = Question(text, previous.takeLast(MAX_PREVIOUS), MOMENT.format(now()), settings.userName)
@@ -59,14 +57,14 @@ class CallArchive(
         return ArchiveAnswer(reply.text, sources.distinct().take(MAX_SOURCES))
     }
 
-    private fun CallEntity.source(startMs: Long?) = Source(id, who, startedAt, startMs)
+    private fun CallListRow.source(startMs: Long?) = Source(id, who, startedAt, startMs)
 
     /** Seznam hovorů od nejnovějšího; co se nevejde, jsou nejstarší hovory a najde je už jen hledání slov. */
-    private suspend fun index(known: List<CallEntity>): String {
-        val texts = summaries.observeSummaries().first().associateBy { it.callId }
-        val tasks = (summaries.observeOpenTasks().first() + summaries.observeDoneTasks().first()).groupBy { it.task.callId }
+    private suspend fun index(known: List<CallListRow>): String {
+        val texts = summaries.getAllSummaries().associateBy { it.callId }
+        val tasks = summaries.getAllTasks().groupBy { it.callId }
         return buildString {
-            for (call in known.sortedByDescending { it.startedAt }) {
+            for (call in known) {
                 val entry = buildString {
                     append(heading(call))
                     val summary = texts[call.id]
@@ -74,7 +72,7 @@ class CallArchive(
                         append("\n${summary.title}. ${summary.summary}")
                         summary.keyPoints.forEach { append("\n- $it") }
                     }
-                    tasks[call.id].orEmpty().forEach { append("\n- ${if (it.task.done) "splněný úkol" else "úkol"}: ${taskLine(it.task, call.who)}") }
+                    tasks[call.id].orEmpty().forEach { append("\n- ${if (it.done) "splněný úkol" else "úkol"}: ${taskLine(it, call.who)}") }
                     append("\n\n")
                 }
                 if (length + entry.length > MAX_INDEX) break
@@ -83,7 +81,7 @@ class CallArchive(
         }
     }
 
-    private fun transcripts(read: List<CallEntity>, phrases: Map<Long, List<PhraseEntity>>) = buildString {
+    private fun transcripts(read: List<CallListRow>, phrases: Map<Long, List<PhraseEntity>>) = buildString {
         // Každému hovoru stejný díl místa, ať jeden dlouhý nevytlačí ostatní.
         val share = MAX_TRANSCRIPTS / read.size
         for (call in read) {
@@ -103,7 +101,7 @@ class CallArchive(
         }
     }
 
-    private fun heading(call: CallEntity): String {
+    private fun heading(call: CallListRow): String {
         val kind = when (call.direction) {
             CallDirection.INCOMING -> "příchozí"
             CallDirection.OUTGOING -> "odchozí"

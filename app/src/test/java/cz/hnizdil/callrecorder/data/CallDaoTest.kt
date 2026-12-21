@@ -5,10 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.ui.onlyMyVoice
+import cz.hnizdil.callrecorder.ui.qualityWarning
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,5 +68,44 @@ class CallDaoTest {
         val id = dao.insert(original)
         assertEquals(original.copy(id = id), dao.getById(id))
         assertEquals(original.copy(id = id), dao.observeById(id).first())
+    }
+
+    @Test
+    fun observeListProjectsLightFieldsAndPreservesWarnings() = runTest {
+        val normal = dao.insert(
+            call(100).copy(
+                levelsCsv = "-20,-25,-30",
+                micDetail = "vstup bottom; builtin_mic_1 bottom kanály [0:2, 1:2]",
+                strip = "0-250|500-750",
+            ),
+        )
+        val btSilent = dao.insert(
+            call(200).copy(
+                silentWarning = true,
+                levelsCsv = "-68,-64,-72,-55,-70,-69",
+                micDetail = "vstup XX:XX:XX:XX:12:34; My Car XX:XX:XX:XX:12:34 kanály [0:1]",
+            ),
+        )
+        val rows = dao.observeList().first().associateBy { it.id }
+        assertNull("nehlučný hovor nenačítá levelsCsv", rows.getValue(normal).silentLevelsCsv)
+        assertEquals("0-250|500-750", rows.getValue(normal).strip)
+        assertFalse(rows.getValue(normal).onlyMyVoice)
+
+        val btRow = rows.getValue(btSilent)
+        assertEquals("-68,-64,-72,-55,-70,-69", btRow.silentLevelsCsv)
+        assertEquals(24, btRow.micInput!!.length)
+        assertTrue(btRow.onlyMyVoice)
+        assertEquals("Hovor přes Bluetooth, v nahrávce jste slyšet jen vy", btRow.qualityWarning)
+    }
+
+    @Test
+    fun targetedQueriesFilterTranscribedPublicAndContactRefs() = runTest {
+        val publicDone = dao.insert(call(300).copy(contactName = "Jan", phoneNumber = "+420777111222", transcriptStatus = StepStatus.DONE))
+        dao.insert(call(200).copy(contactName = "Lékař", phoneNumber = "+420777333444", transcriptStatus = StepStatus.DONE, localOnly = true))
+        dao.insert(call(100).copy(contactName = "Petr", transcriptStatus = StepStatus.NONE))
+
+        assertEquals(listOf(publicDone), dao.findTranscribedPublic().map { it.id })
+        assertEquals(3, dao.listForContactRules().size)
+        assertEquals(listOf(publicDone), dao.findForCaller("Jan", hasPhone = false).map { it.id })
     }
 }

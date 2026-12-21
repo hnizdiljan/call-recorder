@@ -6,8 +6,10 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.data.encodeOverviewStrip
 import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.ui.detail.speakingTimes
 import java.io.File
 import kotlinx.coroutines.CancellationException
 
@@ -93,9 +95,10 @@ class RecordingFinalizer(
         }
         if (call.micMode == MicMode.DIRECT && !again) encodeSides(wav)
         // Jen pomůcka pro rozlišení mluvčích, nahrávku nesmí ohrozit.
-        runCatching { ChannelLevels.measure(wav).write(storage.levelsFor(wav)) }
+        val channelLevels = runCatching { ChannelLevels.measure(wav) }.getOrNull()
+        channelLevels?.let { runCatching { it.write(storage.levelsFor(wav)) } }
         val original = backUp(wav, flac!!)
-        commit(callId, levels, endedAt, m4a, original, keptWarning, info)
+        commit(callId, levels, endedAt, m4a, original, keptWarning, info, channelLevels)
         // WAV se maže až po zapsání výsledku – pád nebo opakování nikdy nepřijde o audio.
         if (original != wav) wav.delete()
     }
@@ -184,6 +187,7 @@ class RecordingFinalizer(
     /** [known]: údaje zjištěné před převodem zvuku; když chyběly, mohly se do výpisu zapsat mezitím. */
     private suspend fun commit(
         callId: Long, levels: List<Int>, endedAt: Long, m4a: File, original: File?, warning: String?, known: CallInfo? = null,
+        channelLevels: ChannelLevels? = null,
     ) {
         // Když uživatel hovor mezitím smazal, nesmí po něm zůstat zvuk.
         fun deleteOutputs() = (listOfNotNull(m4a, original, storage.levelsFor(m4a)) + storage.sidesFor(m4a)).forEach { it.delete() }
@@ -196,10 +200,17 @@ class RecordingFinalizer(
             return
         }
         val silent = SilenceDetector.isMostlySilent(levels)
+        val durationSec = call.durationSec ?: levels.size
+        val strip = if (call.micMode == MicMode.DIRECT && channelLevels != null && durationSec > 0) {
+            val spoken = speakingTimes(channelLevels)
+            if (spoken.isNotEmpty()) encodeOverviewStrip(spoken, durationSec * 1000L) else call.strip
+        } else {
+            call.strip
+        }
         val updated = dao.update(
             call.with(info).copy(
                 endedAt = endedAt,
-                durationSec = call.durationSec ?: levels.size,
+                durationSec = durationSec,
                 wavPath = null,
                 audioPath = m4a.path,
                 originalPath = original?.path,
@@ -208,6 +219,7 @@ class RecordingFinalizer(
                 silentWarning = silent,
                 status = CallStatus.RECORDED,
                 errorMessage = warning,
+                strip = strip,
             ),
         )
         if (updated == 0) return deleteOutputs()

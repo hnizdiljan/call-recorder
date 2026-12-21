@@ -1,8 +1,12 @@
 package cz.hnizdil.callrecorder.recording
 
+import cz.hnizdil.callrecorder.data.CallContactRef
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallListRow
 import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.data.toListRow
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -32,6 +36,21 @@ class FakeCallDao : CallDao {
     override suspend fun findByStatus(vararg status: CallStatus) = rows.values.filter { it.status in status }
     override fun observeAll(): Flow<List<CallEntity>> = flow.map { rows.values.sortedByDescending { it.startedAt } }
     override fun observeById(id: Long): Flow<CallEntity?> = flow.map { rows[id] }
+    override fun observeList(): Flow<List<CallListRow>> = flow.map { rows.values.sortedByDescending { it.startedAt }.map { it.toListRow() } }
+    override fun observeListRow(id: Long): Flow<CallListRow?> = flow.map { rows[id]?.toListRow() }
+    override fun observeListForPerson(anchorId: Long, contactName: String?, hasPhone: Boolean): Flow<List<CallListRow>> = flow.map {
+        rows.values.filter {
+            it.id == anchorId || (contactName != null && it.contactName == contactName) || (hasPhone && it.phoneNumber != null)
+        }.sortedByDescending { it.startedAt }.map { it.toListRow() }
+    }
+    override suspend fun findForCaller(contactName: String?, hasPhone: Boolean): List<CallListRow> =
+        rows.values.filter { (contactName != null && it.contactName == contactName) || (hasPhone && it.phoneNumber != null) }
+            .sortedByDescending { it.startedAt }.map { it.toListRow() }
+    override suspend fun findTranscribedPublic(): List<CallListRow> =
+        rows.values.filter { it.transcriptStatus == StepStatus.DONE && !it.localOnly }
+            .sortedByDescending { it.startedAt }.map { it.toListRow() }
+    override suspend fun listForContactRules(): List<CallContactRef> =
+        rows.values.map { CallContactRef(it.id, it.phoneNumber, it.contactName) }
 }
 
 class FakeSettingsStore(initial: RecordingSettings = RecordingSettings()) : SettingsStore {

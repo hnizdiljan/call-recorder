@@ -14,7 +14,7 @@ enum class StepStatus { NONE, QUEUED, RUNNING, DONE, FAILED }
 @Entity(
     tableName = "phrases",
     foreignKeys = [ForeignKey(CallEntity::class, ["id"], ["callId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("callId")],
+    indices = [Index("callId", "startMs")],
 )
 data class PhraseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

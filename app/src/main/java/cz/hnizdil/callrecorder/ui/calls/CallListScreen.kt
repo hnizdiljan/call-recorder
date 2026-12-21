@@ -101,15 +101,15 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
-            if (directTip && !searching) item(key = "directTip") {
+            problem?.let { item(key = "problem", contentType = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
+            if (directTip && !searching) item(key = "directTip", contentType = "directTip") {
                 TipCard(
                     "Nahrávejte obě strany čistě",
                     "Přímý záznam nahraje hovor uvnitř telefonu, ne mikrofonem. Druhá strana je pak lépe slyšet a přepis je přesnější. Zprovoznění zabere pár minut.",
                     "Ukázat jak", onHide = viewModel::hideDirectTip,
                 ) { onFix(SettingsPage.DIRECT) }
             }
-            item(key = "filters") {
+            item(key = "filters", contentType = "filters") {
                 Filters(viewModel, transcribes, onTurnedOff = {
                     scope.launch {
                         val result = snackbar.showSnackbar("Hovory se teď nenahrávají", "Zapnout", duration = SnackbarDuration.Long)
@@ -118,7 +118,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                 })
             }
             val loaded = state ?: return@LazyColumn
-            if (loaded.sections.isEmpty()) item(key = "empty") {
+            if (loaded.sections.isEmpty()) item(key = "empty", contentType = "empty") {
                 if (loaded.filtered) {
                     EmptyState(AppIcons.Search, "Nic se nenašlo", "Zkuste jiné slovo nebo vypněte filtr.")
                 } else {
@@ -126,8 +126,8 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                 }
             }
             loaded.sections.forEach { section ->
-                item(key = "day-" + section.dayLabel) { SectionTitle(section.dayLabel) }
-                items(section.items, key = { it.id }) { call ->
+                item(key = "day-" + section.dayLabel, contentType = "day") { SectionTitle(section.dayLabel) }
+                items(section.items, key = { it.id }, contentType = { "call" }) { call ->
                     CallRow(call, viewModel::segments, onRetry = { viewModel.retry(call.id) }) { onOpenCall(call.id) }
                 }
             }
@@ -176,8 +176,6 @@ private fun Filters(viewModel: CallListViewModel, transcribes: Boolean, onTurned
 /** Řádek hovoru; [onRetry] zopakuje krok, který se nepovedl. */
 @Composable
 fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>, onRetry: (() -> Unit)?, onOpen: () -> Unit) {
-    val segments by remember(call.id) { segmentsOf(call.id) }.collectAsStateWithLifecycle(null)
-    val strip = remember(segments, call.durationMs) { conversationOverview(segments.orEmpty(), call.durationMs) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 12.dp),
@@ -188,8 +186,14 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
             Text(call.time, style = MaterialTheme.typography.labelMedium, color = quiet)
         }
         call.summaryTitle?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        // Místo se drží i před načtením vět, ať seznam neposkočí.
-        if (call.hasStrip && (segments == null || strip != null)) ConversationStrip(strip, Modifier.padding(top = 6.dp, bottom = 8.dp))
+        if (call.strip != null) {
+            ConversationStrip(call.strip, Modifier.padding(top = 6.dp, bottom = 8.dp))
+        } else if (call.hasStrip) {
+            val segments by remember(call.id) { segmentsOf(call.id) }.collectAsStateWithLifecycle(null)
+            val strip = remember(segments, call.durationMs) { conversationOverview(segments.orEmpty(), call.durationMs) }
+            // Místo se drží i před načtením vět, ať seznam neposkočí.
+            if (segments == null || strip != null) ConversationStrip(strip, Modifier.padding(top = 6.dp, bottom = 8.dp))
+        }
         call.warning?.let { Trouble(it) }
         if (call.failed && call.statusLabel != null) Trouble(call.statusLabel)
         Row(verticalAlignment = Alignment.CenterVertically) {

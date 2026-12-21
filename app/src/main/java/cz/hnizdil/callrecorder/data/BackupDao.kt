@@ -63,11 +63,19 @@ interface BackupDao {
     /** Vrátí hovor ze zálohy najednou i s přepisem a úkoly; nahrávka se k němu stáhne potom. */
     @Transaction
     suspend fun insertRestored(call: CallEntity, backup: CallBackup) {
-        val id = insertCall(call)
+        val phrases = backup.phrases(0)
+        val strip = if (phrases.isNotEmpty() && call.strip == null) encodePhrasesStrip(phrases, call.durationSec) else call.strip
+        val id = insertCall(call.copy(strip = strip))
         insertPhrases(backup.phrases(id))
         backup.summary(id)?.let { insertSummary(it) }
         insertTasks(backup.tasks(id))
     }
+
+    @Query("SELECT startMs, durationMs, isMe FROM phrases WHERE callId = :callId ORDER BY startMs, id")
+    suspend fun segments(callId: Long): List<SpeechSegment>
+
+    @Query("UPDATE calls SET strip = :strip WHERE id = :id")
+    suspend fun setStrip(id: Long, strip: String)
 
     @Query("SELECT startedAt FROM calls")
     suspend fun startTimes(): List<Long>

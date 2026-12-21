@@ -65,12 +65,19 @@ interface TranscriptDao {
     )
     suspend fun swapTaskOwners(callId: Long)
 
+    @Query(
+        "UPDATE calls SET strip = substr(strip, instr(strip, '|') + 1) || '|' || substr(strip, 1, instr(strip, '|') - 1) " +
+            "WHERE id = :callId AND strip IS NOT NULL AND instr(strip, '|') > 0 AND (micMode IS NULL OR micMode != 'DIRECT')",
+    )
+    suspend fun swapStrip(callId: Long)
+
     /** Úkoly změní vlastníka hned, i bez připojení; text shrnutí se pak přepočítá, když [summarize]. */
     @Transaction
     suspend fun swapSpeakers(callId: Long, summarize: Boolean) {
         if (countPhrases(callId) == 0) return
         swapPhrases(callId)
         swapTaskOwners(callId)
+        swapStrip(callId)
         if (summarize) setSummaryStatus(callId, StepStatus.QUEUED)
     }
 
@@ -87,9 +94,21 @@ interface TranscriptDao {
     )
     suspend fun findOldAudio(before: Long, backedUpOnly: Boolean): List<Long>
 
+    @Query(
+        "SELECT COUNT(*) FROM calls WHERE startedAt < :before AND status = 'RECORDED' AND audioPath IS NOT NULL AND transcriptStatus = 'DONE' " +
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) AND (NOT :backedUpOnly OR localOnly OR backupStatus = 'DONE')",
+    )
+    suspend fun countOldAudio(before: Long, backedUpOnly: Boolean): Int
+
     /** Vrací 0, když hovor mezitím někdo poslal znovu k přepisu. */
     @Query("UPDATE calls SET audioPath = NULL, originalPath = NULL WHERE id = :callId AND transcriptStatus = 'DONE' AND backupStatus != 'RUNNING'")
     suspend fun forgetAudio(callId: Long): Int
+
+    @Query("SELECT durationSec FROM calls WHERE id = :callId")
+    suspend fun durationSec(callId: Long): Int?
+
+    @Query("UPDATE calls SET strip = :strip WHERE id = :callId")
+    suspend fun setStrip(callId: Long, strip: String?)
 
     @Query("DELETE FROM phrases WHERE callId = :callId")
     suspend fun deletePhrases(callId: Long)
@@ -98,10 +117,11 @@ interface TranscriptDao {
 
     /** Nahradí přepis novým a rovnou ho zařadí ke shrnutí; false, když hovor už neexistuje. */
     @Transaction
-    suspend fun replace(callId: Long, phrases: List<PhraseEntity>): Boolean {
+    suspend fun replace(callId: Long, phrases: List<PhraseEntity>, strip: String? = null): Boolean {
         if (setStatus(callId, StepStatus.DONE, null) == 0) return false
         deletePhrases(callId)
         insertPhrases(phrases)
+        setStrip(callId, strip ?: encodePhrasesStrip(phrases, durationSec(callId)))
         setSummaryStatus(callId, if (phrases.isEmpty()) StepStatus.NONE else StepStatus.QUEUED)
         return true
     }

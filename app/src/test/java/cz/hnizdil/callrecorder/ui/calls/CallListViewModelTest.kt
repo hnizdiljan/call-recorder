@@ -4,10 +4,14 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.data.toListRow
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.ui.components.Band
+import cz.hnizdil.callrecorder.ui.components.Conversation
+import cz.hnizdil.callrecorder.ui.qualityWarning
 import cz.hnizdil.callrecorder.ui.settings.Problem
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.who
@@ -195,5 +199,23 @@ class CallListViewModelTest {
         assertEquals("Právě ukončený hovor", base.copy(status = CallStatus.FINALIZING).who)
         assertEquals("Jan", base.copy(status = CallStatus.FINALIZING, contactName = "Jan").who)
         assertEquals("Skryté číslo", base.copy(status = CallStatus.FINALIZING, direction = CallDirection.INCOMING).who)
+    }
+
+    @Test
+    fun precomputedStripIsDecodedIntoCallListItem() {
+        val withStrip = call(at(today, 10), "Jan").copy(transcriptStatus = StepStatus.DONE, strip = "0-250|500-750")
+        val emptyStrip = call(at(today, 9), "Petr").copy(transcriptStatus = StepStatus.DONE, strip = "")
+        val items = groupCalls(listOf(withStrip, emptyStrip), today, zone).single().items
+        assertEquals(Conversation(listOf(Band(0f, 0.25f)), listOf(Band(0.5f, 0.75f))), items[0].strip)
+        assertTrue(items[0].hasStrip)
+        assertNull(items[1].strip)
+        assertFalse(items[1].hasStrip)
+    }
+
+    @Test
+    fun callListRowLabelsMatchCallEntity() {
+        val bt = call(at(today, 10)).copy(micDetail = "vstup 0A:1B:2C:3D:4E:5F; Car")
+        assertEquals(bt.qualityWarning, bt.toListRow().qualityWarning)
+        assertEquals(bt.who, bt.toListRow().who)
     }
 }

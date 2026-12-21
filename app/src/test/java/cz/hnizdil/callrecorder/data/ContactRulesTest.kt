@@ -112,4 +112,22 @@ class ContactRulesTest {
         rules.set("Novák / práce", listOf("777"), PrivacyRule.LOCAL_ONLY)
         assertEquals(PrivacyRule.LOCAL_ONLY, rules.ruleFor(null, "Novák - práce"))
     }
+
+    @Test
+    fun existsQueriesAndBatchedUpdatesHandleManyCalls() = runTest {
+        assertFalse(rules.any())
+        assertFalse(rules.anyoneUnrecorded())
+        val ids = List(550) { call("+420777111222", "Máma", transcript = StepStatus.QUEUED) }
+        rules.set("Máma", listOf("777111222"), PrivacyRule.LOCAL_ONLY)
+        assertTrue(rules.any())
+        assertFalse(rules.anyoneUnrecorded())
+        assertTrue(calls.getById(ids.first())!!.localOnly)
+        assertTrue(calls.getById(ids.last())!!.localOnly)
+        rules.set("Máma", listOf("777111222"), PrivacyRule.NO_RECORD)
+        assertTrue(rules.anyoneUnrecorded())
+        rules.set("Máma", listOf("777111222"), null)
+        assertFalse(rules.any())
+        assertFalse(calls.getById(ids.first())!!.localOnly)
+        assertFalse(calls.getById(ids.last())!!.localOnly)
+    }
 }

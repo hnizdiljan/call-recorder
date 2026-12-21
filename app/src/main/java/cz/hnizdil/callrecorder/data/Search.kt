@@ -10,6 +10,11 @@ import java.text.Normalizer
 @Fts4(contentEntity = PhraseEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
 data class PhraseFts(val text: String, val correctedText: String?)
 
+/** Fulltext nad shrnutími a jejich body; nerozlišuje velikost písmen ani diakritiku. Obsah v něm udržuje Room. */
+@Entity(tableName = "summaries_fts")
+@Fts4(contentEntity = SummaryEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+data class SummaryFts(val title: String, val summary: String, val keyPoints: List<String>)
+
 /** Úsek řeči jednoho mluvčího pro proužek rozhovoru. */
 data class SpeechSegment(val startMs: Long, val durationMs: Long, val isMe: Boolean)
 

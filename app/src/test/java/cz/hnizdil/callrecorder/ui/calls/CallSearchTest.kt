@@ -67,4 +67,19 @@ class CallSearchTest {
 
     @Test
     fun emptyQueryIsNoFilter() = runTest { assertEquals(null, find(" * ")) }
+
+    @Test
+    fun searchesKeyPointsAndListRowsViaSummaryFts() = runTest {
+        val id = call("Eva", "+420602111222", "Dobře.", "Pojištění")
+        db.summaryDao().replace(
+            id,
+            db.transcriptDao().getPhrases(id),
+            SummaryEntity(id, "Pojištění auta", "Shrnutí.", listOf("Spěchá do pátku", "15 000 Kč")),
+            emptyList(),
+            emptyList(),
+        )
+        val rows = db.callDao().observeList().first()
+        assertEquals(setOf(id), search.find("patku eva", rows))
+        assertEquals(setOf(id), search.find("pojisteni 15", rows))
+    }
 }
