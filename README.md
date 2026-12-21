@@ -75,6 +75,10 @@ Při nové instalaci nebo přechodu ze starého společného přepínače jsou o
 Změna režimu vypne automatiku daného kroku. Uložené klíče zůstanou v telefonu.
 
 V **Místních modelech** potvrďte stažení konkrétního modelu z Hugging Face.
+Parakeet, Orukeet a Whisper ONNX sdílejí ONNX Runtime z Maven Central (14 MB ke stažení, 36 MB na disku).
+Obě Gemmy sdílejí LiteRT a LiteRT-LM z Google Maven (8 MB ke stažení, 19 MB na disku).
+Pokud už v telefonu máte váhy ze staršího APK, zvolte **Doplnit**. Stáhne se pouze chybějící knihovna.
+Při smazání posledního modelu se smaže i jeho knihovna. Rozpracované stažení jiného modelu ji zachová.
 Výchozí volba vyžaduje Wi-Fi bez datového limitu. Přerušené stahování můžete obnovit nebo smazat.
 Aplikace ověří délku i SHA-256 ještě před zpřístupněním souboru v privátním úložišti mimo zálohy.
 Váhy se do APK nebalí. Jiný stažený model aktivujete tlačítkem **Použít**.
@@ -82,12 +86,13 @@ Při smazání modelu se odstraní i jeho pracovní mezipaměť. Přepisy a shrn
 
 | Model | Stažení | Disk po prvním použití | Odhad volné RAM pro start |
 | --- | ---: | ---: | ---: |
-| Parakeet Ultra | 668 MB | 668 MB | 1,5 GB |
+| Parakeet Ultra | 681 MB | 704 MB | 1,5 GB |
 | CzechSpeech Q4 | 474 MB | 474 MB | 1,5 GB |
 | Whisper Large v3 Turbo | 574 MB | 574 MB | 1,5 GB |
-| Gemma 4 E2B | 2,48 GB | cca 3,27 GB | 3 GB |
-| Gemma 4 E4B | 3,49 GB | cca 5,70 GB | 4,3 GB |
+| Gemma 4 E2B | 2,49 GB | cca 3,29 GB | 3 GB |
+| Gemma 4 E4B | 3,49 GB | cca 5,71 GB | 4,3 GB |
 
+Tabulka počítá s prvním stažením včetně knihoven. Druhá Gemma zabere jen místo pro vlastní váhy a mezipaměť.
 Zůstávají dostupné i Orukeet, Parakeet v3 a Whisper turbo ve formátu ONNX z verze 0.9.0.
 Jejich soubory i volbu modelu aplikace převezme. Whisper Large v3 Turbo přes whisper.cpp používá jiný formát.
 Doporučení zohledňuje dostupnou RAM, rezervu pro systém (nejméně 512 MB), místo na disku a mezipaměť.
@@ -110,6 +115,21 @@ jej nenahradí cloudem. U čekající úlohy změna cíle vyžaduje nové spušt
 Vzdálený přepis dostane zvuk a vzdálené shrnutí dostane text. Záloha na Disk a dotazy
 nad archivem fungují samostatně. U soukromých kontaktů se vzdálené kroky vynechají.
 Pro soukromý hovor lze při nastaveném cloudu použít stažený model jednorázově.
+
+### Doručení knihoven pro samostatné APK
+
+Tato varianta je určená pro přímou instalaci APK na arm64. Pro Google Play je potřeba doručit
+spustitelné knihovny přes [Play Feature Delivery](https://developer.android.com/guide/playcore/feature-delivery/on-demand)
+v souladu s [pravidly obchodu](https://support.google.com/googleplay/android-developer/answer/16559646).
+Při prvním stažení musí síť umožnit HTTPS požadavky s hlavičkou Range na repo.maven.apache.org
+a dl.google.com podle vybraného modelu. Po stažení již připojení není potřeba.
+
+V souboru `NativeRuntime.kt` jsou pevně určené rozsahy položek arm64 v oficiálních archivech AAR.
+Aplikace přijímá jen přesný rozsah, ověří SHA-256 komprimovaných dat, rozbalí je s limitem délky
+a ověří SHA-256 knihovny před atomickým přejmenováním a znovu před načtením.
+Kontrolní součty jsou součástí APK. Při změně verzí v Gradlu aktualizujte také rozsahy, délky a oba
+kontrolní součty z důvěryhodných AAR a ověřte načtení knihoven na arm64.
+Změněná data se nespustí. Samostatný proces AI sdílí oprávnění aplikace a není bezpečnostním sandboxem.
 
 ## Vydání nové verze
 

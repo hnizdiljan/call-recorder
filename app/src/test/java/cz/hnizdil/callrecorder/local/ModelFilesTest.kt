@@ -25,9 +25,17 @@ class ModelFilesTest {
         assertFalse(model.ready(ctx))
         assertEquals(encoder.bytes + 3, model.downloaded(ctx))
         for (part in parts.drop(1)) RandomAccessFile(part.target, "rw").use { it.setLength(part.bytes) }
+        assertFalse(model.ready(ctx)) // Po aktualizaci jsou váhy kompletní, ale chybí runtime.
+        val runtime = NativeRuntime.ONNX
+        val lib = runtime.parts.single()
+        val target = lib.target(runtime.dir(ctx))
+        target.parentFile!!.mkdirs()
+        RandomAccessFile(target, "rw").use { it.setLength(lib.bytes) }
+        check(target.setReadOnly())
         assertTrue(model.ready(ctx))
         assertEquals(model.bytes, model.downloaded(ctx))
         assertTrue(model.remove(ctx))
+        assertFalse(target.exists())
         assertFalse(model.ready(ctx))
         assertEquals(0L, model.downloaded(ctx))
     }

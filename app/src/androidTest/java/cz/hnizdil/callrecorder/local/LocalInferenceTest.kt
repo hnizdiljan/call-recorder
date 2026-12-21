@@ -18,6 +18,51 @@ import org.junit.Test
 class LocalInferenceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    // Upgrade from an APK with bundled runtimes. Only on a seeded, disposable emulator.
+    @Test fun addMissingRuntimes() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("runtimes") == "true" &&
+            android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        for (model in listOf(Model.PARAKEET, Model.GEMMA_E2B)) {
+            check(model.parts(context).all { it.ready })
+            val runtime = checkNotNull(model.runtime)
+            if (!model.ready(context)) {
+                model.enqueue(context, wifi = true)
+                kotlinx.coroutines.withTimeout(90000) {
+                    while (!model.ready(context)) kotlinx.coroutines.delay(500)
+                }
+            }
+            runtime.load(context)
+            check(runtime.used(context) == runtime.disk)
+        }
+    }
+
+    @Test fun rejectChangedLibraryAndResume() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("tamper") == "true" &&
+            android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        val runtime = NativeRuntime.ONNX
+        val spec = runtime.parts.single()
+        val dir = runtime.dir(context)
+        val file = spec.target(dir)
+        check(verified(file, spec.bytes, spec.sha))
+        // Change one byte, keeping both length and permissions intact.
+        check(file.setWritable(true))
+        java.io.RandomAccessFile(file, "rw").use {
+            val first = it.read()
+            it.seek(0)
+            it.write(first xor 1)
+        }
+        check(file.setReadOnly())
+        check(runCatching { runtime.load(context) }.exceptionOrNull() is
+            cz.hnizdil.callrecorder.processing.ServiceException.Rejected)
+        check(!file.exists())
+        val http = okhttp3.OkHttpClient()
+        transfer(http, spec.url, spec.partial(dir), 65536, spec.offset, spec.archiveSize)
+        check(runtime.downloaded(context) == 65536L)
+        runtime.install(context, http)
+        check(verified(file, spec.bytes, spec.sha))
+        runtime.load(context)
+    }
+
     @Test fun resumeWhisperOnWifi() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("download") == "true")
         val model = Model.WHISPER

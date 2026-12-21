@@ -39,7 +39,8 @@ private fun size(bytes: Long): String = when {
     else -> String.format(czech, "%.2f", bytes / 1e9).trimEnd('0').trimEnd(',') + " GB"
 }
 
-private data class Storage(val ready: Boolean, val downloaded: Long, val fits: Boolean, val cache: Long)
+private data class Storage(val ready: Boolean, val downloaded: Long, val fits: Boolean, val cache: Long,
+    val libraryReady: Boolean, val libraryProgress: Long, val reclaimable: Long)
 private data class Resources(val free: Long, val totalRam: Long, val memory: ModelMemory, val storage: Map<Model, Storage>)
 
 private fun resources(ctx: Context) = flow {
@@ -47,7 +48,9 @@ private fun resources(ctx: Context) = flow {
     while (true) {
         val storage = Model.entries.associateWith { model ->
             val cache = if (model.cacheBytes == 0L) 0L else model.cacheDir(ctx).walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            Storage(model.ready(ctx), model.downloaded(ctx), model.fits(ctx), cache)
+            Storage(model.ready(ctx), model.downloaded(ctx), model.fits(ctx), cache,
+                model.runtime?.ready(ctx) != false, model.runtime?.downloaded(ctx) ?: 0L,
+                if (model.lastUser(ctx)) model.runtime?.used(ctx) ?: 0L else 0L)
         }
         emit(Resources(ctx.noBackupFilesDir.usableSpace, total, ctx.modelMemory(), storage))
         delay(1000)
@@ -129,7 +132,20 @@ private fun ModelCard(model: Model, files: Storage, state: Resources, selected: 
     var wifi by rememberSaveable { mutableStateOf(true) }
     var error by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
-    val downloaded = files.downloaded.coerceIn(0L, model.bytes)
+    val runtime = model.runtime
+    val libraryMissing = !files.libraryReady
+    val libraryOnly = libraryMissing && files.downloaded == model.bytes
+    val total = when {
+        libraryOnly && runtime != null -> runtime.packed
+        libraryMissing -> model.transferBytes
+        else -> model.bytes
+    }
+    val downloaded = when {
+        libraryOnly -> files.libraryProgress
+        libraryMissing -> files.downloaded + files.libraryProgress
+        else -> files.downloaded
+    }
+    val remaining = total - downloaded
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val info = MaterialTheme.typography.bodyMedium
     Panel(selected = selected && files.ready) {
@@ -139,23 +155,27 @@ private fun ModelCard(model: Model, files: Storage, state: Resources, selected: 
             if (selected && !files.ready) Badge("Výchozí")
         }
         Text(model.description, style = info, color = muted)
-        Text("Disk ≈ ${size(model.bytes + model.cacheBytes)} · RAM ≈ ${size(model.ramBytes)}", style = info)
+        Text("Disk ≈ ${size(model.bytes + model.cacheBytes + (runtime?.disk ?: 0L))} · RAM ≈ ${size(model.ramBytes)}", style = info)
         if (model.cacheBytes > 0) {
             Text("Model ${size(model.bytes)} + mezipaměť ≈ ${size(model.cacheBytes)}", style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+        if (runtime != null) {
+            val status = if (libraryMissing) "ke stažení ${size(runtime.packed - files.libraryProgress)}" else "v telefonu"
+            Text("${runtime.title} · ${size(runtime.disk)} na disku · $status", style = MaterialTheme.typography.bodySmall, color = muted)
         }
         if (!state.memory.canStart(model)) Text("Teď není dost volné RAM pro spuštění.", color = MaterialTheme.colorScheme.error, style = info)
         if (!files.fits) Text("Uvolněte místo pro model, mezipaměť a rezervu 268 MB.", color = MaterialTheme.colorScheme.error, style = info)
         when {
             removing -> Text("Mažu soubory…")
             active != null -> {
-                val progress = (downloaded.toDouble() / model.bytes).toFloat()
+                val progress = (downloaded.toDouble() / total).toFloat()
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 Text(when {
-                    downloaded == model.bytes -> "Ověřuji soubory…"
+                    downloaded == total -> "Ověřuji soubory…"
                     active.state == WorkInfo.State.ENQUEUED && "model-wifi" in active.tags ->
-                        "Čeká na neomezenou Wi-Fi nebo další pokus · ${size(downloaded)} z ${size(model.bytes)}"
-                    active.state == WorkInfo.State.ENQUEUED -> "Čeká na připojení nebo další pokus · ${size(downloaded)} z ${size(model.bytes)}"
-                    else -> "Staženo ${size(downloaded)} z ${size(model.bytes)} · ${(progress * 100).toInt()} %"
+                        "Čeká na neomezenou Wi-Fi nebo další pokus · ${size(downloaded)} z ${size(total)}"
+                    active.state == WorkInfo.State.ENQUEUED -> "Čeká na připojení nebo další pokus · ${size(downloaded)} z ${size(total)}"
+                    else -> "Staženo ${size(downloaded)} z ${size(total)} · ${(progress * 100).toInt()} %"
                 }, style = info)
                 Text("Po zrušení můžete pokračovat od stažené části.", style = MaterialTheme.typography.bodySmall, color = muted)
                 ActionText("Zrušit stahování") { manager.cancelUniqueWork(model.workName) }
@@ -170,28 +190,40 @@ private fun ModelCard(model: Model, files: Storage, state: Resources, selected: 
                         files.ready -> ActionText("Použít", enabled = files.fits, onClick = select)
                         model.offered -> ActionText(
                             when {
-                                downloaded == model.bytes -> "Znovu ověřit"
-                                downloaded > 0 -> "Pokračovat od ${size(downloaded)}"
+                                downloaded == total -> "Znovu ověřit"
+                                libraryOnly -> "Doplnit ${runtime?.title} · ${size(remaining)}"
+                                files.downloaded > 0 -> "Pokračovat od ${size(files.downloaded)}"
                                 work.firstOrNull()?.state == WorkInfo.State.FAILED -> "Zkusit znovu"
-                                else -> "Stáhnout · ${size(model.bytes)}"
+                                else -> "Stáhnout · ${size(remaining)}"
                             }, enabled = files.fits,
                         ) { confirm = true }
                     }
-                    if (files.ready || downloaded > 0 || files.cache > 0) {
-                        ActionText(if (files.ready) "Smazat" else "Smazat staženou část") { deleting = true }
+                    if (files.ready || files.downloaded > 0 || files.reclaimable > 0 || files.cache > 0) {
+                        ActionText(if (files.ready || libraryOnly) "Smazat" else "Smazat staženou část") { deleting = true }
                     }
                 }
             }
         }
         if (error) Text("Soubor se nepodařilo smazat.", color = MaterialTheme.colorScheme.error)
     }
-    val verifyOnly = downloaded == model.bytes
+    val verifyOnly = downloaded == total
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text(if (verifyOnly) "Ověřit ${model.title}?" else "Stáhnout ${model.title}?") },
+        title = { Text(when {
+            verifyOnly -> "Ověřit ${model.title}?"
+            libraryOnly -> "Doplnit ${runtime?.title}?"
+            else -> "Stáhnout ${model.title}?"
+        }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Hugging Face · zbývá ${size(model.bytes - downloaded)}\nVolné místo ${size(state.free)}\nOdhad RAM ${size(model.ramBytes)}")
+                Text("Zbývá stáhnout ${size(remaining)}\nVolné místo ${size(state.free)}\nOdhad RAM ${size(model.ramBytes)}")
+                if (libraryOnly) Text("${model.title} už je v telefonu. Chybí jen knihovna pro spuštění.")
+                if (files.downloaded < model.bytes) Text("Model z Hugging Face · ${size(model.bytes - files.downloaded)}")
+                if (runtime != null && libraryMissing) {
+                    val source = if (model.isTranscript) "Maven Central" else "Google Maven"
+                    Text("${runtime.title} z $source · ${size(runtime.packed - files.libraryProgress)}. Aplikace před spuštěním ověří knihovnu." +
+                        if (!model.isTranscript) " Obě Gemmy ji sdílejí." else " Sdílejí ji všechny modely ONNX.")
+                }
                 if (model.cacheBytes > 0) Text("Při prvním spuštění vznikne mezipaměť přibližně ${size(model.cacheBytes)}.")
                 if (model == Model.CZECH) Text("CzechSpeech od Moravian AI · CC BY-NC 4.0. Pouze pro nekomerční použití. Časy vět jsou orientační.")
                 if (!selected) Text("Po ověření budete moci model vybrat. Původní volba se zatím nezmění.")
@@ -205,7 +237,8 @@ private fun ModelCard(model: Model, files: Storage, state: Resources, selected: 
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text("Smazat ${model.title}?") },
-        text = { Text("Uvolní se ${size(downloaded + files.cache)} včetně mezipaměti. " +
+        text = { Text("Uvolní se ${size(files.downloaded + files.cache + files.reclaimable)} včetně mezipaměti. " +
+            (if (files.reclaimable > 0) "Odstraní se i ${runtime?.title}. " else "") +
             if (selected) "Pro další místní zpracování bude potřeba vybrat nebo stáhnout model. Cloud se nezapne." else "Hotové přepisy a shrnutí zůstanou.") },
         confirmButton = { TextButton(onClick = {
             deleting = false

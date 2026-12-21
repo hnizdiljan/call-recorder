@@ -50,6 +50,11 @@ android {
     packaging {
         // Knihovny v APK komprimované: stahuje se o polovinu méně, systém je při instalaci rozbalí.
         jniLibs.useLegacyPackaging = true
+        // Nativní runtime pro arm64 dodáme s modelem. JNI adaptér ONNX zůstává v APK.
+        jniLibs.excludes += setOf(
+            "**/arm64-v8a/libonnxruntime.so", "**/arm64-v8a/libLiteRt.so",
+            "**/arm64-v8a/liblitertlm_jni.so", "**/arm64-v8a/liblitert_jni.so",
+        )
     }
 
     testOptions {

@@ -61,8 +61,10 @@ class ModelWorker(private val ctx: Context, params: WorkerParameters) : Coroutin
             if (!model.fits(ctx)) return@withLock failure("Málo místa, uvolněte alespoň 256 MB navíc.")
             try {
                 suspend fun notifyProgress() {
-                    val percent = (model.downloaded(ctx) * 100 / model.bytes).toInt()
-                    setForeground(foreground(ctx, id, "Stahování · ${model.title}", percent))
+                    val library = model.runtime?.takeIf { model.downloaded(ctx) == model.bytes && !it.ready(ctx) }
+                    val percent = if (library != null) library.downloaded(ctx) * 100 / library.packed
+                        else model.downloaded(ctx) * 100 / model.bytes
+                    setForeground(foreground(ctx, id, "Stahování · ${library?.title ?: model.title}", percent.toInt()))
                 }
                 notifyProgress()
                 val http = client.build()
@@ -100,9 +102,14 @@ class ModelWorker(private val ctx: Context, params: WorkerParameters) : Coroutin
                         if (!temp.renameTo(part.target)) throw IOException()
                     }
                 }
+                model.runtime?.let { runtime ->
+                    model.withRuntimeLock { trackDownload { runtime.install(ctx, http) } }
+                }
                 Result.success()
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: RuntimeIntegrityException) {
+                failure("Knihovna neprošla kontrolou. Zkuste stažení znovu.")
             } catch (_: ModelCorruptedException) {
                 failure("Kontrolní součet nesouhlasí. Stáhněte model znovu.")
             } catch (_: IOException) {
@@ -116,20 +123,23 @@ class ModelWorker(private val ctx: Context, params: WorkerParameters) : Coroutin
     private fun failure(reason: String) = Result.failure(workDataOf("reason" to reason))
 }
 
-internal suspend fun transfer(client: OkHttpClient, url: String, part: File, bytes: Long) {
+internal suspend fun transfer(client: OkHttpClient, url: String, part: File, bytes: Long,
+    offset: Long = 0, archiveSize: Long = bytes,
+) {
     val start = part.length()
     val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
-    if (start > 0) request.header("Range", "bytes=$start-")
+    if (offset > 0) request.header("Range", "bytes=${offset + start}-${offset + bytes - 1}")
+    else if (start > 0) request.header("Range", "bytes=$start-")
     client.newCall(request.build()).execute().use { response ->
         if (response.code == 416 && start > 0) {
             response.close()
             if (!part.delete()) throw IOException()
-            return transfer(client, url, part, bytes)
+            return transfer(client, url, part, bytes, offset, archiveSize)
         }
         val append = response.code == 206
         if (append) {
-            if (response.header("Content-Range") != "bytes $start-${bytes - 1}/$bytes") throw IOException()
-        } else if (response.code != 200) throw IOException()
+            if (response.header("Content-Range") != "bytes ${offset + start}-${offset + bytes - 1}/$archiveSize") throw IOException()
+        } else if (offset != 0L || response.code != 200) throw IOException()
         var size = if (append) start else 0L
         val source = response.body.byteStream()
         java.io.FileOutputStream(part, append).use { output ->

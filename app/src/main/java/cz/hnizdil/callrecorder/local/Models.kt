@@ -65,7 +65,21 @@ enum class Model(
         else -> 0L
     }
 
+    internal val runtime get() = when {
+        BuildConfig.DEBUG && android.os.Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" -> null
+        onnx != null -> NativeRuntime.ONNX
+        !isTranscript -> NativeRuntime.LITE
+        else -> null
+    }
     val download = Mutex()
+    internal suspend fun <T> withRuntimeLock(block: suspend () -> T): T {
+        val shared = runtime ?: return block()
+        return shared.lock.withLock { block() }
+    }
+    internal fun lastUser(ctx: Context) = runtime != null && entries.none {
+        it != this && it.runtime == runtime && it.downloaded(ctx) > 0
+    }
+    internal val transferBytes get() = bytes + (runtime?.packed ?: 0L)
     val workName get() = "model-$name"
     // WHISPER a GEMMA zachovají i rozpracované soubory z předchozí verze.
     internal val fileName get() = when {
@@ -90,7 +104,7 @@ enum class Model(
     }
 
     fun partial(ctx: Context) = parts(ctx).first().partial
-    fun ready(ctx: Context) = parts(ctx).all { it.ready }
+    fun ready(ctx: Context) = parts(ctx).all { it.ready } && runtime?.ready(ctx) != false
     fun downloaded(ctx: Context) = parts(ctx).sumOf { it.downloaded }
     fun space(ctx: Context) = ctx.noBackupFilesDir.usableSpace
     private fun missingCache(ctx: Context): Long {
@@ -98,7 +112,10 @@ enum class Model(
         val cached = cacheDir(ctx).walkTopDown().filter { it.isFile }.sumOf { it.length() }
         return (cacheBytes - cached).coerceAtLeast(0L)
     }
-    fun fits(ctx: Context) = space(ctx) >= bytes - downloaded(ctx) + missingCache(ctx) + 256L * 1024 * 1024
+    fun fits(ctx: Context): Boolean {
+        val extra = runtime?.takeUnless { it.ready(ctx) }?.let { it.disk + it.packed } ?: 0L
+        return space(ctx) >= bytes - downloaded(ctx) + missingCache(ctx) + extra + 256L * 1024 * 1024
+    }
 
     suspend fun <T> use(ctx: Context, block: suspend (File) -> T): T = withContext(Dispatchers.Default) {
         inference.withLock {
@@ -114,6 +131,7 @@ enum class Model(
                 }
             }
             try {
+                runtime?.load(ctx)
                 block(file(ctx))
             } catch (_: LinkageError) {
                 throw ServiceException.Rejected("Telefon nepodporuje $title")
@@ -124,7 +142,10 @@ enum class Model(
     suspend fun remove(ctx: Context) = withContext(Dispatchers.IO) {
         download.withLock {
             inference.withLock {
-                listOf(file(ctx), partial(ctx), cacheRoot(ctx)).map { !it.exists() || it.deleteRecursively() }.all { it }
+                withRuntimeLock {
+                    listOf(file(ctx), partial(ctx), cacheRoot(ctx)).map { !it.exists() || it.deleteRecursively() }.all { it } &&
+                        (!lastUser(ctx) || runtime?.remove(ctx) != false)
+                }
             }
         }
     }
