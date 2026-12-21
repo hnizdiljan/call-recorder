@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.local
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import cz.hnizdil.callrecorder.processing.SpokenWord
 import java.io.Closeable
 import java.io.File
 import java.nio.FloatBuffer
@@ -11,8 +12,11 @@ import java.nio.LongBuffer
 
 /** Přepíše jeden připravený úsek zvuku (16 kHz mono) na text. */
 interface SpeechEngine : Closeable {
-    fun transcribe(audio: FloatArray): String
+    fun transcribe(audio: FloatArray): Spoken
 }
+
+/** Text úseku; [words] mají čas od začátku úseku a jsou prázdná, když model časy nezná. */
+class Spoken(val text: String, val words: List<SpokenWord> = emptyList())
 
 /** Načte převod zvuku přibalený v aplikaci (`assets/asr`). */
 fun interface AssetReader {
@@ -58,7 +62,7 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
         longArrayOf(s[0], 1, s[2])
     }
 
-    override fun transcribe(audio: FloatArray): String {
+    override fun transcribe(audio: FloatArray): Spoken {
         val (features, shape) = Ort.features(pre, audio)
         val (encoded, frames) = Ort.floats(features, *shape).use { f ->
             Ort.longs(longArrayOf(shape[2]), 1).use { len ->
@@ -70,7 +74,8 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
                 }
             }
         }
-        return vocab.text(TdtDecoder.decode(frames, vocab.blank, vocab.size) { t, last, state -> step(encoded, t, last, state) })
+        val tokens = TdtDecoder.decode(frames, vocab.blank, vocab.size) { t, last, state -> step(encoded, t, last, state) }
+        return Spoken(vocab.text(tokens.map { it.id }), vocab.words(tokens))
     }
 
     private class Encoded(val data: FloatArray, val dim: Int, val frames: Int) {
@@ -109,14 +114,16 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
 
 /** Hladové dekódování TDT: v každém kroku token a o kolik snímků posunout. */
 object TdtDecoder {
+    /** Token a snímek, na kterém zazněl. */
+    data class Token(val id: Int, val frame: Int)
     class State(val a: FloatArray, val b: FloatArray)
     class Step(val logits: FloatArray, val state: State)
 
     private const val MAX_PER_FRAME = 10
 
     /** [step] dostane snímek, poslední token a stav dekodéru; vrací tokeny bez prázdného. */
-    fun decode(frames: Int, blank: Int, vocabSize: Int, step: (Int, Int, State?) -> Step): List<Int> {
-        val out = mutableListOf<Int>()
+    fun decode(frames: Int, blank: Int, vocabSize: Int, step: (Int, Int, State?) -> Step): List<Token> {
+        val out = mutableListOf<Token>()
         var state: State? = null
         var last = blank
         var t = 0
@@ -126,7 +133,7 @@ object TdtDecoder {
             val token = argmax(s.logits, 0, vocabSize)
             val skip = argmax(s.logits, vocabSize, s.logits.size)
             if (token != blank) {
-                out += token
+                out += Token(token, t)
                 last = token
                 state = s.state
                 emitted++
@@ -157,6 +164,20 @@ class ParakeetVocab(lines: List<String>) {
 
     fun text(ids: List<Int>): String =
         ids.joinToString("") { tokens[it].orEmpty() }.replace('\u2581', ' ').trim()
+
+    /** Slova s časem; nové začíná tokenem s ▁, ostatní tokeny k němu patří. */
+    fun words(spoken: List<TdtDecoder.Token>): List<SpokenWord> {
+        val parts = mutableListOf<MutableList<TdtDecoder.Token>>()
+        for (token in spoken) {
+            if (parts.isEmpty() || tokens[token.id].orEmpty().startsWith('\u2581')) parts += mutableListOf(token) else parts.last() += token
+        }
+        return parts.map { SpokenWord(it.first().frame * FRAME_MS, (it.last().frame + 1) * FRAME_MS, text(it.map(TdtDecoder.Token::id))) }
+            .filter { it.text.isNotEmpty() }
+    }
+
+    private companion object {
+        const val FRAME_MS = 80L
+    }
 }
 
 /** Whisper (large-v3-turbo z onnx-community): kodér 30s okna a dekodér s mezipamětí. */
@@ -173,7 +194,7 @@ class WhisperEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine
     private val prompt = longArrayOf(vocab.id("<|startoftranscript|>"), vocab.id("<|cs|>"), vocab.id("<|transcribe|>"), vocab.id("<|notimestamps|>"))
     private val end = vocab.id("<|endoftext|>")
 
-    override fun transcribe(audio: FloatArray): String {
+    override fun transcribe(audio: FloatArray): Spoken {
         val window = audio.copyOf(WINDOW)
         val (features, shape) = Ort.features(pre, window)
         val hidden = Ort.floats(features, *shape).use { f ->
@@ -226,7 +247,7 @@ class WhisperEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine
             empty.values.forEach { it.close() }
             hidden.close()
         }
-        return vocab.text(tokens)
+        return Spoken(vocab.text(tokens))
     }
 
     override fun close() {

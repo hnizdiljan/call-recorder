@@ -47,6 +47,7 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.BuildConfig
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -189,9 +190,12 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
         if (settings.transcribesLocally) SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
-        val sidesCost = if (settings.transcribesLocally) "trvá dvakrát déle" else "stojí dvojnásobek"
-        SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Pozná, kdo co řekl, hlavně když mluvíte oba najednou, ale přepis $sidesCost.", settings.splitSides) { on ->
-            scope.launch { store.update { it.copy(splitSides = on) } }
+        // Kdo co řekl, pozná model s časy slov i ze společné nahrávky.
+        if (!settings.transcribesLocally || LocalModels.byId(settings.localModel)?.timesWords != true) {
+            val sidesCost = if (settings.transcribesLocally) "trvá dvakrát déle" else "stojí dvojnásobek"
+            SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Pozná, kdo co řekl, hlavně když mluvíte oba najednou, ale přepis $sidesCost.", settings.splitSides) { on ->
+                scope.launch { store.update { it.copy(splitSides = on) } }
+            }
         }
         val summary = when {
             settings.isConfigured -> "Vždy Azure, ${settings.deployment}"

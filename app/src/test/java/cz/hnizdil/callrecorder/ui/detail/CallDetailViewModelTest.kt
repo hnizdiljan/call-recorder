@@ -163,6 +163,20 @@ class CallDetailViewModelTest {
         assertEquals(Action.TRANSCRIBE_ONLY, progress(private, false, false, inPhone = true, summarizes = false)?.action)
     }
 
+    /** Po pokusném přepisu v telefonu by obyčejné tlačítko soukromý hovor bez varování odeslalo. */
+    @Test
+    fun privateCallIsNotSentByPlainButton() {
+        val private = call().copy(status = CallStatus.RECORDED, localOnly = true)
+        val failed = private.copy(transcriptStatus = StepStatus.FAILED)
+        assertEquals(Action.TRANSCRIBE_PRIVATE, progress(failed, false, false)?.action)
+        assertEquals("v telefonu se nic neposílá", Action.RETRY_TRANSCRIPT, progress(failed, false, false, inPhone = true)?.action)
+        assertEquals("odeslání už je potvrzené", Action.RETRY_TRANSCRIPT, progress(failed.copy(sendApproved = true), false, false)?.action)
+        val transcribed = private.copy(transcriptStatus = StepStatus.DONE)
+        assertEquals(Action.SUMMARIZE_PRIVATE, progress(transcribed, true, false)?.action)
+        assertEquals("shrnutí dělá vždy Azure", Action.SUMMARIZE_PRIVATE, progress(transcribed, true, false, inPhone = true)?.action)
+        assertEquals(Action.SUMMARIZE, progress(transcribed.copy(sendApproved = true), true, false)?.action)
+    }
+
     @Test
     fun summaryIsNotOfferedWithoutAzure() {
         val transcribed = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.DONE)

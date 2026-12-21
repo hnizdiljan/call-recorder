@@ -45,6 +45,20 @@ class SpeechChunksTest {
         assertTrue(chunks.all { it.end - it.start <= 25 * rate })
     }
 
+    /** Samotné „Tak čau“ by model bez souvislostí přepsal cizím jazykem. */
+    @Test fun `kratky konec dostane k sobe kus predchozi reci`() {
+        val (before, last) = SpeechChunks.split(audio(30.0, 1.0 to 12.0, 13.0 to 24.0, 25.5 to 29.0)).map { it.seconds() }
+        assertTrue("dělí se v tichu: ${before.second}", before.second in 12.0..13.0)
+        assertEquals(before.second, last.first, 0.0)
+        assertTrue("konec ${last.second}", abs(last.second - 29.24) < 0.05)
+    }
+
+    @Test fun `konec po dlouhem tichu zustane samostatny`() {
+        val chunks = SpeechChunks.split(audio(36.0, 1.0 to 24.0, 30.0 to 33.0)).map { it.seconds() }
+        assertEquals(2, chunks.size)
+        assertTrue("začátek ${chunks[1].first}", abs(chunks[1].first - 29.76) < 0.05)
+    }
+
     @Test fun `samo ticho nema zadny usek`() {
         assertTrue(SpeechChunks.split(audio(10.0)).isEmpty())
         assertTrue(SpeechChunks.split(FloatArray(100)).isEmpty())

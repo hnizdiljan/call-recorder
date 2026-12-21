@@ -18,6 +18,9 @@ data class LocalModel(
     val files: List<ModelFile>,
 ) {
     val bytes: Long get() = files.sumOf { it.bytes }
+
+    /** Model ví, kdy které slovo zaznělo. */
+    val timesWords: Boolean get() = family == ModelFamily.PARAKEET
 }
 
 private const val HF = "https://huggingface.co"

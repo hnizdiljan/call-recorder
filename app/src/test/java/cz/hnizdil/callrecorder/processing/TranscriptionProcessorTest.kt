@@ -12,6 +12,7 @@ import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
@@ -80,6 +81,7 @@ class TranscriptionProcessorTest {
             local = { audio, _, _ -> sentLocally += audio.name; answer(audio) },
             localReady = { it == "parakeet-ultra" && modelReady },
             localScheduler = { id, _ -> queuedLocally += id },
+            waitsInPhone = { it in queuedLocally },
         )
     }
 
@@ -565,5 +567,108 @@ class TranscriptionProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(2, sentLocally.size)
         assertEquals(setOf(true, false), texts(id).map { it.first }.toSet())
+    }
+
+    /** Pokusné tlačítko: hovor se přepíše v telefonu, i když jinak přepisuje Azure. */
+    @Test
+    fun oneCallCanBeTranscribedInPhone() = runTest {
+        azure.update { it.copy(localModel = "parakeet-ultra") }
+        val id = insertCall()
+        processor.requestInPhone(id)
+        assertEquals(listOf(id), queuedLocally)
+        assertTrue(enqueued.isEmpty())
+        assertEquals(Outcome.DONE, processor.inPhone.run(id))
+        assertEquals(listOf("a.m4a"), sentLocally)
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+        assertTrue("původní zvuk zůstane pro Azure", File(tmp.root, "a.flac").exists())
+        assertEquals(File(tmp.root, "a.flac").path, call(id).originalPath)
+    }
+
+    /** Kdo přepis mezitím vypnul, nechce ho ani u hovorů, které už ve frontě čekají. */
+    @Test
+    fun callWaitingInPhoneIsNotTranscribedAfterTurningOff() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.request(id)
+        azure.update { it.copy(transcriptService = TranscriptService.NONE) }
+        assertEquals(Outcome.DONE, processor.inPhone.run(id))
+        assertTrue(sentLocally.isEmpty())
+        assertEquals(StepStatus.NONE, call(id).transcriptStatus)
+    }
+
+    /** Přepis v telefonu není souhlas s tím, aby soukromý hovor odešel ke shrnutí. */
+    @Test
+    fun transcribingPrivateCallInPhoneDoesNotApproveSending() = runTest {
+        azure.update { it.copy(localModel = "parakeet-ultra") }
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.requestInPhone(id)
+        assertEquals(Outcome.DONE, processor.inPhone.run(id))
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertFalse(call(id).sendApproved)
+    }
+
+    /** Málo paměti není vadná strana hovoru; přepisovat místo ní celou nahrávku by paměť jen dál ubíralo. */
+    @Test
+    fun lowMemoryStopsDirectRecordingRightAway() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        answer = { throw ServiceException.Temporary("Málo paměti") }
+        assertEquals(Outcome.RETRY, processor.run(id))
+        assertFalse("a.m4a" in sentLocally)
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+    }
+
+    /** Otevření aplikace uprostřed přepisu v telefonu nesmí nahrávku poslat i do Azure. */
+    @Test
+    fun recoveryLeavesCallWaitingInPhone() = runTest {
+        val waiting = insertCall()
+        val lost = insertCall()
+        processor.requestInPhone(waiting)
+        transcripts.setStatus(lost, StepStatus.QUEUED, null)
+        processor.recover()
+        assertEquals(listOf(lost to false), enqueued)
+    }
+
+    /** Bez Azure shrnutí udělat nejde; pokus o něj by hotový přepis ukázal jako nepovedený. */
+    @Test
+    fun trialWithoutAzureDoesNotAskForSummary() = runTest {
+        azure.update { AzureSettings(localModel = "parakeet-ultra") }
+        val id = insertCall()
+        processor.inPhone.run(id)
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        assertTrue(summarized.isEmpty())
+    }
+
+    /** Model, který zná časy slov, přepíše společnou nahrávku; slova si strany rozdělí podle hlasitosti. */
+    @Test
+    fun directRecordingIsTranscribedTogetherWhenModelTimesWords() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        val (me, other) = listOf<Byte>(-20, -80) to listOf<Byte>(-80, -20)
+        File(tmp.root, "a.lev").writeBytes(byteArrayOf(2) + List(10) { me }.flatten() + List(10) { other }.flatten())
+        answer = { listOf(TranscribedPhrase(null, 0, 2_000, "Ahoj. Nazdar.", listOf(SpokenWord(100, 500, "Ahoj."), SpokenWord(1_200, 1_600, "Nazdar.")))) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentLocally)
+        assertEquals(listOf(true to "Ahoj.", false to "Nazdar."), texts(id))
+    }
+
+    /** Hovor z mikrofonů u ucha: mluvčí jsou poznat i bez oddělených stop. */
+    @Test
+    fun microphoneRecordingGetsSpeakersFromLoudness() = runTest {
+        useLocal()
+        val id = insertCall()
+        val (me, other) = listOf<Byte>(-45, -50) to listOf<Byte>(-64, -51)
+        val silence = List(20) { listOf<Byte>(-82, -80) }.flatten()
+        File(tmp.root, "a.lev").writeBytes(byteArrayOf(2) + List(40) { me }.flatten() + List(40) { other }.flatten() + silence)
+        answer = { listOf(TranscribedPhrase(null, 0, 8_000, "Ahoj. Nazdar.", listOf(SpokenWord(100, 500, "Ahoj."), SpokenWord(5_000, 5_400, "Nazdar.")))) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf(true to "Ahoj.", false to "Nazdar."), texts(id))
+        assertTrue(speakersKnown(transcripts.getPhrases(id), call(id).micMode))
     }
 }

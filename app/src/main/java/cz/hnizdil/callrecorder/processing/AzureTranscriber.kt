@@ -9,7 +9,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 
-data class TranscribedPhrase(val speaker: Int?, val startMs: Long, val durationMs: Long, val text: String)
+/** [words] zná jen model v telefonu, který umí časy slov. */
+data class TranscribedPhrase(
+    val speaker: Int?, val startMs: Long, val durationMs: Long, val text: String, val words: List<SpokenWord> = emptyList(),
+)
 
 fun interface Transcriber {
     suspend fun transcribe(audio: File, azure: AzureSettings, phrases: List<String>): List<TranscribedPhrase>

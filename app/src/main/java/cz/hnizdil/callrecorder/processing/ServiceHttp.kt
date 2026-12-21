@@ -15,7 +15,7 @@ import okhttp3.RequestBody
 import okhttp3.Response
 
 sealed class ServiceException(message: String) : Exception(message) {
-    /** Výpadek sítě nebo přetížení – má smysl to zkusit znovu. */
+    /** Výpadek sítě, přetížení nebo málo volné paměti – má smysl to zkusit znovu. */
     class Temporary(message: String) : ServiceException(message)
     /** Služba nepřečetla formát zvuku. */
     class BadAudio : ServiceException("Azure nepřečetl nahrávku")

@@ -18,9 +18,10 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
 - Nahraje i hovory z aplikací jako Teams, Messenger nebo WhatsApp. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Jiná upozornění nečte.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
-- Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet Ultra, Whisper turbo, Orukeet nebo Parakeet v3, každý kolem 0,7–1,1 GB). Je méně přesný než Azure a shrnutí bez Azure nepřipraví.
+- Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet Ultra, Whisper turbo, Orukeet nebo Parakeet v3, každý kolem 0,7–1,1 GB). Je méně přesný než Azure a shrnutí bez Azure nepřipraví. Na zkoušku jde v telefonu přepsat i jednotlivý hovor, když jinak přepisuje jiná služba.
 - Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
 - Přes model v Azure připraví shrnutí, hlavní body a úkoly.
+- Při přehrávání zvýrazní větu, která právě zní, a posouvá přepis s ní.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
 - Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.

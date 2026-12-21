@@ -35,6 +35,14 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
         return (from until to).count { data[it * channels + channel] > db }
     }
 
+    /** Průměr decibelů v [range] (ms); tišší místa než [db] se počítají jako [db], ať je nestrhne ticho. */
+    fun meanAbove(channel: Int, range: LongRange, db: Double): Double {
+        val blocks = data.size / channels
+        val from = (range.first / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
+        val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(from.toLong(), blocks.toLong()).toInt()
+        return if (to == from) db else (from until to).sumOf { maxOf(data[it * channels + channel].toDouble(), db) } / (to - from)
+    }
+
     /** Úseky (ms), kdy je kanál hlasitější než [db]; mezery do [gapMs] se spojí, jsou to pauzy mezi slovy. */
     fun rangesAbove(channel: Int, db: Double, gapMs: Long = 600): List<LongRange> {
         val out = mutableListOf<LongRange>()
