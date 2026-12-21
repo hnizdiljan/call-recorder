@@ -9,11 +9,13 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.isPlayable
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -42,6 +44,8 @@ class TranscriptionProcessor(
     private val local: Transcriber = Transcriber { _, _, _ -> throw ServiceException.Rejected("Přepis v telefonu tu není") },
     private val localReady: (String) -> Boolean = { false },
     private val localScheduler: StepScheduler = scheduler,
+    /** Hovor čeká ve frontě přepisu v telefonu, nebo se v ní právě přepisuje. */
+    private val waitsInPhone: suspend (Long) -> Boolean = { false },
 ) : CallStep {
     /** Má přepis z čeho vzniknout: stažený model, nebo připojení k Azure. */
     private fun canRun(settings: AzureSettings) =
@@ -83,6 +87,14 @@ class TranscriptionProcessor(
         if (transcripts.setStatus(callId, StepStatus.QUEUED, null) == 1) queueFor(azure.current()).enqueue(callId, restart = true)
     }
 
+    /**
+     * Pokus: přepíše jeden hovor v telefonu, i když se jinak přepisuje jinde. Na rozdíl od [request] nedává souhlas
+     * s odesláním soukromého hovoru, protože nic odesílat nepotřebuje.
+     */
+    suspend fun requestInPhone(callId: Long) = withContext(NonCancellable) {
+        if (transcripts.setStatus(callId, StepStatus.QUEUED, null) == 1) localScheduler.enqueue(callId, restart = true)
+    }
+
     /** Doplní přepis všem hovorům, které ho nemají; tiché nahrávky vynechá. Vrací jejich počet. */
     suspend fun requestMissing(): Int =
         transcripts.findMissing(inPhone = azure.current().transcribesLocally).onEach { request(it) }.size
@@ -90,13 +102,23 @@ class TranscriptionProcessor(
     /** Po startu služby nebo aplikace naváže na přepisy, kterým se ztratila naplánovaná úloha. */
     suspend fun recover() {
         val queue = queueFor(azure.current())
-        transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { queue.enqueue(it, restart = false) }
+        // Co má svou úlohu v telefonu, se neztratilo; pokusný přepis by odtud odešel i do zvolené služby.
+        transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).filterNot { waitsInPhone(it) }.forEach { queue.enqueue(it, restart = false) }
     }
 
-    override suspend fun run(callId: Long): Outcome {
+    override suspend fun run(callId: Long): Outcome = run(callId, inPhone = false)
+
+    /** Krok pro frontu přepisu v telefonu; co do ní bylo zařazené, se přepíše v telefonu, i když je zvolená jiná služba. Vypnutý přepis platí i tady. */
+    val inPhone = object : CallStep {
+        override suspend fun run(callId: Long) = run(callId, inPhone = true)
+        override suspend fun giveUp(callId: Long) = this@TranscriptionProcessor.giveUp(callId)
+    }
+
+    private suspend fun run(callId: Long, inPhone: Boolean): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
         return try {
-            val settings = azure.current()
+            val chosen = azure.current()
+            val settings = if (inPhone && chosen.transcribes) chosen.copy(transcriptService = TranscriptService.LOCAL) else chosen
             if (forbidden(call, settings) || !settings.transcribes) {
                 transcripts.setStatus(callId, if (transcripts.countPhrases(callId) > 0) StepStatus.DONE else StepStatus.NONE, null)
                 return Outcome.DONE
@@ -115,7 +137,8 @@ class TranscriptionProcessor(
             if (heard.phrases.isEmpty() && transcripts.countPhrases(callId) > 0) {
                 return fail(callId, "V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis")
             }
-            save(call, audio, heard)
+            val trial = settings.transcribesLocally && !chosen.transcribesLocally
+            save(call, audio, heard, keepOriginal = trial, summarize = !trial || settings.isConfigured)
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { transcripts.requeue(callId) }
@@ -146,6 +169,7 @@ class TranscriptionProcessor(
             usesGemini(settings, call.durationSec) -> gemini
             else -> transcriber
         }
+        transcribeTogether(call, audio, settings, vocabulary)?.let { return it }
         transcribeSides(call, audio, settings, service, vocabulary)?.let { return it }
         return try {
             Heard(service.transcribe(audio, settings, vocabulary))
@@ -153,6 +177,17 @@ class TranscriptionProcessor(
             val original = call.originalPath?.let(::File)?.takeIf { it.exists() } ?: throw e
             Heard(service.transcribe(original, settings, vocabulary), fromOriginal = true)
         }
+    }
+
+    /**
+     * Model v telefonu, který zná časy slov: přepíše společnou nahrávku a slova rozdělí mezi mluvčí podle hlasitosti
+     * stran nebo mikrofonů. Null, když to nejde (jiný model, chybí hlasitost, mluvčí se podle ní nepoznají).
+     */
+    private suspend fun transcribeTogether(call: CallEntity, audio: File, settings: AzureSettings, vocabulary: List<String>): Heard? {
+        if (!settings.transcribesLocally || call.onlyMyVoice || LocalModels.byId(settings.localModel)?.timesWords != true) return null
+        val levels = ChannelLevels.read(storage.levelsFor(audio))?.takeIf { it.channels == 2 } ?: return null
+        val voices = (if (call.micMode == MicMode.DIRECT) Voices.byTracks(levels) else Voices.byMicrophones(levels)) ?: return null
+        return Heard(WordSpeakers.split(local.transcribe(audio, settings, vocabulary).flatMap { it.words }, voices), bySides = true)
     }
 
     /** Každou stranu přímého záznamu přepíše zvlášť; null, když strany nejsou nebo je služba nepřečetla. */
@@ -175,9 +210,10 @@ class TranscriptionProcessor(
 
     /**
      * Záloha původního zvuku po přepisu splnila účel. Maže se ale jen tehdy, když služba přečetla
-     * upravenou nahrávku – jinak by mohla zůstat jediná, a přitom poškozená kopie.
+     * upravenou nahrávku – jinak by mohla zůstat jediná, a přitom poškozená kopie. Pokusný přepis v telefonu ji nechá
+     * ([keepOriginal]) pro službu, kterou se přepisuje jinak.
      */
-    private suspend fun save(call: CallEntity, audio: File, heard: Heard) {
+    private suspend fun save(call: CallEntity, audio: File, heard: Heard, keepOriginal: Boolean, summarize: Boolean) {
         val phrases = heard.phrases
         val levels = ChannelLevels.read(storage.levelsFor(audio))
         val mine = SpeakerSides.mySpeakers(phrases, levels, call.direction, call.headsetWarning, call.onlyMyVoice)
@@ -196,9 +232,11 @@ class TranscriptionProcessor(
             },
         )
         // Ke shrnutí je hovor zařazený už v databázi; kdyby se úloha nenaplánovala, naváže na něj recover().
-        if (saved && phrases.isNotEmpty()) runCatching { summaryScheduler.enqueue(call.id, restart = true) }
+        if (saved && phrases.isNotEmpty()) {
+            if (summarize) runCatching { summaryScheduler.enqueue(call.id, restart = true) } else transcripts.setSummaryStatus(call.id, StepStatus.NONE)
+        }
         val original = call.originalPath
-        if (!saved || heard.fromOriginal || phrases.isEmpty() || original == null) return
+        if (!saved || keepOriginal || heard.fromOriginal || phrases.isEmpty() || original == null) return
         // Z přepisu po stranách se nepozná, jestli je v pořádku i nahrávka k přehrání.
         if (heard.bySides && !isPlayable(audio, call.durationSec)) return
         File(original).delete()

@@ -20,6 +20,8 @@ object SpeechChunks {
     private const val GAP_FRAMES = 20 // díra do 0,4 s patří k řeči
     private const val MIN_FRAMES = 10 // kratší zvuk než 0,2 s je šum
     private const val PAD_FRAMES = 12 // 0,24 s okraj kolem řeči
+    private const val SHORT_FRAMES = 500 // úsek pod 10 s nemá dost souvislostí
+    private const val NEAR_FRAMES = 150 // přes delší ticho než 3 s se úseky nespojují
     private const val CONTRAST_DB = 15.0
     private const val QUIET_DB = -45.0 // tišší souvislý zvuk je šum, ne řeč
 
@@ -73,7 +75,23 @@ object SpeechChunks {
             }
             groups += intArrayOf(s, e)
         }
+        balanceEnd(groups, db, maxFrames)
         return groups.map { Chunk(it[0] * FRAME, it[1] * FRAME) }
+    }
+
+    /**
+     * Na konec hovoru často zbyde jen krátké rozloučení a model v něm bez souvislostí nepozná ani češtinu.
+     * Poslední dva úseky se proto rozdělí znovu, zhruba napůl v nejtišším místě.
+     */
+    private fun balanceEnd(groups: List<IntArray>, db: DoubleArray, maxFrames: Int) {
+        val (before, last) = groups.takeLast(2).takeIf { it.size == 2 } ?: return
+        if (last[1] - last[0] >= SHORT_FRAMES || last[0] - before[1] > NEAR_FRAMES) return
+        val length = last[1] - before[0]
+        val from = max(before[0] + length * 2 / 5, last[1] - maxFrames)
+        val to = min(before[0] + length * 3 / 5, before[0] + maxFrames)
+        val cut = (from..to).minByOrNull { i -> (i - 5..i + 5).sumOf { db[it.coerceIn(db.indices)] } } ?: return
+        before[1] = cut
+        last[0] = cut
     }
 
     /** Zesílí tichý úsek (tanh zabrání přebuzení) a přidá okraj ticha, jak to modely čekají. */
@@ -88,5 +106,6 @@ object SpeechChunks {
     }
 
     private const val LEAD = 4_800
+    const val LEAD_MS = LEAD * 1000 / RATE
     private const val TAIL = 8_000
 }

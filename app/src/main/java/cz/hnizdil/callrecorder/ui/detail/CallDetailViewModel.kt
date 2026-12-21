@@ -11,15 +11,18 @@ import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.local.LocalRun
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -45,6 +48,10 @@ class CallDetailViewModel(
     private val requestSummary: suspend (Long) -> Unit,
     private val clearNotifications: (Long) -> Unit,
     settings: Flow<AzureSettings> = flowOf(AzureSettings()),
+    private val requestInPhone: suspend (Long) -> Unit = {},
+    localReady: (model: String) -> Boolean = { false },
+    /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
+    val localRun: StateFlow<LocalRun?> = MutableStateFlow(null),
 ) : ViewModel() {
     /** false = hovory se jen nahrávají, přepis se nenabízí. */
     val transcribes: StateFlow<Boolean> = settings.map { it.transcribes }
@@ -56,6 +63,10 @@ class CallDetailViewModel(
 
     /** Přepisuje se v telefonu, nahrávka ho neopouští. */
     val inPhone: StateFlow<Boolean> = settings.map { it.transcribesLocally }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Model pro přepis v telefonu je stažený. */
+    val modelReady: StateFlow<Boolean> = settings.map { localReady(it.localModel) }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     // Jeden dotaz pro hovor i pro přepis; odvozené stavy z nich jen čtou.
@@ -90,6 +101,8 @@ class CallDetailViewModel(
     fun opened() = clearNotifications(callId)
 
     fun transcribe() { viewModelScope.launch { requestTranscript(callId) } }
+
+    fun transcribeInPhone() { viewModelScope.launch { requestInPhone(callId) } }
 
     fun summarize() { viewModelScope.launch { requestSummary(callId) } }
 

@@ -14,6 +14,7 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.local.foreground
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 
 enum class Outcome { DONE, RETRY, FAILED }
 
@@ -61,6 +62,10 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         const val KEY_CALL_ID = "callId"
         private const val MAX_ATTEMPTS = 8
 
+        /** Krok z fronty [name] pro hovor ještě neskončil. */
+        suspend fun isWaiting(context: Context, name: String, callId: Long): Boolean =
+            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow("$name-$callId").first().any { !it.state.isFinished }
+
         /** [needsNetwork] false = krok běží v telefonu; pak jen nesmí vybít téměř prázdnou baterii. */
         inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String, needsNetwork: Boolean = true) = StepScheduler { callId, restart ->
             val request = OneTimeWorkRequestBuilder<W>()
@@ -82,7 +87,7 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(
 
 /** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. */
 class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
-    override fun step(container: AppContainer) = container.transcription
+    override fun step(container: AppContainer) = container.transcription.inPhone
 
     override suspend fun beforeStep() {
         runCatching { setForeground(applicationContext.foreground(7_002, "Přepisuje se hovor v telefonu", processing = true)) }

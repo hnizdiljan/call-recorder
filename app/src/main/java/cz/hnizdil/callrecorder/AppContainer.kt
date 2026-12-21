@@ -76,6 +76,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
+/** Fronta přepisů v telefonu. */
+private const val IN_PHONE = "transcribe-local"
+
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
 class AppContainer(val context: Context) {
     val database: AppDatabase by lazy {
@@ -108,7 +111,7 @@ class AppContainer(val context: Context) {
     val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models")) }
     val modelDownloader by lazy { ModelDownloader(modelStore) }
     val modelDownloads by lazy { ModelDownloads(context, modelStore) }
-    private val local by lazy {
+    val local by lazy {
         // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val assets = AssetReader { name -> context.assets.open("asr/$name").use { it.readBytes() } }
@@ -125,7 +128,8 @@ class AppContainer(val context: Context) {
             CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
             CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
             local = local, localReady = modelStore::isReady,
-            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, "transcribe-local", needsNetwork = false),
+            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false),
+            waitsInPhone = { CallStepWorker.isWaiting(context, IN_PHONE, it) },
         )
     }
     val summaries: SummaryProcessor by lazy {
