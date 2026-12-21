@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.recording
 
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -7,6 +8,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+
+/** Výkon každého kanálu po 50ms blocích (po horní propusti) z jednoho průchodu WAV. */
+internal class WavBlockPowers(
+    val sampleRate: Int,
+    val channels: Int,
+    val block: Int,
+    val powers: List<FloatArray>,
+    /** Počet úplných 50ms bloků (bez případného posledního nedokončeného). */
+    val fullBlocks: Int,
+    /** Úrovně po sekundách, pokud se měřily v témže průchodu. */
+    val levels: List<Int>? = null,
+)
 
 /** Společné výpočty nad hlasitostí po 50ms blocích. */
 internal object SpeechAnalysis {
@@ -18,6 +31,47 @@ internal object SpeechAnalysis {
     private const val NOISE_WINDOW_BLOCKS = 300
     private const val NOISE_STEP_BLOCKS = 20
     private const val SMOOTHING_BLOCKS = 8
+
+    /** Tabulka pro 10^(dB/20) v rozsahu −100..+60 dB po 0,1 dB: nahrazuje statisíce volání pow(). */
+    private const val LUT_MIN_DB = -100.0
+    private const val LUT_MAX_DB = 60.0
+    private const val LUT_SCALE = 10.0
+    private val LINEAR_LUT = FloatArray(((LUT_MAX_DB - LUT_MIN_DB) * LUT_SCALE).toInt() + 1) { i ->
+        10.0.pow((LUT_MIN_DB + i / LUT_SCALE) / 20.0).toFloat()
+    }
+
+    /** Jedním průchodem WAV změří 50ms bloky výkonu všech kanálů (případně i [LevelMeter]). */
+    fun measureBlockPowers(wav: File, measureLevels: Boolean = false): WavBlockPowers = WavSource(wav).use { source ->
+        val channels = source.channels
+        val block = source.sampleRate / BLOCKS_PER_SECOND
+        val filters = Array(channels) { HighPass(source.sampleRate) }
+        val powers = List(channels) { FloatList() }
+        val sums = DoubleArray(channels)
+        val meter = if (measureLevels) LevelMeter(source.sampleRate * channels) else null
+        var inBlock = 0
+        var fullBlocks = 0
+        fun endBlock(complete: Boolean) {
+            for (c in 0 until channels) { powers[c].add((sums[c] / inBlock).toFloat()); sums[c] = 0.0 }
+            if (complete) fullBlocks++
+            inBlock = 0
+        }
+        val buf = ShortArray(4096)
+        while (true) {
+            val n = source.read(buf)
+            if (n <= 0) break
+            meter?.add(buf, n)
+            val frames = n / channels
+            for (f in 0 until frames) {
+                for (c in 0 until channels) {
+                    val v = filters[c].next(buf[channels * f + c] / 32768.0)
+                    sums[c] += v * v
+                }
+                if (++inBlock == block) endBlock(complete = true)
+            }
+        }
+        if (inBlock > 0) endBlock(complete = false)
+        WavBlockPowers(source.sampleRate, channels, block, powers.map { it.toArray() }, fullBlocks, meter?.levels())
+    }
 
     /**
      * Hladina šumu pro každý blok. Z okna před a po se bere vyšší hodnota, takže se po příchodu
@@ -107,14 +161,26 @@ internal object SpeechAnalysis {
     /** Rostoucí pole floatů bez boxování. */
     class FloatList {
         private var data = FloatArray(1024)
-        private var size = 0
+        var size = 0
+            private set
         fun add(v: Float) {
             if (size == data.size) data = data.copyOf(size * 2)
             data[size++] = v
         }
+        operator fun get(index: Int): Float = data[index]
         fun toArray(): FloatArray = data.copyOf(size)
     }
 
     fun db(power: Double) = 10 * log10(power + 1e-12)
-    fun linear(db: Double) = 10.0.pow(db / 20).toFloat()
+    fun linear(db: Double): Float {
+        if (db >= LUT_MIN_DB && db < LUT_MAX_DB) {
+            val pos = (db - LUT_MIN_DB) * LUT_SCALE
+            val i = pos.toInt()
+            val frac = (pos - i).toFloat()
+            val a = LINEAR_LUT[i]
+            return a + (LINEAR_LUT[i + 1] - a) * frac
+        }
+        if (db == LUT_MAX_DB) return LINEAR_LUT[LINEAR_LUT.lastIndex]
+        return 10.0.pow(db / 20).toFloat()
+    }
 }

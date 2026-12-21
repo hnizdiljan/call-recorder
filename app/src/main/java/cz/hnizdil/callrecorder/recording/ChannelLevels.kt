@@ -20,7 +20,7 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
         for (range in ranges) {
             val from = (range.first / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
             val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
-            for (b in from until to) sum += 10.0.pow(data[b * channels + channel] / 10.0)
+            for (b in from until to) sum += dbToPower(data[b * channels + channel].toInt())
             count += maxOf(0, to - from)
         }
         return if (count == 0) null else SpeechAnalysis.db(sum / count)
@@ -69,10 +69,29 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
 
     companion object {
         const val BLOCK_MS = 100
+        private val POWER_LUT = DoubleArray(129) { i -> 10.0.pow((i - 128) / 10.0) }
+
+        private fun dbToPower(db: Int): Double =
+            if (db in -128..0) POWER_LUT[db + 128] else 10.0.pow(db / 10.0)
+
+        /** Odvodí 100ms hladiny ze 50ms bloků výkonu bez dalšího čtení WAV. */
+        internal fun fromBlockPowers(analysis: WavBlockPowers): ChannelLevels {
+            val channels = analysis.channels
+            val pairs = analysis.fullBlocks / 2
+            val out = ByteArray(pairs * channels)
+            for (b in 0 until pairs) {
+                val i = b * 2
+                for (c in 0 until channels) {
+                    val avg = (analysis.powers[c][i].toDouble() + analysis.powers[c][i + 1].toDouble()) * 0.5
+                    out[b * channels + c] = SpeechAnalysis.db(avg).roundToInt().coerceIn(-128, 0).toByte()
+                }
+            }
+            return ChannelLevels(channels, out)
+        }
 
         fun measure(wav: File): ChannelLevels = WavSource(wav).use { source ->
             val channels = source.channels
-            val block = (source.sampleRate * BLOCK_MS / 1000).toInt()
+            val block = source.sampleRate * BLOCK_MS / 1000
             val filters = Array(channels) { SpeechAnalysis.HighPass(source.sampleRate) }
             val sums = DoubleArray(channels)
             val out = ByteArrayOutputStream()

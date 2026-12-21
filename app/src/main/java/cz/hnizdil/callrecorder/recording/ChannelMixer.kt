@@ -16,40 +16,16 @@ object ChannelMixer {
     private const val MAX_DIFFERENCE_DB = 12.0
 
     /** Změří nahrávku jednou a vrátí, jak ji otevřít; čte se pak víckrát. */
-    fun prepare(wav: File): () -> PcmSource {
-        WavSource(wav).use { source ->
-            if (source.channels == 1) return { WavSource(wav) }
-            val block = source.sampleRate / SpeechAnalysis.BLOCKS_PER_SECOND
-            val weights = firstChannelWeights(source, block)
-            return { Mixed(WavSource(wav), weights, block) }
-        }
+    fun prepare(wav: File): () -> PcmSource = prepare(wav, SpeechAnalysis.measureBlockPowers(wav))
+
+    /** Sestaví mix ze sdíleného měření [analysis] bez dalšího čtení WAV. */
+    internal fun prepare(wav: File, analysis: WavBlockPowers): () -> PcmSource {
+        if (analysis.channels == 1) return { WavSource(wav) }
+        val weights = firstChannelWeights(analysis.powers[0], analysis.powers[1])
+        return { Mixed(WavSource(wav), weights, analysis.block) }
     }
 
-    private fun firstChannelWeights(source: PcmSource, block: Int): FloatArray {
-        val filters = Array(2) { SpeechAnalysis.HighPass(source.sampleRate) }
-        val powers = Array(2) { SpeechAnalysis.FloatList() }
-        val sums = DoubleArray(2)
-        var inBlock = 0
-        fun endBlock() {
-            for (c in 0..1) { powers[c].add((sums[c] / inBlock).toFloat()); sums[c] = 0.0 }
-            inBlock = 0
-        }
-        val buf = ShortArray(4096)
-        while (true) {
-            val n = source.read(buf)
-            if (n <= 0) break
-            for (f in 0 until n / 2) {
-                for (c in 0..1) {
-                    val v = filters[c].next(buf[2 * f + c] / 32768.0)
-                    sums[c] += v * v
-                }
-                if (++inBlock == block) endBlock()
-            }
-        }
-        if (inBlock > 0) endBlock()
-
-        val first = powers[0].toArray()
-        val second = powers[1].toArray()
+    private fun firstChannelWeights(first: FloatArray, second: FloatArray): FloatArray {
         val firstNoise = SpeechAnalysis.noiseDb(first)
         val secondNoise = SpeechAnalysis.noiseDb(second)
         val weights = FloatArray(first.size) { i ->

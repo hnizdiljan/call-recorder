@@ -137,4 +137,14 @@ class SpeechEnhancerTest {
         assertEquals(mono.size, out.size)
         assertTrue("řeč ${out.db(1)}", out.db(1) in -24.0..-17.0)
     }
+
+    @Test
+    fun linearLutMatchesPowAcrossRange() {
+        for (db in listOf(-120.0, -100.0, -60.05, -23.17, -1.5, 0.0, 12.34, 45.0, 60.0, 80.0)) {
+            val expected = 10.0.pow(db / 20.0)
+            val actual = SpeechAnalysis.linear(db).toDouble()
+            val relErr = abs(actual - expected) / expected
+            assertTrue("db=$db expected=$expected actual=$actual relErr=$relErr", relErr < 1e-4)
+        }
+    }
 }

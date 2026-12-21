@@ -54,4 +54,16 @@ class ChannelLevelsTest {
         assertNull(ChannelLevels.read(tmp.newFile("prazdny.lev")))
         assertNull(ChannelLevels.read(tmp.newFile("spatny.lev").apply { writeBytes(byteArrayOf(9, 1, 1)) }))
     }
+
+    @Test
+    fun fromBlockPowersMatchesDirectMeasure() {
+        val wav = stereoWav()
+        val direct = ChannelLevels.measure(wav)
+        val derived = ChannelLevels.fromBlockPowers(SpeechAnalysis.measureBlockPowers(wav))
+        assertEquals(direct.channels, derived.channels)
+        for (ch in 0..1) {
+            assertEquals(direct.meanDb(ch, listOf(0L..2_000L))!!, derived.meanDb(ch, listOf(0L..2_000L))!!, 0.01)
+            assertEquals(direct.loudest(ch, 5), derived.loudest(ch, 5))
+        }
+    }
 }

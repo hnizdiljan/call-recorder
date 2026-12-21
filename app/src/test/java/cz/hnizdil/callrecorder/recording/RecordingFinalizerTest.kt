@@ -10,6 +10,8 @@ import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -465,5 +467,49 @@ class RecordingFinalizerTest {
         finalizer.finalize(id, again = true)
         assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
         assertTrue(sides.isEmpty())
+    }
+
+    /** Výchozí sloučený průchod WAV vytvoří stejnou nahrávku, strany i ChannelLevels jako oddělené průchody. */
+    @Test
+    fun defaultMergedPipelineProducesValidMainMixSidesAndChannelLevels() = runTest {
+        split = true
+        val wav = directWav()
+        val expectedLevels = ChannelLevels.measure(wav)
+        val mergedFinalizer = RecordingFinalizer(
+            dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> info }, notifier,
+            sideEncoder = sideEncoder, splitSides = { split }, clock = { 9_999L },
+        )
+        val id = insertCall(wav, levels = null, status = CallStatus.RECORDING, endedAt = null)
+        dao.update(dao.getById(id)!!.copy(micMode = MicMode.DIRECT))
+        mergedFinalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertEquals("LevelMeter se změří v témže průchodu", 2, row.levelsCsv!!.parseLevelsCsv().size)
+        assertEquals(32_000, encoder.samples.size)
+        val (me, other) = sides
+        fun ShortArray.peak(from: Int, to: Int) = copyOfRange(from, to).maxOf { kotlin.math.abs(it.toInt()) }
+        assertEquals(32_000, me.size)
+        assertTrue(me.peak(2_000, 14_000) > 2_000 && me.peak(20_000, 30_000) < 50)
+        assertTrue(other.peak(18_000, 30_000) > 2_000 && other.peak(2_000, 12_000) < 50)
+        val written = ChannelLevels.read(File(tmp.root, "d.lev"))!!
+        assertEquals(expectedLevels.channels, written.channels)
+        assertEquals(expectedLevels.meanDb(0, listOf(0L..2_000L))!!, written.meanDb(0, listOf(0L..2_000L))!!, 0.01)
+        assertEquals(expectedLevels.meanDb(1, listOf(0L..2_000L))!!, written.meanDb(1, listOf(0L..2_000L))!!, 0.01)
+    }
+
+    @Test
+    fun finalizationsNeverOverlapEvenWhenSuspended() = runTest {
+        val events = mutableListOf<Int>()
+        val jobs = (1..2).map { id ->
+            launch {
+                FinalizeRecordingWorker.serially {
+                    events.add(id)
+                    delay(10)
+                    events.add(-id)
+                }
+            }
+        }
+        jobs.forEach { it.join() }
+        assertEquals(listOf(1, -1, 2, -2), events)
     }
 }

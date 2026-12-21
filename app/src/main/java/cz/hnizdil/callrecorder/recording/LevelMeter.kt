@@ -24,6 +24,21 @@ class LevelMeter(/** Vzorků za sekundu ve všech kanálech dohromady. */ privat
         }
     }
 
+    /** Změří úrovně přímo z bajtů 16bit PCM (little-endian) bez mezilehlého ShortArray. */
+    fun addPcmBytes(bytes: ByteArray, length: Int = bytes.size) {
+        val samples = length / 2
+        for (i in 0 until samples) {
+            val v = (bytes[2 * i].toInt() and 0xFF) or (bytes[2 * i + 1].toInt() shl 8)
+            val s = v.toDouble()
+            sumSquares += s * s
+            if (++samplesInSecond == sampleRate) {
+                levels += toDbfs(sqrt(sumSquares / sampleRate))
+                sumSquares = 0.0
+                samplesInSecond = 0
+            }
+        }
+    }
+
     fun levels(): List<Int> = levels.toList()
 
     companion object {
