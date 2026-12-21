@@ -61,17 +61,19 @@ class DirectAuto(folder: File) {
     }
 }
 
-/**
- * Co je v telefonu připravené pro zprovoznění přímého záznamu. [usb]: ladění USB je jistě zapnuté;
- * [usbOff]: jistě vypnuté. Telefon, který stav skrývá, nemá ani jedno.
- */
-data class PhoneCheck(val wifi: Boolean, val developer: Boolean, val usb: Boolean, val wireless: Boolean, val usbOff: Boolean = false)
+/** Co je v telefonu připravené pro zprovoznění přímého záznamu. [usb] null = telefon stav ladění přes USB skrývá. */
+data class PhoneCheck(val wifi: Boolean, val developer: Boolean, val usb: Boolean?, val wireless: Boolean)
 
 /**
  * Ladění přes USB podle nastavení; null = neznámé. Android 17 na Pixelu aplikacím hlásí vypnuté vývojářské
- * možnosti i ladění, i když zapnuté jsou. Věřit se dá jen tehdy, když jsou vývojářské možnosti vidět zapnuté.
+ * možnosti i ladění, i když zapnuté jsou. Vypnutému se dá věřit, jen když jsou vývojářské možnosti vidět zapnuté.
  */
-fun usbState(developer: Int?, adb: Int?): Boolean? = if (developer == 1) adb?.let { it == 1 } else null
+fun usbState(developer: Int?, adb: Int?): Boolean? = when {
+    // Zapnuté se omylem nehlásí; některé telefony ho hlásí, i když vývojářské možnosti zapírají.
+    adb == 1 -> true
+    developer == 1 && adb == 0 -> false
+    else -> null
+}
 
 /** Přepínač bezdrátového ladění v telefonu. */
 interface DebuggingSwitch {

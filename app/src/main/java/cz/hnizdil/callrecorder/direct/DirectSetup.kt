@@ -145,7 +145,7 @@ class DirectSetup(
     val keyExposed: Boolean get() = store.load()?.exposed == true
     /** Telefon párování po týdnu zapomene; spuštění po restartu by pak chtělo nový kód. */
     val pairingExpires: Boolean get() = switch.pairingExpires
-    fun checkPhone() = PhoneCheck(wifi = switch.network() != null, developer = switch.developerOn, usb = switch.usbOn == true, wireless = switch.isOn, usbOff = switch.usbOn == false)
+    fun checkPhone() = PhoneCheck(wifi = switch.network() != null, developer = switch.developerOn, usb = switch.usbOn, wireless = switch.isOn)
 
     private val busy get() = state.value.let { it == DirectState.WaitingForCode || it == DirectState.EnterCode || it == DirectState.Starting }
 

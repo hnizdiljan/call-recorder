@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -51,7 +53,7 @@ class CallDetailViewModel(
     private val requestInPhone: suspend (Long) -> Unit = {},
     localReady: (model: String) -> Boolean = { false },
     /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
-    val localRun: StateFlow<LocalRun?> = MutableStateFlow(null),
+    runs: StateFlow<LocalRun?> = MutableStateFlow(null),
 ) : ViewModel() {
     /** false = hovory se jen nahrávají, přepis se nenabízí. */
     val transcribes: StateFlow<Boolean> = settings.map { it.transcribes }
@@ -78,6 +80,12 @@ class CallDetailViewModel(
     private val phraseRows = transcripts.observePhrases(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val call: StateFlow<CallEntity?> = callRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Průběh přepisu v telefonu jen pro tento hovor; přepis jiného hovoru obrazovku nepřekresluje. */
+    val localRun: StateFlow<LocalRun?> = combine(runs, callRow) { run, call ->
+        val recording = (call?.audioPath ?: call?.wavPath)?.let { File(it).nameWithoutExtension }
+        run?.takeIf { it.recording == recording }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Hovor už neexistuje (na rozdíl od ještě nenačteného). */
     val missing: StateFlow<Boolean> = callRow.map { it == null }

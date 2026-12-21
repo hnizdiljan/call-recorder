@@ -159,7 +159,7 @@ class LocalTranscriberTest {
 
     @Test fun `ticho model ani nenacte`() = runBlocking {
         val (store, model) = ready()
-        val transcriber = LocalTranscriber(store, tmp.root, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) })
+        val transcriber = LocalTranscriber(store, tmp.root, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) }, memory = { plenty })
         assertTrue(transcriber.transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList()).isEmpty())
     }
 
@@ -169,7 +169,7 @@ class LocalTranscriberTest {
         val temp = tmp.newFolder("tmp")
         val leftover = File(temp, "prepis123.pcm").apply { writeText("x") }
         val other = File(temp, "jiny.txt").apply { writeText("x") }
-        LocalTranscriber(store, temp, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) })
+        LocalTranscriber(store, temp, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) }, memory = { plenty })
             .transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList())
         assertFalse(leftover.exists())
         assertTrue(other.exists())
@@ -179,7 +179,7 @@ class LocalTranscriberTest {
     @Test fun `nepovedeny prevod nenecha docasny soubor`() = runBlocking {
         val (store, model) = ready()
         val temp = tmp.newFolder("tmp")
-        val transcriber = LocalTranscriber(store, temp, engine = { error("model se nemá načíst") }, decode = { _, file -> file.writeText("půl"); throw java.io.IOException("vadná nahrávka") })
+        val transcriber = LocalTranscriber(store, temp, engine = { error("model se nemá načíst") }, decode = { _, file -> file.writeText("půl"); throw java.io.IOException("vadná nahrávka") }, memory = { plenty })
         try {
             transcriber.transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList())
             fail()
@@ -227,6 +227,31 @@ class LocalTranscriberTest {
             fail()
         } catch (e: ServiceException.Temporary) {
             assertEquals("Volné paměti je 2,6 GB, přepis v telefonu začne od 2,7 GB", e.message)
+        }
+    }
+
+    /** Průběh se zaokrouhluje na zobrazenou desetinu GB: obrazovka se nepřekresluje kvůli pár kilobajtům. */
+    @Test fun `prubeh se meni jen po zobrazenych krocich`() = runBlocking {
+        val (transcriber, settings) = transcriber({ PhoneMemory(free = 4_012_345_678, own = 123_456_789) })
+        transcriber.transcribe(File("a.m4a"), settings, emptyList())
+        val run = transcriber.run.value!!
+        assertEquals(4_000_000_000, run.free)
+        assertEquals(4_000_000_000, run.lowestFree)
+    }
+
+    /** Odložený přepis nepřevádí nahrávku (115 MB na hodinu) pokaždé znovu jen proto, aby zjistil, že paměť nestačí. */
+    @Test fun `s malo volnou pameti se nahravka ani neprevede`() = runBlocking {
+        val (store, model) = ready()
+        val transcriber = LocalTranscriber(
+            store, tmp.newFolder("tmp"), engine = { error("model se nemá načíst") },
+            decode = { _, _ -> error("nahrávka se nemá převádět") },
+            memory = { PhoneMemory(free = 1_000_000_000, own = 0) },
+        )
+        try {
+            transcriber.transcribe(File("a.m4a"), AzureSettings(localModel = model.id), emptyList())
+            fail()
+        } catch (e: ServiceException.Temporary) {
+            assertTrue(e.message!!.startsWith("Volné paměti je 1,0 GB"))
         }
     }
 

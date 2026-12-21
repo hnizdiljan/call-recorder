@@ -59,21 +59,20 @@ fun speakingTimes(levels: ChannelLevels): List<SpeechSegment> {
  * Kdo kdy mluvil, pro proužek hovoru. U přímého záznamu podle hlasitosti stran: každá strana se přepisuje
  * zvlášť a její věty bývají dlouhé přes celé pasáže, kdy mluví druhá – proužek by ukázal, že oba mluví pořád.
  * Jinak (a když hlasitost chybí) podle vět přepisu.
- */
-fun speechOf(
-    callId: Long, call: suspend (Long) -> CallEntity?, levels: (String) -> ChannelLevels?, phrases: (Long) -> Flow<List<SpeechSegment>>,
-): Flow<List<SpeechSegment>> = SpeechStrips(call, levels, phrases).of(callId)
-
-/**
- * Proužky hovorů pro seznam. Přímý záznam se po nahrání nemění, jeho proužek se proto z hlasitosti počítá jen
- * jednou, ne pokaždé, když se řádek při rolování znovu objeví.
+ *
+ * Přímý záznam se po nahrání nemění, jeho proužek se proto z hlasitosti počítá jen jednou, ne pokaždé, když se
+ * řádek při rolování znovu objeví. Pamatuje si posledních [KEPT] hovorů.
  */
 class SpeechStrips(
     private val call: suspend (Long) -> CallEntity?,
     private val levels: (String) -> ChannelLevels?,
     private val phrases: (Long) -> Flow<List<SpeechSegment>>,
 ) {
-    private val direct = java.util.concurrent.ConcurrentHashMap<Long, List<SpeechSegment>>()
+    private val direct = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Long, List<SpeechSegment>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<SpeechSegment>>) = size > KEPT
+        },
+    )
 
     fun of(callId: Long): Flow<List<SpeechSegment>> = flow {
         direct[callId]?.let { return@flow emit(it) }
@@ -82,4 +81,8 @@ class SpeechStrips(
         direct[callId] = strip
         emit(strip)
     }.flowOn(Dispatchers.IO)
+
+    private companion object {
+        const val KEPT = 200
+    }
 }

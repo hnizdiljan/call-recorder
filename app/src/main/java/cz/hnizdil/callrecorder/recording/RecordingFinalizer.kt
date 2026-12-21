@@ -26,7 +26,7 @@ class RecordingFinalizer(
     private val anyRules: suspend () -> Boolean = { false },
     private val sideEncoder: AudioEncoder = encoder,
     private val splitSides: suspend () -> Boolean = { false },
-    private val openEnhanced: (wav: File, direct: Boolean) -> PcmSource = SpeechEnhancer::open,
+    private val openEnhanced: (wav: File, direct: Boolean, sides: SideMixer.Analysis?) -> PcmSource = SpeechEnhancer::open,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Označí hovor jako nezpracovaný (např. po vyčerpání pokusů workeru); hotový hovor nemění. */
@@ -78,8 +78,10 @@ class RecordingFinalizer(
         // Zůstane jen po pádu uprostřed hovoru; platí nahrávka z mikrofonu.
         storage.directFor(wav).delete()
         val levels = call.levelsCsv?.parseLevelsCsv() ?: LevelMeter.measureWav(wav)
+        // Strany přímého záznamu se změří jednou pro společnou nahrávku i pro strany zvlášť.
+        val sides = if (call.micMode == MicMode.DIRECT) runCatching { SideMixer.analyze(wav) }.getOrNull() else null
         try {
-            encodeForListening(wav, m4a!!, direct = call.micMode == MicMode.DIRECT)
+            encodeForListening(wav, m4a!!, direct = call.micMode == MicMode.DIRECT, sides)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -91,7 +93,7 @@ class RecordingFinalizer(
             )
             return
         }
-        if (call.micMode == MicMode.DIRECT && !again) encodeSides(wav)
+        if (call.micMode == MicMode.DIRECT && !again) encodeSides(wav, sides)
         // Jen pomůcka pro rozlišení mluvčích, nahrávku nesmí ohrozit.
         runCatching { ChannelLevels.measure(wav).write(storage.levelsFor(wav)) }
         val original = backUp(wav, flac!!)
@@ -101,9 +103,9 @@ class RecordingFinalizer(
     }
 
     /** Převede upravený zvuk; když úprava selže, použije původní. */
-    private fun encodeForListening(wav: File, m4a: File, direct: Boolean) {
+    private fun encodeForListening(wav: File, m4a: File, direct: Boolean, sides: SideMixer.Analysis?) {
         try {
-            openEnhanced(wav, direct).use { encoder.encode(it, m4a) }
+            openEnhanced(wav, direct, sides).use { encoder.encode(it, m4a) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -112,10 +114,10 @@ class RecordingFinalizer(
     }
 
     /** Strany zvlášť jen zpřesňují přepis; když se nepovedou obě, přepíše se společná nahrávka. */
-    private suspend fun encodeSides(wav: File) {
+    private suspend fun encodeSides(wav: File, analysis: SideMixer.Analysis?) {
         val sides = storage.sidesFor(wav)
         try {
-            if (splitSides()) sides.forEachIndexed { channel, file -> SpeechEnhancer.openSide(wav, channel).use { sideEncoder.encode(it, file) } }
+            if (splitSides()) sides.forEachIndexed { channel, file -> SpeechEnhancer.openSide(wav, channel, analysis).use { sideEncoder.encode(it, file) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

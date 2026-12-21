@@ -44,6 +44,8 @@ class TranscriptionProcessor(
     private val local: Transcriber = Transcriber { _, _, _ -> throw ServiceException.Rejected("Přepis v telefonu tu není") },
     private val localReady: (String) -> Boolean = { false },
     private val localScheduler: StepScheduler = scheduler,
+    /** Fronta v telefonu, která čeká na nabíječku; ruční pokus jde vždy do [localScheduler]. */
+    private val chargingScheduler: StepScheduler = localScheduler,
     /** Hovor čeká ve frontě přepisu v telefonu, nebo se v ní právě přepisuje. */
     private val waitsInPhone: suspend (Long) -> Boolean = { false },
 ) : CallStep {
@@ -51,7 +53,11 @@ class TranscriptionProcessor(
     private fun canRun(settings: AzureSettings) =
         if (settings.transcribesLocally) localReady(settings.localModel) else settings.isConfigured
 
-    private fun queueFor(settings: AzureSettings) = if (settings.transcribesLocally) localScheduler else scheduler
+    private fun queueFor(settings: AzureSettings) = when {
+        !settings.transcribesLocally -> scheduler
+        settings.inPhoneWhenCharging -> chargingScheduler
+        else -> localScheduler
+    }
 
     /** Hovor, který nesmí z telefonu, jde přepsat jen v telefonu. */
     private fun forbidden(call: CallEntity, settings: AzureSettings) = call.mustNotLeave && !settings.transcribesLocally

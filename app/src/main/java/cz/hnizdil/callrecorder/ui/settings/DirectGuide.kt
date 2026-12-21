@@ -38,8 +38,8 @@ enum class GuideStep(val done: String) {
 private fun GuideStep.isDone(phone: PhoneCheck) = when (this) {
     GuideStep.WIFI -> phone.wifi
     // Ladění bez vývojářských možností zapnout nejde; samotný jejich stav některé telefony hlásí špatně.
-    GuideStep.DEVELOPER -> phone.developer || phone.usb || phone.wireless
-    GuideStep.USB -> phone.usb
+    GuideStep.DEVELOPER -> phone.developer || phone.usb == true || phone.wireless
+    GuideStep.USB -> phone.usb == true
     GuideStep.WIRELESS -> phone.wireless
     GuideStep.PAIR -> false
 }

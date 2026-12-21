@@ -71,18 +71,20 @@ class AudioCleanerTest {
     @Test
     fun oldOriginalsGoEvenWithoutTranscript() = runTest {
         settings.update { it.copy(keepAudioDays = null) }
-        val playable = mutableSetOf("bez-prepisu", "ceka", "cerstvy")
+        val playable = mutableSetOf("bez-prepisu", "ceka", "cerstvy", "jen-z-originalu")
         val cleaner = AudioCleaner(db.callDao(), db.transcriptDao(), CallStorage(tmp.root), settings, backup, clock = { days(100) },
             playable = { audio, _ -> audio.nameWithoutExtension in playable })
         val old = call("bez-prepisu", 60, StepStatus.FAILED)
         val waiting = call("ceka", 60, StepStatus.QUEUED)
         val fresh = call("cerstvy", 80, StepStatus.FAILED)
         val broken = call("vadny", 60, StepStatus.FAILED)
+        // Přepis si original nechal schválně: běžnou nahrávku služba nepřečetla, i když se tváří přehratelně.
+        val kept = call("jen-z-originalu", 60, StepStatus.DONE)
         cleaner.clean()
         assertNull(db.callDao().getById(old)!!.originalPath)
         assertFalse(file("bez-prepisu.flac").exists())
         assertTrue(file("bez-prepisu.m4a").exists())
-        for (id in listOf(waiting, fresh, broken)) assertTrue(db.callDao().getById(id)!!.originalPath != null)
+        for (id in listOf(waiting, fresh, broken, kept)) assertTrue(db.callDao().getById(id)!!.originalPath != null)
         assertTrue(file("ceka.flac").exists() && file("cerstvy.flac").exists() && file("vadny.flac").exists())
     }
 

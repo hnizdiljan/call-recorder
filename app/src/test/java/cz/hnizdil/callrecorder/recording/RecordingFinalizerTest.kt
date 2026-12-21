@@ -67,7 +67,7 @@ class RecordingFinalizerTest {
         return buf.copyOf(read(buf))
     }
     private val finalizer by lazy {
-        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, _ -> rules[number] }, { rules.isNotEmpty() }, sideEncoder, { split }, openEnhanced = { wav, direct -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct) }, clock = { 9_999L })
+        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, _ -> rules[number] }, { rules.isNotEmpty() }, sideEncoder, { split }, openEnhanced = { wav, direct, sides -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct, sides) }, clock = { 9_999L })
     }
 
     private suspend fun insertCall(wav: File, levels: String?, status: CallStatus = CallStatus.FINALIZING, endedAt: Long? = 61_000L) =

@@ -80,6 +80,26 @@ class CallDetailViewModelTest {
         assertEquals(true, vm.missing.first { it })
     }
 
+    /** Průběh přepisu jiného hovoru obrazovku tohoto hovoru nepřekresluje. */
+    @Test
+    fun showsOnlyItsOwnLocalRun() = runTest {
+        val dao = FakeCallDao()
+        val id = dao.insert(call(audio = File(tmp.root, "call_1.m4a").path))
+        val runs = kotlinx.coroutines.flow.MutableStateFlow<cz.hnizdil.callrecorder.local.LocalRun?>(null)
+        val vm = CallDetailViewModel(
+            id, dao, CallStorage(tmp.root), FakeFinalizer(), transcripts, db.summaryDao(),
+            requestTranscript = {}, requestSummary = {}, clearNotifications = {}, runs = runs,
+        )
+        backgroundScope.launch { vm.localRun.collect {} }
+        fun run(recording: String) = cz.hnizdil.callrecorder.local.LocalRun(recording, null, 1, 2, true, 0, 0, 0, 0)
+        runs.value = run("call_2")
+        testScheduler.runCurrent()
+        assertNull(vm.localRun.value)
+        runs.value = run("call_1")
+        testScheduler.runCurrent()
+        assertEquals("call_1", vm.localRun.value?.recording)
+    }
+
     /** Hovor i to, jestli ještě existuje, vychází z jednoho dotazu. */
     @Test
     fun callIsObservedOnce() = runTest {

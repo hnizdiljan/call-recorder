@@ -18,6 +18,7 @@ class SafeCapture(
     private val onDirectMissing: () -> Unit = {},
 ) : AudioCapture {
     private var wav: File? = null
+    private var microphoneMode: MicMode? = null
 
     override fun start(wav: File): MicMode {
         // Mikrofon první, ať čekání na pomocníka neukrojí začátek hovoru.
@@ -30,6 +31,7 @@ class SafeCapture(
         if (!directRuns) runCatching(onDirectMissing)
         if (!directRuns && failure != null) throw failure
         this.wav = wav
+        microphoneMode = mode
         return mode.takeUnless { directRuns } ?: MicMode.DIRECT
     }
 
@@ -43,7 +45,7 @@ class SafeCapture(
         }.isSuccess
         if (!replaced) {
             directFile(target).delete()
-            return fromMicrophone
+            return fromMicrophone.copy(micMode = microphoneMode)
         }
         return CaptureResult(recording.levels, error = null, micDetail = "přímý záznam hovoru", direct = true)
     }

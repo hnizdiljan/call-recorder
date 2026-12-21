@@ -33,14 +33,13 @@ class AudioCleaner(
     }
 
     /**
-     * Bezztrátová původní nahrávka (asi 2 MB za minutu) slouží jen k přesnějšímu přepisu. Po [ORIGINAL_DAYS] dnech
-     * odejde i u hovoru bez přepisu, ale jen když běžnou nahrávku jde přehrát – jinak je jediná použitelná.
+     * Bezztrátová původní nahrávka (asi 2 MB za minutu) slouží jen k přesnějšímu přepisu; po přepisu se maže sama.
+     * U hovoru bez přepisu odejde po [ORIGINAL_DAYS] dnech, ale jen když běžnou nahrávku jde přehrát.
      */
     private suspend fun cleanOriginals() {
         for (call in transcripts.findOldOriginals(clock() - TimeUnit.DAYS.toMillis(ORIGINAL_DAYS))) {
-            val original = call.originalPath ?: continue
-            if (!playable(File(call.audioPath ?: continue), call.durationSec)) continue
-            if (transcripts.forgetOriginal(call.id) == 1) File(original).delete()
+            if (!playable(File(call.audioPath), call.durationSec)) continue
+            if (transcripts.forgetOriginal(call.id) == 1) File(call.originalPath).delete()
         }
     }
 

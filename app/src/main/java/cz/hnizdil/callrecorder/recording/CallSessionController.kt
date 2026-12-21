@@ -208,7 +208,7 @@ class CallSessionController(
                     status = CallStatus.FINALIZING,
                     errorMessage = interruption,
                     micDetail = result.micDetail,
-                    micMode = if (result.direct) MicMode.DIRECT else it.micMode,
+                    micMode = if (result.direct) MicMode.DIRECT else result.micMode ?: it.micMode,
                     headsetWarning = headsetUsed && !result.direct,
                 ),
             )

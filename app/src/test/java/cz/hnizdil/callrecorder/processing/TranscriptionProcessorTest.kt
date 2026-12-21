@@ -63,6 +63,8 @@ class TranscriptionProcessorTest {
     private val sentFiles = mutableListOf<String>()
     private val sentLocally = mutableListOf<String>()
     private val queuedLocally = mutableListOf<Long>()
+    /** Zařazené do fronty v telefonu s čekáním na nabíječku. */
+    private val queuedForCharger = mutableListOf<Long>()
     private var modelReady = true
     private val sentToGemini = mutableListOf<String>()
     private var sentPhrases = emptyList<String>()
@@ -81,6 +83,7 @@ class TranscriptionProcessorTest {
             local = { audio, _, _ -> sentLocally += audio.name; answer(audio) },
             localReady = { it == "parakeet-ultra" && modelReady },
             localScheduler = { id, _ -> queuedLocally += id },
+            chargingScheduler = { id, _ -> queuedLocally += id; queuedForCharger += id },
             waitsInPhone = { it in queuedLocally },
         )
     }
@@ -594,6 +597,22 @@ class TranscriptionProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(2, sentLocally.size)
         assertEquals(setOf(true, false), texts(id).map { it.first }.toSet())
+    }
+
+    /** Přepis v telefonu čeká na nabíječku, jen když to nastavení chce; ruční pokus nečeká nikdy. */
+    @Test
+    fun onlyChosenInPhoneTranscriptsWaitForCharger() = runTest {
+        useLocal()
+        val waits = insertCall()
+        processor.request(waits)
+        azure.update { it.copy(inPhoneWhenCharging = false) }
+        val now = insertCall()
+        processor.request(now)
+        azure.update { AzureSettings(localModel = "parakeet-ultra") }
+        val trial = insertCall()
+        processor.requestInPhone(trial)
+        assertEquals(listOf(waits, now, trial), queuedLocally)
+        assertEquals(listOf(waits), queuedForCharger)
     }
 
     /** Pokusné tlačítko: hovor se přepíše v telefonu, i když jinak přepisuje Azure. */

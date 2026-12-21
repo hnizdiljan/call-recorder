@@ -288,6 +288,15 @@ class CallSessionControllerTest {
         assertEquals(MicMode.STEREO to true, row.micMode to row.headsetWarning)
     }
 
+    /** Když běží přímý záznam, mikrofon nahrává zálohu jen jedním mikrofonem; hovor to nesmí tvrdit jinak. */
+    @Test
+    fun monoBackupIsMarkedAsOneMicrophone() = runTest {
+        capture.usedMode = MicMode.DIRECT; capture.direct = false; capture.fallbackMode = MicMode.DEFAULT
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK); c.onCallState(IDLE)
+        assertEquals(MicMode.DEFAULT, dao.rows.values.single().micMode)
+    }
+
     @Test
     fun privateContactLeavesNoTrace() = runTest {
         val who = FakeCaller(may = false).also { caller = it }

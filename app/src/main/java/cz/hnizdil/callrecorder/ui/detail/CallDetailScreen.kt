@@ -142,7 +142,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val fine by produceState<ChannelLevels?>(null, file) { value = file?.let { viewModel.levels(it) } }
     val direct = call.micMode == MicMode.DIRECT
     val strip = remember(phrases, fine, lengthMs) {
-        // U přímého záznamu ukáže, kdy kdo opravdu mluvil; věty přepisu jsou na to moc hrubé (viz speechOf).
+        // U přímého záznamu ukáže, kdy kdo opravdu mluvil; věty přepisu jsou na to moc hrubé (viz SpeechStrips).
         val spoken = (if (direct) fine?.let(::speakingTimes) else null)?.takeIf { it.isNotEmpty() }
             ?: phrases.map { SpeechSegment(it.startMs, it.durationMs, it.isMe) }
         conversation(spoken, lengthMs)
@@ -209,7 +209,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 waitsForCharger = waitsForCharger,
             )
             inPhone(
-                localRun?.takeIf { it.recording == file?.nameWithoutExtension }, modelReady,
+                localRun, modelReady,
                 onTranscribe = { if (phrases.isEmpty()) viewModel.transcribeInPhone() else confirmReplace = true }
                     .takeIf { transcribes && !inPhone && canTranscribe && !transcribing },
                 onModels = onOpenModels,

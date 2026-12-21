@@ -92,7 +92,7 @@ class TracksTest {
             audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
         )
         fun lines(mode: MicMode, levels: ChannelLevels?) =
-            runBlocking { speechOf(1, { call(mode) }, { levels }, { flowOf(wholeCall) }).first() }
+            runBlocking { SpeechStrips({ call(mode) }, { levels }, { flowOf(wholeCall) }).of(1).first() }
         assertEquals(
             listOf(SpeechSegment(0, 1_000, isMe = true), SpeechSegment(1_000, 1_000, isMe = false)),
             lines(MicMode.DIRECT, direct),

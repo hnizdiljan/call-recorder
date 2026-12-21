@@ -32,28 +32,13 @@ class SideMixerTest {
         out.toShortArray()
     }
 
-    /** Přímý záznam dává společnou nahrávku i obě strany; hlasitost stran se z nahrávky změří jen jednou. */
+    /** Jedno měření stran platí pro společnou nahrávku i pro každou stranu zvlášť. */
     @Test
-    fun mixAndSidesShareOneAnalysis() {
+    fun oneAnalysisServesMixAndSides() {
         val wav = call()
-        val before = SideMixer.analyses
-        val mixed = read(SideMixer.prepare(wav))
-        val me = read(SideMixer.prepareSide(wav, 0))
-        val other = read(SideMixer.prepareSide(wav, 1))
-        assertEquals(1, SideMixer.analyses - before)
-        assertEquals(mixed.size, me.size)
-        assertEquals(mixed.size, other.size)
-    }
-
-    /** Jiná nahrávka se změří znovu, výsledek se nepoplete. */
-    @Test
-    fun changedRecordingIsAnalysedAgain() {
-        val wav = call()
-        val first = read(SideMixer.prepareSide(wav, 0))
-        WavWriter(wav, rate, 2).use { w -> val s = ShortArray(rate * 2); w.write(s, s.size) }
-        val silent = read(SideMixer.prepareSide(wav, 0))
-        assertEquals(rate, silent.size)
-        assertArrayEquals(ShortArray(rate), silent)
-        assertEquals(rate * 3, first.size)
+        val analysis = SideMixer.analyze(wav)
+        assertArrayEquals(read(SideMixer.prepare(wav)), read(SideMixer.prepare(wav, analysis)))
+        for (side in 0..1) assertArrayEquals(read(SideMixer.prepareSide(wav, side)), read(SideMixer.prepareSide(wav, side, analysis)))
+        assertEquals(rate * 3, read(SideMixer.prepareSide(wav, 0, analysis)).size)
     }
 }

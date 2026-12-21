@@ -43,6 +43,8 @@ class LocalTranscriber(
                 ?: throw ServiceException.Rejected("Model pro přepis v telefonu není stažený")
             oneModel.withLock {
                 try {
+                    // Nestačí-li paměť, přepis se odloží; nahrávka se kvůli tomu zbytečně nepřevádí.
+                    freeMemory(model)
                     tempDir.mkdirs()
                     // Pád uprostřed přepisu nechá dočasný zvuk; běží vždy jen jeden přepis, ostatní jsou zbytky.
                     tempDir.listFiles { f -> f.name.startsWith(TEMP) && f.name.endsWith(".pcm") }?.forEach { it.delete() }
@@ -71,20 +73,27 @@ class LocalTranscriber(
             }
         }
 
+    /** Stav paměti, když na model stačí; jinak se přepis odloží na později. */
+    private fun freeMemory(model: LocalModel): PhoneMemory {
+        val now = memory()
+        val needed = model.ramBytes + STOP_BELOW
+        if (now.free < needed) {
+            throw ServiceException.Temporary("Volné paměti je ${gigabytes(now.free)}, přepis v telefonu začne od ${gigabytes(needed)}")
+        }
+        return now
+    }
+
     /**
      * Hlídá při přepisu paměť a hlásí průběh. Když jí v telefonu zbývá málo, systém ukončuje ostatní aplikace na pozadí,
      * včetně těch, na kterých uživateli záleží (budík, zdravotní a další). Přepis proto skončí dřív.
      */
     private suspend fun <T> watched(audio: File, model: LocalModel, chunks: Int, block: suspend (onChunk: (Int) -> Unit) -> T): T {
-        val before = memory()
-        val needed = model.ramBytes + STOP_BELOW
-        if (before.free < needed) {
-            throw ServiceException.Temporary("Volné paměti je ${gigabytes(before.free)}, přepis v telefonu začne od ${gigabytes(needed)}")
-        }
+        val before = freeMemory(model)
         val (recording, side) = sideOf(audio)
         val previous = _run.value?.takeIf { it.recording == recording }
+        val startFree = shown(before.free)
         _run.value = LocalRun(
-            recording, side, 0, chunks, running = true, before.free, minOf(before.free, previous?.lowestFree ?: before.free),
+            recording, side, 0, chunks, running = true, startFree, minOf(startFree, previous?.lowestFree ?: startFree),
             used = 0, mostUsed = previous?.mostUsed ?: 0,
         )
         try {
@@ -92,8 +101,10 @@ class LocalTranscriber(
                 val watch = launch {
                     while (true) {
                         val now = memory()
-                        val used = (now.own - before.own).coerceAtLeast(0)
-                        _run.update { it?.copy(free = now.free, lowestFree = minOf(it.lowestFree, now.free), used = used, mostUsed = maxOf(it.mostUsed, used)) }
+                        // Zaokrouhleno na zobrazenou desetinu GB: stejný stav se nehlásí a obrazovka se nepřekresluje.
+                        val used = shown((now.own - before.own).coerceAtLeast(0))
+                        val free = shown(now.free)
+                        _run.update { it?.copy(free = free, lowestFree = minOf(it.lowestFree, free), used = used, mostUsed = maxOf(it.mostUsed, used)) }
                         if (now.free < STOP_BELOW) throw ServiceException.Temporary("V telefonu docházela paměť (zbývalo ${gigabytes(now.free)}), přepis se zastavil")
                         delay(WATCH_MS)
                     }
@@ -125,6 +136,9 @@ class LocalTranscriber(
 }
 
 /** Desetinné gigabajty: „2,1 GB“. */
+/** Na desetiny GB, jak je ukazuje [gigabytes]. */
+internal fun shown(bytes: Long): Long = (bytes + 50_000_000) / 100_000_000 * 100_000_000
+
 fun gigabytes(bytes: Long): String = String.format(Locale.forLanguageTag("cs"), "%.1f GB", bytes / 1e9)
 
 /** Zvuk pro přepis: hlasitost rámců a čtení úseků. */

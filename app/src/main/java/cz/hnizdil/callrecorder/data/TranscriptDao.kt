@@ -77,15 +77,19 @@ interface TranscriptDao {
     @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId")
     suspend fun clearOriginal(callId: Long)
 
-    /** Původní nahrávky starší než [before], které nečekají na přepis ani zálohu. */
+    /**
+     * Původní nahrávky starší než [before] u hovorů bez přepisu, které nečekají na přepis ani zálohu. Po přepisu
+     * původní nahrávka zůstává jen schválně (služba nepřečetla běžnou), ta se nemaže.
+     */
     @Query(
-        "SELECT * FROM calls WHERE originalPath IS NOT NULL AND audioPath IS NOT NULL AND startedAt < :before " +
-            "AND status = 'RECORDED' AND transcriptStatus NOT IN ('QUEUED', 'RUNNING') AND backupStatus != 'RUNNING'",
+        "SELECT id, audioPath, originalPath, durationSec FROM calls WHERE originalPath IS NOT NULL AND audioPath IS NOT NULL " +
+            "AND originalPath != audioPath AND startedAt < :before AND status = 'RECORDED' " +
+            "AND transcriptStatus IN ('NONE', 'FAILED') AND backupStatus != 'RUNNING'",
     )
-    suspend fun findOldOriginals(before: Long): List<CallEntity>
+    suspend fun findOldOriginals(before: Long): List<OldOriginal>
 
     /** Vrací 0, když hovor mezitím někdo poslal k přepisu nebo se zálohuje. */
-    @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId AND transcriptStatus NOT IN ('QUEUED', 'RUNNING') AND backupStatus != 'RUNNING'")
+    @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId AND transcriptStatus IN ('NONE', 'FAILED') AND backupStatus != 'RUNNING'")
     suspend fun forgetOriginal(callId: Long): Int
 
     /**
@@ -117,3 +121,5 @@ interface TranscriptDao {
         return true
     }
 }
+
+data class OldOriginal(val id: Long, val audioPath: String, val originalPath: String, val durationSec: Int?)

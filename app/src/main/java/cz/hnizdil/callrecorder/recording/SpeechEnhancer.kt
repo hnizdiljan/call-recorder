@@ -34,12 +34,12 @@ object SpeechEnhancer {
     private const val LIMITER_RELEASE = 0.05f
 
     /** Otevře WAV jako upravený jednokanálový zvuk stejné délky. [direct]: kanály jsou strany hovoru, ne mikrofony. */
-    fun open(wav: File, direct: Boolean = false): PcmSource {
-        return enhance(wav, if (direct) SideMixer.prepare(wav) else ChannelMixer.prepare(wav))
-    }
+    fun open(wav: File, direct: Boolean = false, sides: SideMixer.Analysis? = null): PcmSource =
+        enhance(wav, if (direct) SideMixer.prepare(wav, sides ?: SideMixer.analyze(wav)) else ChannelMixer.prepare(wav))
 
     /** Jedna strana přímého záznamu pro samostatný přepis; časy sedí s celou nahrávkou. */
-    fun openSide(wav: File, channel: Int): PcmSource = enhance(wav, SideMixer.prepareSide(wav, channel))
+    fun openSide(wav: File, channel: Int, sides: SideMixer.Analysis? = null): PcmSource =
+        enhance(wav, SideMixer.prepareSide(wav, channel, sides ?: SideMixer.analyze(wav)))
 
     private fun enhance(wav: File, mixed: () -> PcmSource): PcmSource {
         val step = WavSource(wav).use { it.sampleRate / STEPS_PER_SECOND }

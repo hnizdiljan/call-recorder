@@ -359,7 +359,7 @@ class DirectSetupTest {
         val setup = setup(Phone())
         setup.start().join()
         assertTrue(lastMessage, "můžete vypnout" in lastMessage)
-        assertTrue(setup.checkPhone().usb.not() && !setup.checkPhone().usbOff)
+        assertEquals(null, setup.checkPhone().usb)
     }
 
     /** Odpověď platí i po restartu aplikace, nové zprovoznění se zeptá znovu. */

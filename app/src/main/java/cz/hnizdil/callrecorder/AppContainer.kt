@@ -74,9 +74,6 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
 /** Fronta přepisů v telefonu. */
@@ -114,7 +111,9 @@ class AppContainer(val context: Context) {
     val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models")) }
     val modelDownloader by lazy { ModelDownloader(modelStore) }
     val modelDownloads by lazy { ModelDownloads(context, modelStore) }
-    val local by lazy {
+    /** Průběh přepisu v telefonu pro obrazovku hovoru. */
+    val localRun get() = local.run
+    private val local by lazy {
         // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val assets = AssetReader { name -> context.assets.open("asr/$name").use { it.readBytes() } }
@@ -125,17 +124,14 @@ class AppContainer(val context: Context) {
             }
         })
     }
-    /** Platí pro přepisy, které se teprve zařadí; plánuje se mimo coroutine, proto stav po ruce. */
-    private val inPhoneWhenCharging by lazy {
-        azureStore.settings.map { it.inPhoneWhenCharging }.stateIn(CoroutineScope(SupervisorJob()), SharingStarted.Eagerly, true)
-    }
     val transcription: TranscriptionProcessor by lazy {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
             CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
             CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
             local = local, localReady = modelStore::isReady,
-            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false) { inPhoneWhenCharging.value },
+            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false),
+            chargingScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false, charging = true),
             waitsInPhone = { CallStepWorker.isWaiting(context, IN_PHONE, it) },
         )
     }
