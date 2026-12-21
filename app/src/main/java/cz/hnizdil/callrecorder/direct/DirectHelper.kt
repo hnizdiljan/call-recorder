@@ -153,13 +153,17 @@ object DirectHelper {
     }
 
     /** Proces spuštěný přes app_process nemá Context; systémový jde získat jen touto cestou. Zákaz skrytých rozhraní platí pro aplikace, ne pro procesy ladění. */
-    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi")
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi", "BlockedPrivateApi")
     private fun systemContext(): Context {
         Looper.prepareMainLooper()
         val type = Class.forName("android.app.ActivityThread")
         val thread = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
         type.getDeclaredField("sCurrentActivityThread").apply { isAccessible = true }.set(null, thread)
         type.getDeclaredField("mSystemThread").apply { isAccessible = true }.setBoolean(thread, true)
+        // Samsung při vytváření Contextu čte nastavení displeje odsud; bez něj pomocník hned spadne.
+        val configuration = Class.forName("android.app.ConfigurationController")
+            .getDeclaredConstructor(Class.forName("android.app.ActivityThreadInternal")).apply { isAccessible = true }.newInstance(thread)
+        type.getDeclaredField("mConfigurationController").apply { isAccessible = true }.set(thread, configuration)
         return type.getDeclaredMethod("getSystemContext").apply { isAccessible = true }.invoke(thread) as Context
     }
 
