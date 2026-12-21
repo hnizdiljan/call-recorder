@@ -115,7 +115,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                     "Ukázat jak", onHide = viewModel::hideDirectTip,
                 ) { onFix(SettingsPage.DIRECT) }
             }
-            if (transcribes) item(key = "filters") {
+            item(key = "filters") {
                 Filters(viewModel, state?.taskCalls ?: 0, transcribes)
             }
             if (!recording) item(key = "recording") {
@@ -173,6 +173,7 @@ private fun Filters(viewModel: CallListViewModel, count: Int, transcribes: Boole
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill("Všechny", selected == CallFilter.ALL) { viewModel.filter.value = CallFilter.ALL }
         if (transcribes) Pill("S úkoly · $count", selected == CallFilter.TASKS) { viewModel.filter.value = CallFilter.TASKS }
+        Pill("Oblíbené", selected == CallFilter.FAVORITES) { viewModel.filter.value = CallFilter.FAVORITES }
     }
 }
 
@@ -191,6 +192,7 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(call.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (call.favorite) Icon(AppIcons.Bookmark, "Oblíbené", Modifier.size(16.dp), tint = scheme.primary)
                 TimeCode(call.time)
             }
             call.app?.let { Text(AppCalls.label(it), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }

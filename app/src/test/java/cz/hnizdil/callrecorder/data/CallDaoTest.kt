@@ -33,6 +33,20 @@ class CallDaoTest {
     )
 
     @Test
+    fun recordingCannotOverwriteFavoriteEvenWithStaleSnapshot() = runTest {
+        val id = dao.insert(call(1, CallStatus.FINALIZING))
+        val stale = dao.getById(id)!!
+        dao.toggleFavorite(id)
+        val marked = dao.getById(id)!!
+        assertTrue(marked.favorite)
+        assertEquals(1, dao.update(stale.copy(status = CallStatus.RECORDED)))
+        assertEquals(marked.copy(status = CallStatus.RECORDED), dao.getById(id))
+        dao.toggleFavorite(id)
+        dao.update(marked.copy(errorMessage = "chyba"))
+        assertEquals(stale.copy(errorMessage = "chyba"), dao.getById(id))
+    }
+
+    @Test
     fun insertReturnsId() = runTest {
         assertTrue(dao.insert(call(1)) > 0)
     }

@@ -21,6 +21,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MigrationTest {
+    @Test
+    fun upgradeFromSevenPreservesRecordingAndStartsUnmarked() = runTest {
+        val call = upgradeFrom(7, listOf("UPDATE calls SET app = 'org.example.dialer' WHERE id = 3"))
+        assertEquals("org.example.dialer", call.app)
+        assertFalse(call.favorite)
+        assertEquals(3L, call.id)
+        assertEquals("/a.m4a", call.audioPath)
+        assertEquals(CallStatus.RECORDED, call.status)
+    }
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     /** Založí databázi starší verze podle uloženého schématu a vrátí hovor 3 po převodu. */

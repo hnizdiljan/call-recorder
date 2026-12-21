@@ -102,7 +102,11 @@ class BackupProcessorTest {
         db.summaryDao().replace(id, db.transcriptDao().getPhrases(id), SummaryEntity(id, "Nabídka", "Shrnutí.", emptyList()), emptyList(), emptyList())
     }
     private suspend fun setStatus(id: Long, status: StepStatus, error: String?) {
-        db.callDao().update(call(id).copy(backupStatus = status, backupError = error))
+        val backups = db.backupDao()
+        assertEquals(1, backups.queue(id))
+        if (status == StepStatus.QUEUED) return
+        assertEquals(1, backups.markRunning(id))
+        backups.finish(id, status, error)
     }
     private suspend fun call(id: Long) = db.callDao().getById(id)!!
     private suspend fun status(id: Long) = call(id).let { it.backupStatus to it.backupError }

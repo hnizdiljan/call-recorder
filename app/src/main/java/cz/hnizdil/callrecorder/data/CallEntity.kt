@@ -51,6 +51,7 @@ data class CallEntity(
     @ColumnInfo(defaultValue = "0") val sendApproved: Boolean = false,
     /** Balíček aplikace, přes kterou hovor šel (Teams, Messenger…); null = běžný hovor. */
     val app: String? = null,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 )
 
 /** Hovor se nesmí odeslat, ani kdyby na to čekala dřív naplánovaná úloha. */

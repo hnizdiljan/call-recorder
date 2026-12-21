@@ -538,7 +538,7 @@ class TranscriptionProcessorTest {
     fun localTranscriptionInterruptedByCrashIsNotRetriedAlone() = runTest {
         useLocal()
         val id = insertCall()
-        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(1, transcripts.setStatus(id, StepStatus.RUNNING, null))
         assertEquals(Outcome.FAILED, processor.run(id))
         assertTrue(sentLocally.isEmpty())
         assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
@@ -552,7 +552,7 @@ class TranscriptionProcessorTest {
     @Test
     fun azureTranscriptionInterruptedByCrashContinues() = runTest {
         val id = insertCall()
-        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(1, transcripts.setStatus(id, StepStatus.RUNNING, null))
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(StepStatus.DONE, call(id).transcriptStatus)
     }

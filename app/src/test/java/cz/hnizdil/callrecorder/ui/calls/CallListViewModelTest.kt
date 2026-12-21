@@ -47,11 +47,14 @@ class CallListViewModelTest {
     @Test
     fun filtersRespectSearchAndCountCallsWithOpenTasks() {
         val base = call(at(today, 9))
-        val calls = listOf(base.copy(id = 1), base.copy(id = 2), base.copy(id = 3))
+        val calls = listOf(base.copy(id = 1, favorite = true), base.copy(id = 2), base.copy(id = 3, favorite = true))
         fun select(filter: CallFilter) = buildCallList(calls, emptyMap(), mapOf(2L to 3, 3L to 1), setOf(1L, 2L), filter)
         assertEquals(1, select(CallFilter.ALL).taskCalls)
         assertEquals(2L, select(CallFilter.TASKS).sections.single().items.single().id)
         assertEquals(2, buildCallList(calls, emptyMap(), emptyMap(), setOf(1L, 2L), CallFilter.TASKS, false).sections.single().items.size)
+        val favorite = select(CallFilter.FAVORITES)
+        assertEquals(1L, favorite.sections.single().items.single().id)
+        assertEquals(1, favorite.taskCalls)
     }
 
     @Test

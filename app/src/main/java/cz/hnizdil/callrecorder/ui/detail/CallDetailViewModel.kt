@@ -86,6 +86,8 @@ class CallDetailViewModel(
     /** Uživatel hovor vidí, oznámení o něm už nepotřebuje. */
     fun opened() = clearNotifications(callId)
 
+    fun toggleFavorite() { viewModelScope.launch { dao.toggleFavorite(callId) } }
+
     fun transcribe() { viewModelScope.launch { requestTranscript(callId) } }
 
     fun summarize() { viewModelScope.launch { requestSummary(callId) } }

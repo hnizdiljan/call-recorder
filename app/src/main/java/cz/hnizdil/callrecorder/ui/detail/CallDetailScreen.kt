@@ -154,6 +154,10 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     Scaffold(
         topBar = {
             AppBar(if (showName) call.who else "", onBack) {
+                IconButton(viewModel::toggleFavorite) {
+                    Icon(AppIcons.Bookmark, if (call.favorite) "Odebrat z oblíbených" else "Přidat do oblíbených",
+                        tint = if (call.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
                 Menu { close ->
                     fun action(block: () -> Unit): () -> Unit = { close(); block() }
                     if (call.phoneNumber != null || call.contactName != null) DropdownMenuItem({ Text("Historie s tímto člověkem") }, action(onOpenPerson))

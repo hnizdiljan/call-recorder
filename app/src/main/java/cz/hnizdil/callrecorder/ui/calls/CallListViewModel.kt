@@ -68,6 +68,7 @@ data class CallListItem(
     val app: String? = null,
     val levelsCsv: String?,
     val contactName: String?,
+    val favorite: Boolean,
 )
 
 data class CallDaySection(val dayLabel: String, val items: List<CallListItem>)
@@ -88,6 +89,7 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     id = id,
     levelsCsv = levelsCsv,
     contactName = contactName,
+    favorite = favorite,
     title = who,
     time = timeLabel(startedAt, zone),
     duration = formatDuration(durationSec),
@@ -124,7 +126,7 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
 /** Co seznam ukazuje; [filtered] = část hovorů je schovaná hledáním nebo filtrem. */
 data class CallListState(val sections: List<CallDaySection>, val filtered: Boolean, val taskCalls: Int)
 
-enum class CallFilter { ALL, TASKS }
+enum class CallFilter { ALL, TASKS, FAVORITES }
 
 internal fun buildCallList(
     calls: List<CallEntity>, titles: Map<Long, String>, open: Map<Long, Int>, found: Set<Long>?, selected: CallFilter, transcribes: Boolean = true,
@@ -134,6 +136,7 @@ internal fun buildCallList(
     val shown = when (effective) {
         CallFilter.ALL -> matching
         CallFilter.TASKS -> matching.filter { it.id in open }
+        CallFilter.FAVORITES -> matching.filter { it.favorite }
     }
     return CallListState(
         groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles, open, transcribes),

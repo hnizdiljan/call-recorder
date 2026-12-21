@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.recording
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.RecordingUpdate
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -18,14 +19,21 @@ class FakeCallDao : CallDao {
     private var nextId = 1L
     private val flow = MutableStateFlow(0)
 
+    override suspend fun toggleFavorite(id: Long) { rows[id]?.let { rows[id] = it.copy(favorite = !it.favorite); flow.value++ } }
     override suspend fun insert(call: CallEntity): Long {
         val id = nextId++; rows[id] = call.copy(id = id); flow.value++; return id
     }
-    override suspend fun update(call: CallEntity): Int {
+    override suspend fun updateRecording(recording: RecordingUpdate): Int = with(recording) {
         if (failUpdates) throw IllegalStateException("disk full")
-        if (call.id !in rows) return 0
-        rows[call.id] = call; flow.value++
-        return 1
+        val previous = rows[id] ?: return@with 0
+        rows[id] = previous.copy(
+            endedAt = endedAt, durationSec = durationSec, phoneNumber = phoneNumber, contactName = contactName,
+            direction = direction, wavPath = wavPath, audioPath = audioPath, originalPath = originalPath,
+            speakerApplied = speakerApplied, status = status, errorMessage = errorMessage, silentWarning = silentWarning,
+            levelsCsv = levelsCsv, micMode = micMode, micDetail = micDetail, headsetWarning = headsetWarning, localOnly = localOnly, app = app,
+        )
+        flow.value++
+        1
     }
     override suspend fun delete(call: CallEntity) { rows.remove(call.id); flow.value++ }
     override suspend fun getById(id: Long) = rows[id]
