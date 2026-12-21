@@ -58,8 +58,8 @@ fun processingLine(s: AzureSettings, localReady: Boolean = false): String {
 
 fun backupLine(s: BackupSettings, last: String?): String = when {
     !s.enabled -> "Vypnutá"
-    last != null -> "Google Disk, naposledy $last"
-    else -> "Google Disk, čeká na první hovor"
+    last != null -> "${s.service}, naposledy $last"
+    else -> "${s.service}, čeká na první hovor"
 }
 
 fun profileLine(s: AzureSettings): String {

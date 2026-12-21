@@ -57,7 +57,7 @@ fun RuleDialog(who: String, current: PrivacyRule?, onDismiss: () -> Unit, onChoo
             listOf(null, PrivacyRule.LOCAL_ONLY, PrivacyRule.NO_RECORD).forEach { rule ->
                 ChoiceRow(rule.label, rule.explanation, rule == current) { onChoose(rule) }
             }
-            Text("Dosavadní hovory v telefonu zůstanou, jen se už nebudou nikam posílat. Co je na Google Disku, smažte tam.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+            Text("Dosavadní hovory v telefonu zůstanou, jen se už nebudou nikam posílat. Co je v cloudu, smažte tam.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
         }
     },
     confirmButton = { TextButton(onDismiss) { Text("Zavřít") } },

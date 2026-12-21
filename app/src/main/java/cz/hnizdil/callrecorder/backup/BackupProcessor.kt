@@ -54,6 +54,7 @@ class BackupProcessor(
     private val notifier: BackupNotifier,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val microsoft: MicrosoftAuth? = null,
 ) {
     /** Dva průchody naráz by založily dvě stejné složky. */
     private val lock = Mutex()
@@ -89,6 +90,11 @@ class BackupProcessor(
     suspend fun retry() = withContext(NonCancellable) { if (requestMissing() == 0) clearProblem() }
 
     suspend fun connect(token: String) = attach(drive.email(token), null)
+
+    suspend fun connectMicrosoft(show: (DeviceCode) -> Unit) {
+        val login = requireNotNull(microsoft).login(show)
+        attach(login.account, login.encryptedRefresh)
+    }
 
     /** Jedna lokální fronta patří vždy jedinému cíli. Přihlášení samo o sobě nedává souhlas k odeslání. */
     private suspend fun attach(account: String, refresh: String?) = lock.withLock {
@@ -128,6 +134,7 @@ class BackupProcessor(
         lock.withLock {
             notifier.showBackupProblem(null)
             store.update { BackupSettings(includeText = it.includeText) }
+            microsoft?.clear("")
             backups.forgetAll()
         }
     }
@@ -223,7 +230,7 @@ class BackupProcessor(
             return true
         }
         try {
-            val access = auth
+            val access = if (settings.oneDrive) requireNotNull(microsoft) else auth
             suspend fun checkConsent() {
                 val current = store.current()
                 if (!current.enabled || current.account != settings.account || current.oneDrive != settings.oneDrive ||
@@ -283,6 +290,12 @@ class BackupProcessor(
         if (audio == null && phrases.isEmpty()) throw UploadStopped()
         val summary = if (phrases.isEmpty()) null else summaries.observeSummary(call.id).first()
         val tasks = if (phrases.isEmpty()) emptyList() else summaries.observeTasks(call.id).first()
+        if (settings.oneDrive) {
+            requireNotNull(microsoft).drive.save(token, call.startedAt, audio,
+                CallBackup.of(call, phrases, summary, tasks).toText(),
+                if (phrases.isEmpty()) null else backupText(call, summary, tasks, phrases, zone), checkConsent)
+            return
+        }
         val month = Instant.ofEpochMilli(call.startedAt).atZone(zone).format(MONTH)
         val name = backupName(call, zone)
         // Začátek hovoru zůstává stejný i po přeinstalaci, číslo řádku v databázi ne.

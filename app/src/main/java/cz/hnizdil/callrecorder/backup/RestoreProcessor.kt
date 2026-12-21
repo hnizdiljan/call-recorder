@@ -35,6 +35,7 @@ class RestoreProcessor(
     private val keepAudioDays: suspend () -> Int?,
     private val seconds: (File) -> Int?,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val microsoft: MicrosoftAuth? = null,
 ) {
     private class OnDrive(val data: Map<Long, DriveFile>, val audio: Map<Long, DriveFile>) {
         val calls get() = data.keys + audio.keys
@@ -43,7 +44,9 @@ class RestoreProcessor(
     private val lock = Mutex()
 
     private suspend fun <T> withSource(settings: BackupSettings, block: suspend (RestoreSource, String) -> T): T {
-        return auth.withToken(settings.account) { block(drive, it) }
+        if (!settings.oneDrive) return auth.withToken(settings.account) { block(drive, it) }
+        val ms = requireNotNull(microsoft)
+        return ms.withToken(settings.account) { block(ms.drive, it) }
     }
 
     suspend fun awaitStopped() = lock.withLock { Unit }
@@ -138,6 +141,7 @@ class RestoreProcessor(
         }
         store.update { it.copy(restore = null, restoreProblem = when {
             refused == 0 -> null
+            source is OneDrive -> "Část zálohy na OneDrivu chybí nebo je poškozená. Dokončete zálohu a opakujte obnovu."
             else -> "Něco se z Disku nestáhlo, zkuste obnovu znovu"
         }) }
     }
@@ -156,6 +160,11 @@ class RestoreProcessor(
 
     private suspend fun restoreCall(source: RestoreSource, token: String, startedAt: Long, there: OnDrive) {
         val parsed = there.data[startedAt]?.let { CallBackup.parse(source.readText(token, it.id)) }
+        // Samotný zvuk na OneDrivu může pocházet z přerušené zálohy. Bez JSON bychom
+        // ztratili kontakt a další pokus by přeskočil přepis i úkoly.
+        if (source is OneDrive && parsed?.startedAt != startedAt) {
+            throw ServiceException.Rejected("Neúplná záloha hovoru na OneDrivu")
+        }
         val saved = parsed?.copy(startedAt = startedAt)
             ?: CallBackup.fromFileName(startedAt, (there.audio[startedAt] ?: there.data[startedAt])?.name.orEmpty())
         // Kontakt mohl být mezitím označený za soukromý.
