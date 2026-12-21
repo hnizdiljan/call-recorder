@@ -62,7 +62,7 @@ SOFTWARE.
 ```
 ## onnx-asr
 
-Převod zvuku na příznaky modelu (`app/src/main/assets/asr/nemo128.onnx`) z verze 0.13.0,
+Převod zvuku na příznaky modelu (`app/src/main/assets/asr/nemo128.onnx` a `whisper128.onnx`) z verze 0.13.0,
 <https://github.com/istupakov/onnx-asr>.
 
 ```

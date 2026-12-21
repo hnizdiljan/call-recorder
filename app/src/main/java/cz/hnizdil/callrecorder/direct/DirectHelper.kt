@@ -32,18 +32,19 @@ import kotlin.system.exitProcess
  */
 object DirectHelper {
     const val PROCESS = "callrecorder-direct"
-    const val KEY_VARIABLE = "CALL_RECORDER_KEY"
     const val READY = "PORT "
     private const val PACKAGE = "cz.hnizdil.callrecorder"
     private const val SHELL = "com.android.shell"
     private const val CHECK_INTERVAL_MS = 3_600_000
     private const val HANDSHAKE_TIMEOUT_MS = 3_000
     private const val GRANT_TIMEOUT_MS = 1_500L
+    private const val KEY_TIMEOUT_MS = 10_000L
+    private const val KEY_HEX_LENGTH = 64
 
     @OptIn(ExperimentalStdlibApi::class)
     @JvmStatic
     fun main(args: Array<String>) {
-        val key = System.getenv(KEY_VARIABLE)?.hexToByteArray() ?: exitProcess(2)
+        val key = readKey() ?: exitProcess(2)
         stopOlderHelpers()
         val context = ShellContext(systemContext())
         val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
@@ -144,6 +145,19 @@ object DirectHelper {
         false
     }
 
+    /**
+     * Klíč pošle aplikace na standardní vstup, ne v příkazu: ten adbd zapisuje do systémového logu.
+     * Když do chvíle nepřijde, pomocník skončí; vstup pak zavře, ať nedrží spojení s laděním.
+     */
+    @OptIn(ExperimentalStdlibApi::class)
+    private fun readKey(): ByteArray? {
+        var line: String? = null
+        val reader = thread(isDaemon = true) { line = runCatching { System.`in`.bufferedReader().readLine() }.getOrNull() }
+        reader.join(KEY_TIMEOUT_MS)
+        runCatching { System.`in`.close() }
+        return line?.trim()?.takeIf { it.length == KEY_HEX_LENGTH }?.let { runCatching { it.hexToByteArray() }.getOrNull() }
+    }
+
     private fun stopOlderHelpers() {
         File("/proc").listFiles { file -> file.name.all(Char::isDigit) }.orEmpty().forEach { dir ->
             val pid = dir.name.toInt()
@@ -153,13 +167,17 @@ object DirectHelper {
     }
 
     /** Proces spuštěný přes app_process nemá Context; systémový jde získat jen touto cestou. Zákaz skrytých rozhraní platí pro aplikace, ne pro procesy ladění. */
-    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi")
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi", "BlockedPrivateApi")
     private fun systemContext(): Context {
         Looper.prepareMainLooper()
         val type = Class.forName("android.app.ActivityThread")
         val thread = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
         type.getDeclaredField("sCurrentActivityThread").apply { isAccessible = true }.set(null, thread)
         type.getDeclaredField("mSystemThread").apply { isAccessible = true }.setBoolean(thread, true)
+        // Samsung při vytváření Contextu čte nastavení displeje odsud; bez něj pomocník hned spadne.
+        val configuration = Class.forName("android.app.ConfigurationController")
+            .getDeclaredConstructor(Class.forName("android.app.ActivityThreadInternal")).apply { isAccessible = true }.newInstance(thread)
+        type.getDeclaredField("mConfigurationController").apply { isAccessible = true }.set(thread, configuration)
         return type.getDeclaredMethod("getSystemContext").apply { isAccessible = true }.invoke(thread) as Context
     }
 

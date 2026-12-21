@@ -35,6 +35,29 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
         return (from until to).count { data[it * channels + channel] > db }
     }
 
+    /** Úseky (ms), kdy je kanál hlasitější než [db]; mezery do [gapMs] se spojí, jsou to pauzy mezi slovy. */
+    fun rangesAbove(channel: Int, db: Double, gapMs: Long = 600): List<LongRange> {
+        val out = mutableListOf<LongRange>()
+        var start = -1L
+        var end = -1L
+        for (b in 0 until data.size / channels) {
+            if (data[b * channels + channel] <= db) continue
+            val at = b.toLong() * BLOCK_MS
+            if (start >= 0 && at - end <= gapMs) { end = at + BLOCK_MS; continue }
+            if (start >= 0) out += start..end
+            start = at
+            end = at + BLOCK_MS
+        }
+        if (start >= 0) out += start..end
+        return out
+    }
+
+    /** Nejhlasitější místo každých [blocks] úseků po [BLOCK_MS]. */
+    fun loudest(channel: Int, blocks: Int): List<Int> =
+        (0 until data.size / channels step blocks).map { from ->
+            (from until minOf(from + blocks, data.size / channels)).maxOf { data[it * channels + channel].toInt() }
+        }
+
     /** Hlasitost, pod kterou je podíl [share] všech úseků; 0,95 tak odpovídá hlasité řeči. */
     fun percentileDb(channel: Int, share: Double): Double {
         val blocks = data.size / channels
@@ -45,7 +68,7 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
     fun write(file: File) = file.writeBytes(byteArrayOf(channels.toByte()) + data)
 
     companion object {
-        private const val BLOCK_MS = 100L
+        const val BLOCK_MS = 100
 
         fun measure(wav: File): ChannelLevels = WavSource(wav).use { source ->
             val channels = source.channels

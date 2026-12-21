@@ -35,24 +35,30 @@ class DirectSetupTest {
     private val events = mutableListOf<String>()
     private var running = true
 
-    private inner class Phone(val code: String = "123456", val known: Boolean = true, val debugging: Boolean = true, val answer: String = "PORT 4321\n") : PhoneDebugging {
+    private inner class Phone(val code: String = "123456", val known: Boolean = true, var debugging: Boolean = true, val answer: String = "PORT 4321\n") : PhoneDebugging {
         var paired = false
         lateinit var command: String
+        var input: ByteArray? = null
         var window: Int? = 1111
         override suspend fun pairingPort(timeoutMs: Long) = window
         override suspend fun connectionPort() = if (debugging) 2222 else null
         override fun pair(port: Int, code: String) { assertEquals(window, port); if (code != this.code) throw WrongPairingCode(); paired = true }
-        override fun shell(port: Int, command: String, until: (String) -> Boolean): String {
+        override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String {
             assertEquals(2222, port)
             if (!known && !paired) throw NotPaired()
             this.command = command
+            this.input = input
             return answer
         }
     }
 
+    private var lastMessage = ""
+    private var offeredWifi = false
     private val notifier = object : DirectNotifier {
         override fun askForCode() { events += "kód" }
-        override fun showDirectResult(ok: Boolean, message: String) { events += if (ok) "běží" else "chyba" }
+        override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
+            events += if (ok) "běží" else "chyba"; lastMessage = message; offeredWifi = offerWifi
+        }
         override fun clearDirect() { events += "pryč" }
     }
 
@@ -63,6 +69,8 @@ class DirectSetupTest {
         override var isOn = false
             set(on) { field = on; changes += on }
         override val pairingExpires = true
+        override var usbOn = true
+        override val developerOn = true
         override val networks = MutableStateFlow<String?>("doma")
         /** Ladění USB je vypnuté, pomocník bez bezdrátového nežije. */
         var needed = false
@@ -72,9 +80,9 @@ class DirectSetupTest {
     /** Starší pomocník oprávnění dát neumí. */
     private var oldHelper = false
 
-    private fun setup(phone: PhoneDebugging, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) = DirectSetup(
+    private fun setup(phone: PhoneDebugging, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), codeWaitMs: Long = 60_000) = DirectSetup(
         store, phone, notifier, scope, { "/data/app/x/base.apk" }, auto, switch, ping = { running },
-        allow = { if (!oldHelper) switch.allowed = true; !oldHelper },
+        allow = { if (!oldHelper) switch.allowed = true; !oldHelper }, codeWaitMs = codeWaitMs, wifiSettleMs = 0,
     )
 
     private suspend inline fun <reified S : DirectState> DirectSetup.reach(): S = withTimeout(5_000) { state.first { it is S } as S }
@@ -89,6 +97,99 @@ class DirectSetupTest {
         assertEquals(4321, store.load()!!.port)
         assertTrue(phone.command.startsWith("trap '' HUP; CLASSPATH='/data/app/x/base.apk' "))
         assertTrue(phone.command.contains(DirectHelper::class.java.name))
+    }
+
+    /** Číselnice je nad všemi aplikacemi, opuštěné párování ji tam nesmí nechat. */
+    @Test
+    fun abandonedPairingEnds() = runBlocking {
+        val setup = setup(Phone(), codeWaitMs = 50)
+        setup.beginPairing()
+        assertEquals("Kód jste nezadali, začněte znovu", setup.reach<DirectState.Failed>().message)
+    }
+
+    /** adbd zapisuje každý příkaz do systémového logu; klíč pomocníka proto jde na jeho vstup. */
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun keyGoesToInputNotToLoggedCommand() = runBlocking {
+        val phone = Phone()
+        val setup = setup(phone)
+        setup.start(); setup.reach<DirectState.Running>()
+        val key = store.load()!!.key.toHexString()
+        assertFalse(phone.command.contains(key))
+        assertEquals("$key\n", phone.input!!.decodeToString())
+        assertFalse(store.load()!!.exposed)
+        assertFalse("nový záznam klíče", DirectStore(file, cipher).load()!!.exposed)
+    }
+
+    /** Klíč ze starší verze mohl skončit v logu: pomocník se spustí znovu s novým, i když běží. */
+    @Test
+    fun exposedKeyIsReplaced() = runTest {
+        prepareAuto()
+        file.writeText(cipher.encrypt("4321:" + "ab".repeat(32)))
+        val old = DirectStore(file, cipher)
+        assertTrue(old.load()!!.exposed)
+        val setup = DirectSetup(
+            old, restarted(), notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch,
+            ping = { running && it.port == 4321 }, allow = { true },
+        )
+        setup.checkUp()
+        assertEquals(listOf(true, false), switch.changes)
+        assertFalse(old.load()!!.exposed)
+        assertFalse(old.load()!!.key.contentEquals(ByteArray(32) { 0xab.toByte() }))
+    }
+
+    /** Spuštění bez Wi-Fi počká, až se telefon připojí, a pomocníka pak spustí samo; upozornění nabídne Wi-Fi zapnout. */
+    @Test
+    fun startWithoutWifiContinuesOnceConnected() = runBlocking {
+        switch.networks.value = null
+        val phone = Phone(debugging = false)
+        val setup = setup(phone)
+        setup.start()
+        assertTrue(setup.reach<DirectState.Failed>().needsWifi)
+        assertTrue(offeredWifi)
+        phone.debugging = true
+        switch.networks.value = "kavárna"
+        setup.reach<DirectState.Running>()
+        assertEquals(listOf("chyba", "běží"), events)
+        assertFalse(offeredWifi)
+        assertEquals("Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit.", lastMessage)
+    }
+
+    /** S právem měnit nastavení zapne ruční spuštění ladění samo a po spuštění ho zase vypne. */
+    @Test
+    fun manualStartWithPermissionTogglesDebugging() = runBlocking {
+        switch.allowed = true
+        val setup = setup(Phone())
+        setup.start()
+        setup.reach<DirectState.Running>()
+        assertEquals(listOf(true, false), switch.changes)
+    }
+
+    /** Zrušené čekání na Wi-Fi pomocníka po připojení nespustí. */
+    @Test
+    fun cancelledWaitForWifiStartsNothing() = runBlocking {
+        switch.networks.value = null
+        val phone = Phone(debugging = false)
+        val setup = setup(phone)
+        setup.start()
+        setup.reach<DirectState.Failed>()
+        setup.cancel()
+        phone.debugging = true
+        switch.networks.value = "kavárna"
+        kotlinx.coroutines.delay(200)
+        assertEquals(DirectState.Off, setup.state.value)
+        assertFalse(store.isSetUp)
+    }
+
+    /** Bez Wi-Fi bezdrátové ladění neposlouchá, i když jeho přepínač svítí; hláška má říct, co chybí doopravdy. */
+    @Test
+    fun withoutWifiSaysToConnect() = runBlocking {
+        switch.networks.value = null
+        val setup = setup(Phone(debugging = false)); setup.start()
+        assertEquals(
+            DirectState.Failed("Telefon není připojený k Wi-Fi. Přímý záznam se spouští přes bezdrátové ladění a to bez Wi-Fi nefunguje.", needsWifi = true),
+            setup.reach<DirectState.Failed>(),
+        )
     }
 
     @Test
@@ -237,6 +338,58 @@ class DirectSetupTest {
         setup.turnOff(); setup.reach<DirectState.Off>()
         assertEquals(AutoStart.OFF, setup.autoStart.value)
         assertFalse(auto.knows("doma"))
+    }
+
+    /** Kdo by bez ladění USB vypnul bezdrátové, o pomocníka by hned přišel. */
+    @Test
+    fun missingUsbDebuggingIsReportedRightAfterStart() = runBlocking {
+        val setup = setup(Phone())
+        setup.start().join()
+        assertTrue(lastMessage, "můžete vypnout" in lastMessage)
+        switch.usbOn = false
+        setup.start().join()
+        assertTrue(lastMessage, "Zapněte ještě Ladění přes USB" in lastMessage)
+        assertEquals(DirectState.Running, setup.state.value)
+    }
+
+    /** Odpověď platí i po restartu aplikace, nové zprovoznění se zeptá znovu. */
+    @Test
+    fun autoStartIsOfferedOncePerSetup() = runBlocking {
+        val declined = setup(Phone())
+        assertTrue(declined.askAutoStart.value)
+        declined.declineAutoStart().join()
+        assertFalse(declined.askAutoStart.value)
+        assertEquals(AutoStart.OFF, declined.autoStart.value)
+        assertFalse(setup(Phone()).askAutoStart.value)
+        declined.start(); declined.reach<DirectState.Running>()
+        declined.turnOff().join()
+        assertTrue(declined.askAutoStart.value)
+        declined.setAutoStart(true).join()
+        assertFalse(declined.askAutoStart.value)
+        assertFalse(setup(Phone()).askAutoStart.value)
+    }
+
+    /** Kdo spouštění zapnul ve starší verzi, toho se aplikace neptá. */
+    @Test
+    fun autoStartTurnedOnEarlierIsNotOffered() {
+        auto.turnOn()
+        assertFalse(setup(Phone()).askAutoStart.value)
+    }
+
+    /** Čekání by jinak blokovalo hlídání dalších přepnutí USB. */
+    @Test
+    fun waitingEndsWhenUserStartsHelperElsewhere() = runTest {
+        prepareAuto(); switch.networks.value = "kavárna"
+        val setup = afterRestart(restarted())
+        val waiting = launch { setup.startAlone() }
+        testScheduler.advanceUntilIdle()
+        assertFalse(waiting.isCompleted)
+        switch.isOn = true // ladění zapnul uživatel
+        setup.start().join()
+        testScheduler.advanceUntilIdle()
+        val ended = waiting.isCompleted
+        waiting.cancel()
+        assertTrue(ended)
     }
 
     /** Opakovaný pokus nesmí zapnout ladění v síti, kam se telefon mezitím přesunul. */

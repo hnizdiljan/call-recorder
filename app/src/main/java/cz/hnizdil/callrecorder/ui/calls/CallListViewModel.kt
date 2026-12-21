@@ -2,6 +2,9 @@ package cz.hnizdil.callrecorder.ui.calls
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.ui.detail.speechOf
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.data.BackupDao
 import cz.hnizdil.callrecorder.data.CallDao
@@ -13,13 +16,18 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
+import cz.hnizdil.callrecorder.settings.AppSettings
+import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
+import cz.hnizdil.callrecorder.settings.StepMode
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.ui.dayLabel
 import cz.hnizdil.callrecorder.ui.friendlyDuration
 import cz.hnizdil.callrecorder.ui.qualityWarning
 import cz.hnizdil.callrecorder.ui.settings.Problem
+import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.settings.settingsProblems
 import cz.hnizdil.callrecorder.ui.timeLabel
 import cz.hnizdil.callrecorder.ui.who
@@ -57,22 +65,27 @@ data class CallListItem(
     val openTasks: Int,
     /** Je z čeho nakreslit proužek rozhovoru. */
     val hasStrip: Boolean,
+    /** Aplikace, přes kterou hovor šel (Teams…); null = běžný hovor. */
+    val app: String? = null,
 )
 
 data class CallDaySection(val dayLabel: String, val items: List<CallListItem>)
 
 fun groupCalls(
     calls: List<CallEntity>, today: LocalDate, zone: ZoneId, titles: Map<Long, String> = emptyMap(), openTasks: Map<Long, Int> = emptyMap(),
+    transcribes: Boolean = true,
 ): List<CallDaySection> =
     calls.sortedByDescending { it.startedAt }
         .groupBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
-        .map { (day, dayCalls) -> CallDaySection(dayLabel(day, today), dayCalls.map { it.toItem(zone, titles[it.id], openTasks[it.id] ?: 0) }) }
+        .map { (day, dayCalls) -> CallDaySection(dayLabel(day, today), dayCalls.map { it.toItem(zone, titles[it.id], openTasks[it.id] ?: 0, transcribes) }) }
 
-private val CallEntity.failed: Boolean
-    get() = status == CallStatus.FAILED || transcriptStatus == StepStatus.FAILED ||
-        (transcriptStatus == StepStatus.DONE && summaryStatus == StepStatus.FAILED)
+private val AzureSettings.processingEnabled get() = transcriptMode != StepMode.OFF || summaryMode != StepMode.OFF
 
-private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int) = CallListItem(
+/** Bez přepisů nepovedený přepis nikoho nezajímá. */
+private fun CallEntity.failed(transcribes: Boolean) = status == CallStatus.FAILED ||
+    transcribes && (transcriptStatus == StepStatus.FAILED || transcriptStatus == StepStatus.DONE && summaryStatus == StepStatus.FAILED)
+
+private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int, transcribes: Boolean) = CallListItem(
     id = id,
     title = who,
     time = timeLabel(startedAt, zone),
@@ -81,14 +94,16 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     durationMs = (durationSec ?: 0) * 1000L,
     summaryTitle = summaryTitle,
     openTasks = openTasks,
-    hasStrip = transcriptStatus == StepStatus.DONE,
-    failed = failed,
+    app = app,
+    // Přímý záznam ukáže, kdo kdy mluvil, i bez přepisu.
+    hasStrip = transcriptStatus == StepStatus.DONE || micMode == MicMode.DIRECT && status == CallStatus.RECORDED && audioPath != null,
+    failed = failed(transcribes),
     canRetry = status == CallStatus.FAILED && wavPath != null,
     statusLabel = when (status) {
         CallStatus.RECORDING -> "Nahrává se"
         CallStatus.FINALIZING -> "Zpracovává se"
         CallStatus.FAILED -> "Chyba"
-        CallStatus.RECORDED -> when (transcriptStatus) {
+        CallStatus.RECORDED -> if (!transcribes) "Jen v telefonu".takeIf { localOnly } else when (transcriptStatus) {
             StepStatus.NONE -> if (localOnly) "Jen v telefonu" else null
             StepStatus.QUEUED -> "Čeká na přepis"
             StepStatus.RUNNING -> "Přepisuje se"
@@ -108,6 +123,10 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
 /** Co seznam ukazuje; [filtered] = část hovorů je schovaná hledáním nebo filtrem. */
 data class CallListState(val sections: List<CallDaySection>, val filtered: Boolean)
 
+/** Tip na přímý záznam má smysl, až když je telefon nastavený a uživatel má s čím srovnávat. */
+fun showsDirectTip(settings: AppSettings, directUsed: Boolean, problem: Problem?, hasCalls: Boolean): Boolean =
+    settings.directTip && !directUsed && problem?.page != SettingsPage.PHONE && hasCalls
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class CallListViewModel(
     private val dao: CallDao,
@@ -117,7 +136,11 @@ class CallListViewModel(
     azure: AzureSettingsStore,
     backup: BackupSettingsStore,
     backups: BackupDao,
+    private val app: AppSettingsStore,
+    /** Zprovoznil už uživatel přímý záznam? */
+    directUsed: Flow<Boolean>,
     private val finalizer: FinalizeScheduler,
+    private val levels: (String) -> ChannelLevels? = { null },
 ) : ViewModel() {
     private val search = CallSearch(transcripts, summaries)
     val query = MutableStateFlow("")
@@ -129,13 +152,18 @@ class CallListViewModel(
     private val found = combine(query, calls) { text, all -> text to all }
         .mapLatest { (text, all) -> if (text.isBlank()) null else { delay(150); search.find(text, all) } }
 
+    /** false = hovory se jen nahrávají a obrazovka nenabízí nic, co potřebuje přepis. */
+    val transcribes: StateFlow<Boolean> = azure.settings.map { it.processingEnabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     /** null, dokud se hovory nenačtou. */
     val state: StateFlow<CallListState?> =
-        combine(calls, summaries.observeTitles(), summaries.observeOpenTaskCounts(), found, onlyWithTasks) { calls, titles, counts, found, withTasks ->
+        combine(calls, summaries.observeTitles(), summaries.observeOpenTaskCounts(), found, combine(onlyWithTasks, azure.settings, ::Pair)) { calls, titles, counts, found, (onlyTasks, azure) ->
+            val withTasks = onlyTasks && azure.processingEnabled
             val open = counts.associate { it.callId to it.count }
             val shown = calls.filter { (found == null || it.id in found) && (!withTasks || it.id in open) }
             CallListState(
-                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open),
+                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open, azure.processingEnabled),
                 filtered = found != null || withTasks,
             )
         }
@@ -156,7 +184,15 @@ class CallListViewModel(
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun segments(callId: Long): Flow<List<SpeechSegment>> = transcripts.observeSegments(callId)
+    val directTip: StateFlow<Boolean> =
+        combine(app.settings, directUsed, problem, calls) { settings, used, problem, all -> showsDirectTip(settings, used, problem, all.isNotEmpty()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun hideDirectTip() {
+        viewModelScope.launch { app.update { it.copy(directTip = false) } }
+    }
+
+    fun segments(callId: Long): Flow<List<SpeechSegment>> = speechOf(callId, dao::getById, levels, transcripts::observeSegments)
 
     fun setRecordingEnabled(enabled: Boolean) {
         viewModelScope.launch { settings.update { it.copy(enabled = enabled) } }

@@ -96,7 +96,10 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val total = SetupItem.entries.size
 
     FormPage("Nastavení", onBack = null) {
-        val problems = settingsProblems(missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off)
+        val problems = settingsProblems(
+            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off,
+            directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
+        )
         val missingModels = listOfNotNull(
             if (azure.localTranscript && !azure.transcriptModel.isReady()) azure.transcriptModel.title else null,
             if (azure.localSummary && !azure.summaryModel.isReady()) azure.summaryModel.title else null,

@@ -72,7 +72,7 @@ fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
             sections.forEach { section ->
                 if (section.title.isNotEmpty()) item(key = section.title) { SectionTitle(section.title) }
                 items(section.tasks, key = { it.task.id }) { item ->
-                    val who = callerName(item.contactName, item.phoneNumber)
+                    val who = callerName(item.contactName, item.phoneNumber, item.app)
                     val unclear = if (item.task.owner == TaskOwner.UNKNOWN) "není jasné, čí" else null
                     TaskRow(
                         item.task, listOfNotNull(who, unclear).joinToString(", "), today, Modifier.animateItem().padding(horizontal = 4.dp),

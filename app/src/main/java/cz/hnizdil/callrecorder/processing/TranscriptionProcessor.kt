@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.recording.isPlayable
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.StepMode
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -48,6 +49,7 @@ class TranscriptionProcessor(
         if (call.status != CallStatus.RECORDED || call.silentWarning) return
         try {
             val settings = azure.current()
+            if (settings.transcriptMode == StepMode.OFF) return dropOriginal(call)
             if (!settings.autoTranscribe || !settings.canTranscribe || (settings.localTranscript && !ready(settings.transcriptModel))) return
             if (transcripts.claimForAuto(callId, settings.localTranscript) == 1) scheduler.enqueue(callId, restart = false, settings.transcriptPlan())
         } catch (e: CancellationException) {
@@ -55,6 +57,15 @@ class TranscriptionProcessor(
         } catch (e: Exception) {
             fail(callId, "Přepis se nepodařilo spustit (${e.javaClass.simpleName})")
         }
+    }
+
+    /** Bez přepisu by se původní zvuk nikdy nesmazal. Čitelná nahrávka k přehrání ho nahradí. */
+    private suspend fun dropOriginal(call: CallEntity) {
+        val original = call.originalPath ?: return
+        val audio = call.audioPath?.let(::File) ?: return
+        if (original == audio.path || !isPlayable(audio, call.durationSec)) return
+        File(original).delete()
+        transcripts.clearOriginal(call.id)
     }
 
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
@@ -86,11 +97,16 @@ class TranscriptionProcessor(
         return try {
             val settings = azure.current().forRoute(true, expected?.substringBefore('|'))
                 ?: return fail(callId, "Nastavení se změnilo. Spusťte zpracování znovu.")
-            if (call.mustNotLeave && !settings.localTranscript) {
+            if (settings.transcriptMode == StepMode.OFF || (call.mustNotLeave && !settings.localTranscript)) {
                 transcripts.setStatus(callId, if (transcripts.countPhrases(callId) > 0) StepStatus.DONE else StepStatus.NONE, null)
                 return Outcome.DONE
             }
             if (!settings.localTranscript && (!settings.canTranscribe || (!settings.isConfigured && !usesGemini(settings, call.durationSec)))) return fail(callId, "Chybí připojení k Azure")
+            if (settings.localTranscript && !ready(settings.transcriptModel)) return fail(callId, "Model pro přepis v telefonu není stažený")
+            // Řádné přerušení vrací stav do fronty. RUNNING zůstal po pádu procesu.
+            if (settings.localTranscript && call.transcriptStatus == StepStatus.RUNNING) {
+                return fail(callId, "Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
+            }
             val audio = call.audioPath?.let(::File)?.takeIf { it.exists() } ?: return fail(callId, "Nahrávka chybí")
             transcripts.setStatus(callId, StepStatus.RUNNING, null)
             val heard = transcribe(call, audio, settings)

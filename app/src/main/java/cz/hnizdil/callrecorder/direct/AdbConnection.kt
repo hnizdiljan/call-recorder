@@ -16,10 +16,14 @@ class NotPaired : IOException("Telefon aplikaci nezná, spárujte ji znovu")
 class AdbConnection private constructor(private var input: InputStream, private var output: OutputStream) : Closeable {
     private class Message(val command: Int, val arg0: Int, val arg1: Int, val data: ByteArray)
 
-    /** Spustí příkaz a čeká, než skončí nebo než jeho výstup splní [until]. */
-    fun shell(command: String, until: (String) -> Boolean = { false }): String {
+    /**
+     * Spustí příkaz a čeká, než skončí nebo než jeho výstup splní [until]. [input] dostane příkaz na standardní
+     * vstup: na rozdíl od textu příkazu ho adbd nezapisuje do systémového logu, hodí se proto pro tajemství.
+     */
+    fun shell(command: String, input: ByteArray? = null, until: (String) -> Boolean = { false }): String {
         send(OPEN, LOCAL_ID, 0, "shell:$command\u0000".toByteArray())
         val out = ByteArrayOutputStream()
+        var pending = input
         while (true) {
             val message = receive()
             when (message.command) {
@@ -29,7 +33,8 @@ class AdbConnection private constructor(private var input: InputStream, private 
                     if (until(out.toString())) { send(CLOSE, LOCAL_ID, message.arg0); return out.toString() }
                 }
                 CLOSE -> return out.toString()
-                OKAY -> Unit
+                // První OKAY potvrzuje otevření a nese číslo proudu v telefonu; teprve pak jde psát.
+                OKAY -> pending?.let { send(WRITE, LOCAL_ID, message.arg0, it); pending = null }
                 else -> throw IOException("Nečekaná odpověď ladění")
             }
         }

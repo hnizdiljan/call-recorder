@@ -37,7 +37,7 @@ fun AboutPage(onBack: () -> Unit) {
                 Column(Modifier.padding(start = 14.dp)) {
                     Text("Call Recorder", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Verze ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium,
+                        "Verze ${BuildConfig.VERSION_NAME}\nAutor Jan Hnízdil", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -47,8 +47,10 @@ fun AboutPage(onBack: () -> Unit) {
         SectionTitle("Co je nového", strong = true)
         RELEASES.forEach { ReleaseNews(it) }
         SectionTitle("Další informace", strong = true)
-        // Bez prohlížeče odkaz nejde otevřít; adresa je vidět v řádku.
-        SettingRow("Zdrojový kód", SOURCE, onClick = { runCatching { links.openUri("https://$SOURCE") } })
+        // Bez prohlížeče odkaz nejde otevřít.
+        fun open(address: String): () -> Unit = { runCatching { links.openUri("https://$address") } }
+        SettingRow("Nejnovější verze", "Ke stažení na GitHubu", onClick = open("$SOURCE/releases/latest"))
+        SettingRow("Zdrojový kód", SOURCE, onClick = open(SOURCE))
         SettingRow("Ikony", "Tabler Icons, © Paweł Kuna, licence MIT")
     }
 }

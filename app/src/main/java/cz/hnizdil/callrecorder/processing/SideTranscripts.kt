@@ -17,7 +17,9 @@ object SideTranscripts {
         val sides = listOf(mine, others).mapIndexed { side, phrases ->
             // V dlouhém tichu si rozpoznávání občas slova vymyslí.
             val spoken = if (levels?.channels == 2) SpeakerSides.speechThreshold(levels, side).let { db -> phrases.filter { levels.countAbove(side, it.range, db) > 0 } } else phrases
-            spoken.map { it.copy(speaker = side) }
+            // Dlouhé kusy se rozdělí na věty v místech, kdy strana mluví, ať se rozhovor střídá jako ve skutečnosti.
+            val speech = if (levels?.channels == 2) levels.rangesAbove(side, SpeakerSides.speechThreshold(levels, side)) else emptyList()
+            spoken.flatMap { LongPhrases.bySpeech(it, speech) }.map { it.copy(speaker = side) }
         }
         fun loudness(phrase: TranscribedPhrase): Double {
             val side = phrase.speaker!!

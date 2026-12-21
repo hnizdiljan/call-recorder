@@ -8,7 +8,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val ULTRA = "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/resolve/1024c48eabd5238be40858ec784ddd2c67ab0a5a/"
 internal data class ModelPart(val target: File, val bytes: Long, val sha: String, val source: String) {
     val partial get() = File(target.path + ".part")
     val ready get() = target.isFile && target.length() == bytes
@@ -23,6 +22,7 @@ enum class Model(
     val ramBytes: Long,
     val sha: String,
     val source: String,
+    val onnx: LocalModel? = null,
 ) {
     BASE("Whisper Base", true, 59_707_625, 500_000_000,
         "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
@@ -30,14 +30,16 @@ enum class Model(
     SMALL("Whisper Small", true, 190_085_487, 1_000_000_000,
         "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
         "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin"),
+    ORUKEET(requireNotNull(LocalModels.byId("orukeet"))),
+    PARAKEET_V3(requireNotNull(LocalModels.byId("parakeet-v3"))),
+    WHISPER_ONNX(requireNotNull(LocalModels.byId("whisper-turbo"))),
     WHISPER("Whisper Large v3 Turbo", true, 574_041_195, 1_500_000_000,
         "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"),
     CZECH("CzechSpeech Q4", true, 473_992_235, 1_500_000_000,
         "04ead6662325354947015bba8604c0e3fbfb9fee598bca1d98340834cb8330a3",
         "moravianai/CzechSpeech/resolve/9c66ba0281546f9d8089e2620eb10735add19f7f/ggml-czechspeech-q4_0.bin"),
-    PARAKEET("Parakeet Ultra", true, 649_431_593L + 18_203_490 + 93_939, 1_500_000_000,
-        "714047d70be4b612dce02e0ab2f9e0d6552f78adc421f408d154070796bc2dcf", ULTRA + "int8/encoder-model.int8.onnx"),
+    PARAKEET(requireNotNull(LocalModels.byId("parakeet-ultra"))),
     QWEN_SMALL("Qwen3 0.6B", false, 343_490_560, 2_000_000_000,
         "bf1aba9ce8d963124407353c6aa4cbf72eba78db21ae133de983eac672ce83e0",
         "litert-community/Qwen3-0.6B/resolve/8d42ab5f1db14cad987fac57aeb17d070f9e180d/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"),
@@ -51,7 +53,12 @@ enum class Model(
         "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
         "litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm");
 
-    val offered get() = this == WHISPER || this == CZECH || this == PARAKEET || this == GEMMA_E2B || this == GEMMA
+    constructor(model: LocalModel) : this(
+        model.name, true, model.bytes, model.ramBytes, model.files.first().sha256,
+        model.files.first().url.removePrefix("https://huggingface.co/"), model,
+    )
+
+    val offered get() = this == WHISPER || this == CZECH || onnx != null || this == GEMMA_E2B || this == GEMMA
     val cacheBytes: Long get() = when (this) {
         GEMMA_E2B -> 790_000_000L
         GEMMA -> 2_210_000_000L
@@ -62,7 +69,7 @@ enum class Model(
     val workName get() = "model-$name"
     // WHISPER a GEMMA zachovají i rozpracované soubory z předchozí verze.
     internal val fileName get() = when {
-        this == PARAKEET -> "parakeet-ultra"
+        onnx != null -> onnx.id
         isTranscript -> name.lowercase()
         else -> "${name.lowercase()}.litertlm"
     }
@@ -77,14 +84,9 @@ enum class Model(
 
     internal fun parts(ctx: Context): List<ModelPart> {
         val path = file(ctx)
-        if (this != PARAKEET) return listOf(ModelPart(path, bytes, sha, source))
-        return listOf(
-            ModelPart(File(path, "encoder.onnx"), 649_431_593, sha, source),
-            ModelPart(File(path, "decoder_joint.onnx"), 18_203_490,
-                "667ffde2242a560923cba6bc7f69ef03d736f8a36ca9588f2e6f9fa818cf2fc1", ULTRA + "int8/decoder_joint-model.int8.onnx"),
-            ModelPart(File(path, "vocab.txt"), 93_939,
-                "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d", ULTRA + "vocab.txt"),
-        )
+        return onnx?.files?.map {
+            ModelPart(File(path, it.name), it.bytes, it.sha256, it.url.removePrefix("https://huggingface.co/"))
+        } ?: listOf(ModelPart(path, bytes, sha, source))
     }
 
     fun partial(ctx: Context) = parts(ctx).first().partial

@@ -1,6 +1,8 @@
 package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.local.Model
+import cz.hnizdil.callrecorder.data.speakersKnown
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.PhraseCorrection
@@ -72,11 +74,15 @@ class SummaryProcessor(
         return try {
             val settings = azure.current().forRoute(false, expected)
                 ?: return fail(callId, "Nastavení se změnilo. Spusťte zpracování znovu.")
-            if (call.mustNotLeave && !settings.localSummary) {
+            if (settings.summaryMode == StepMode.OFF || (call.mustNotLeave && !settings.localSummary)) {
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
                 return Outcome.DONE
             }
             if (!settings.localSummary && !settings.canSummarize) return fail(callId, "Chybí připojení k Azure")
+            if (settings.localSummary && !ready(settings.summaryModel)) return fail(callId, "Model pro shrnutí v telefonu není stažený")
+            if (settings.localSummary && call.summaryStatus == StepStatus.RUNNING) {
+                return fail(callId, "Shrnutí v telefonu se nedokončilo, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
+            }
             // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
             summaries.setStatus(callId, StepStatus.RUNNING, null)
             val phrases = transcripts.getPhrases(callId)
@@ -88,6 +94,7 @@ class SummaryProcessor(
                 call.direction, call.contactName ?: call.phoneNumber, settings.userName,
                 Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
                 summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
+                speakersKnown = speakersKnown(phrases, call.micMode),
             )
             if (!settings.localSummary && calls.getById(callId)?.localOnly != false) {
                 summaries.setStatus(callId, StepStatus.NONE, null)

@@ -37,6 +37,8 @@ data class CallBackup(
     val phrases: List<Phrase> = emptyList(),
     val summary: Summary? = null,
     val tasks: List<Task> = emptyList(),
+    /** Aplikace, přes kterou hovor šel (Teams…). */
+    val app: String? = null,
 ) {
     @Serializable
     data class Phrase(
@@ -60,7 +62,7 @@ data class CallBackup(
         micDetail = if (onlyMyVoice) "${MIC_INPUT_PREFIX}XX:XX:XX:XX:XX:XX;" else null,
         transcriptStatus = if (phrases.isEmpty()) StepStatus.NONE else StepStatus.DONE,
         summaryStatus = if (summary == null) StepStatus.NONE else StepStatus.DONE,
-        backupStatus = StepStatus.DONE, localOnly = localOnly,
+        backupStatus = StepStatus.DONE, localOnly = localOnly, app = app,
     )
 
     fun phrases(callId: Long) = phrases.map { PhraseEntity(0, callId, it.speaker, it.isMe, it.startMs, it.durationMs, it.text, it.corrected, it.uncertain) }
@@ -78,6 +80,7 @@ data class CallBackup(
             phrases.map { Phrase(it.speaker, it.isMe, it.startMs, it.durationMs, it.text, it.correctedText, it.uncertain) },
             summary?.let { Summary(it.title, it.summary, it.keyPoints) },
             tasks.map { Task(it.text, it.owner, it.due, it.time, it.done) },
+            call.app,
         )
 
         /** null, když soubor někdo přepsal něčím jiným. */

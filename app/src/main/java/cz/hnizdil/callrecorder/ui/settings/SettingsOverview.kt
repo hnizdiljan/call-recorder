@@ -22,10 +22,12 @@ data class Problem(val text: String, val page: SettingsPage)
 /** Problémy od nejzávažnějšího. */
 fun settingsProblems(
     missingSetup: Int, recording: RecordingSettings, azure: AzureSettings, backup: BackupSettings, failedBackups: Int, directStopped: Boolean = false,
+    directKeyExposed: Boolean = false,
 ): List<Problem> = listOfNotNull(
     Problem("Telefon není plně nastavený", SettingsPage.PHONE).takeIf { missingSetup > 0 },
     Problem("Nahrávání je vypnuté", SettingsPage.RECORDING).takeIf { !recording.enabled },
     Problem("Přímý záznam hovoru neběží", SettingsPage.DIRECT).takeIf { recording.enabled && directStopped },
+    Problem("Přímý záznam je potřeba jednou spustit znovu", SettingsPage.DIRECT).takeIf { directKeyExposed && !directStopped },
     (if (azure.transcriptService == TranscriptService.GEMINI) Problem("Přepis nemá připojení ke Gemini", SettingsPage.GEMINI)
     else Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE))
         .takeIf { azure.transcriptMode == StepMode.CLOUD && azure.autoTranscribe && !azure.canTranscribe },

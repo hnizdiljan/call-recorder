@@ -7,6 +7,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupProcessor
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DataStoreBackupSettingsStore
@@ -74,6 +75,9 @@ class AppContainer(val context: Context) {
     }
     val callDao: CallDao get() = database.callDao()
     val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings"), File(context.noBackupFilesDir, "ai-progress")) }
+
+    /** Hlasitost stran k nahrávce [audioPath]; null, když uložená není. */
+    fun levelsOf(audioPath: String): ChannelLevels? = ChannelLevels.read(storage.levelsFor(File(audioPath)))
     val settingsStore: SettingsStore by lazy { DataStoreSettingsStore(context) }
     val appSettings: AppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
     val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao) }
@@ -82,7 +86,9 @@ class AppContainer(val context: Context) {
     val finalizer: RecordingFinalizer by lazy {
         RecordingFinalizer(
             callDao, storage, AacEncoder(), FlacEncoder(), AndroidCallInfoProvider(context), notifications, contactRules::ruleFor, contactRules::any,
-            sideEncoder = AacEncoder(32_000), splitSides = { azureStore.current().splitSides },
+            sideEncoder = AacEncoder(32_000),
+            // Bez přepisu slouží strany k poslechu jen jedné z nich.
+            splitSides = { azureStore.current().let { it.splitSides || !it.transcribes } },
         )
     }
     val azureStore: AzureSettingsStore by lazy { DataStoreAzureSettingsStore(context, KeystoreSecretCipher()) }

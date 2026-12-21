@@ -57,25 +57,29 @@ enum class Action(val label: String) {
 }
 
 /** Null, když je hovor hotový. */
-fun progress(call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean): Progress? {
+fun progress(
+    call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true,
+    summarizes: Boolean = true,
+): Progress? {
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
         CallStatus.FINALIZING -> Progress("Nahrávka se připravuje", working = true)
         else -> null // chybu nahrávky ukazuje hlavička
     }
+    if (!transcribes && (!hasTranscript || !summarizes)) return Progress("Hovor zůstává jen v telefonu").takeIf { call.localOnly }
     return when {
         call.transcriptStatus == StepStatus.QUEUED ->
             Progress(call.transcriptError?.let { "$it, zkusím to znovu" } ?: "Čeká na přepis", working = true)
         call.transcriptStatus == StepStatus.RUNNING -> Progress("Přepisuje se", working = true)
-        call.transcriptStatus == StepStatus.FAILED ->
+        transcribes && call.transcriptStatus == StepStatus.FAILED ->
             Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = Action.RETRY_TRANSCRIPT)
         call.summaryStatus == StepStatus.QUEUED ->
             Progress(call.summaryError?.let { "$it, zkusím to znovu" } ?: "Čeká na shrnutí", working = true)
         call.summaryStatus == StepStatus.RUNNING -> Progress("Shrnuje se", working = true)
-        call.summaryStatus == StepStatus.FAILED ->
+        summarizes && call.summaryStatus == StepStatus.FAILED ->
             Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = Action.RETRY_SUMMARY)
         hasSummary -> null
-        hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = Action.SUMMARIZE)
+        hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = Action.SUMMARIZE).takeIf { summarizes }
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
         else -> Progress("Hovor zatím není přepsaný", action = Action.TRANSCRIBE)
     }
@@ -116,6 +120,7 @@ internal fun processingOption(
 
 internal fun LazyListScope.state(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean,
+    transcribes: Boolean, summarizes: Boolean,
     transcriptOption: ProcessingOption?, summaryOption: ProcessingOption?, onSettings: (SettingsPage) -> Unit,
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?,
 ) {
@@ -124,7 +129,7 @@ internal fun LazyListScope.state(
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, summarizes) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -199,11 +204,14 @@ fun activePhrase(phrases: List<PhraseEntity>, positionMs: Long): Int {
 }
 
 /** Věty přepisu; klepnutí přehraje nahrávku od nich. Dlouhý hovor jich má tisíce, proto jsou přímo položkami seznamu. */
-fun LazyListScope.transcript(phrases: List<PhraseEntity>, who: String, active: State<Int>, onPlayFrom: (Long) -> Unit) {
+fun LazyListScope.transcript(
+    phrases: List<PhraseEntity>, who: String, active: State<Int>, knowsSpeakers: Boolean = true, onPlayFrom: (Long) -> Unit,
+) {
     if (phrases.isEmpty()) return
     item(key = "transcript-title") { SectionTitle("Přepis", strong = true) }
     itemsIndexed(phrases, key = { _, phrase -> phrase.id }) { index, phrase ->
-        val changedSpeaker = index == 0 || phrases[index - 1].isMe != phrase.isMe
+        // Bez rozlišených mluvčích je přepis jeden souvislý text, jméno by lhalo.
+        val changedSpeaker = knowsSpeakers && (index == 0 || phrases[index - 1].isMe != phrase.isMe)
         val isActive = active.value == index
         Column(
             Modifier.fillMaxWidth()

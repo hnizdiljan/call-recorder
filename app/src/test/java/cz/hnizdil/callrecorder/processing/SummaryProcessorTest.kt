@@ -86,6 +86,16 @@ class SummaryProcessorTest {
     private suspend fun shown(id: Long) = transcripts.getPhrases(id).map { it.shownText }
 
     @Test
+    fun turningSummaryOffStopsWaitingSummary() = runTest {
+        val id = insertCall()
+        processor.request(id)
+        azure.update { it.copy(summaryMode = StepMode.OFF) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+    }
+
+    @Test
     fun savesSummaryAndAnnouncesIt() = runTest {
         val id = insertCall()
         assertEquals(Outcome.DONE, processor.run(id))
@@ -164,7 +174,7 @@ class SummaryProcessorTest {
         assertEquals(Outcome.FAILED, processor.run(id))
         answer = { throw IllegalStateException("obsah hovoru") }
         assertEquals(Outcome.FAILED, processor.run(id))
-        azure.update { AzureSettings() }
+        azure.update { AzureSettings(summaryMode = StepMode.CLOUD) }
         assertEquals(Outcome.FAILED, processor.run(id))
         assertEquals(
             listOf("Azure teď neodpovídá (429)", "Klíč k Azure neplatí", "Shrnutí selhalo (IllegalStateException)", "Chybí připojení k Azure"),
@@ -255,5 +265,27 @@ class SummaryProcessorTest {
         assertEquals(Outcome.DONE, processor.run(id, azure.current().route(false, once = true)))
         assertNull(sent)
         assertTrue(summaries.hasSummary(id))
+    }
+
+    @Test
+    fun interruptedLocalSummaryRequiresManualRetry() = runTest {
+        val id = insertCall()
+        azure.update { AzureSettings(summaryMode = StepMode.LOCAL) }
+        summaries.setStatus(id, StepStatus.RUNNING, null)
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(StepStatus.FAILED, call(id).summaryStatus)
+        processor.request(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(summaries.hasSummary(id))
+    }
+
+    /** Přepis v telefonu jde i bez Azure; shrnutí se pak tiše nepřipraví, není to chyba. */
+    @Test
+    fun localTranscriptWithoutAzureHasNoSummaryAndNoFailure() = runTest {
+        val id = insertCall()
+        azure.update { AzureSettings(transcriptMode = StepMode.LOCAL) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        assertTrue(failures.isEmpty())
     }
 }

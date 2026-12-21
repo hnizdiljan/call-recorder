@@ -7,6 +7,7 @@ import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -58,6 +59,17 @@ class SettingsOverviewTest {
     }
 
     @Test
+    fun recordingWithoutTranscriptsNeedsNoService() {
+        val off = azure.copy(transcriptMode = StepMode.OFF, summaryMode = StepMode.OFF)
+        assertEquals(emptyList<Any>(), problems(azure = off))
+        assertEquals("Vypnuto", processingLine(off))
+        assertEquals("klíč Gemini nic nezapne", "Vypnuto", processingLine(off.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k")))
+        assertEquals("Nahrávání", workingParts(BackupSettings(), off))
+        assertEquals("Nahrávání, záloha", workingParts(BackupSettings(enabled = true), off))
+        assertEquals("Nahrávání, přepis, shrnutí, záloha", workingParts(BackupSettings(enabled = true), azure))
+    }
+
+    @Test
     fun stoppedDirectRecordingIsReported() {
         fun pages(recording: RecordingSettings) = settingsProblems(0, recording, azure, BackupSettings(), 0, directStopped = true).map { it.page }
         assertEquals(listOf(SettingsPage.DIRECT), pages(RecordingSettings()))
@@ -74,5 +86,12 @@ class SettingsOverviewTest {
         assertEquals("Vypnuté", noticesLine(AppSettings(reminders = false, callerCard = false)))
         assertEquals("Zámek, soukromé kontakty, mazání nahrávek", privacyLine(AppSettings(), 0))
         assertEquals("Zamčená aplikace, 2 soukromé kontakty, mazání nahrávek po roce", privacyLine(AppSettings(locked = true, keepAudioDays = 365), 2))
+    }
+
+    @Test
+    fun exposedDirectKeyAsksForRestart() {
+        val problems = settingsProblems(0, RecordingSettings(), AzureSettings(), BackupSettings(), 0, directKeyExposed = true).map { it.text }
+        assertTrue("Přímý záznam je potřeba jednou spustit znovu" in problems)
+        assertTrue(settingsProblems(0, RecordingSettings(), AzureSettings(), BackupSettings(), 0).none { "znovu" in it.text })
     }
 }

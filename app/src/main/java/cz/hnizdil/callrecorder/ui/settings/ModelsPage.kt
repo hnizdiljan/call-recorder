@@ -85,7 +85,9 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
             val recommended = state.memory.recommend(transcript) { state.storage.getValue(it).fits }
             SectionTitle(title, strong = true)
             if (!local) Explanation("Výběr modelu nezmění nastavený režim zpracování.")
-            val models = if (transcript) listOf(Model.PARAKEET, Model.CZECH, Model.WHISPER)
+            val models = if (transcript) listOf(
+                Model.PARAKEET, Model.CZECH, Model.WHISPER, Model.ORUKEET, Model.PARAKEET_V3, Model.WHISPER_ONNX,
+            )
                 else listOf(Model.GEMMA, Model.GEMMA_E2B)
             val previous = Model.entries.filter { !it.offered && it.isTranscript == transcript && (it == current || state.storage.getValue(it).downloaded > 0) }
             for (model in models + previous) key(model) {
@@ -109,6 +111,7 @@ private val Model.description get() = when (this) {
     Model.PARAKEET -> "Rychlý přepis"
     Model.CZECH -> "Čeština · experimentální · časy po úsecích"
     Model.WHISPER -> "Čeština nebo automatické rozpoznání jazyka"
+    Model.ORUKEET, Model.PARAKEET_V3, Model.WHISPER_ONNX -> onnx?.note.orEmpty()
     Model.GEMMA -> "Podrobné shrnutí a úkoly"
     Model.GEMMA_E2B -> "Úspornější shrnutí a úkoly"
     else -> "Starší model"

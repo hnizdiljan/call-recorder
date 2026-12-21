@@ -45,6 +45,7 @@ data class AzureSettings(
     val transcriptModel: Model = Model.PARAKEET,
     val summaryModel: Model = Model.GEMMA,
 ) {
+    val transcribes get() = transcriptMode != StepMode.OFF
     val localTranscript get() = transcriptMode == StepMode.LOCAL
     val localSummary get() = summaryMode == StepMode.LOCAL
     val canTranscribe get() = localTranscript || (transcriptMode == StepMode.CLOUD &&
@@ -137,7 +138,9 @@ class DataStoreAzureSettingsStore(
             summaryMode = mode(MODE_S, this[LOCAL_S], azure),
             autoTranscribe = this[AUTO_TRANSCRIPT] ?: defaults.autoTranscribe,
             autoSummary = this[AUTO_SUMMARY] ?: defaults.autoSummary,
-            transcriptModel = Model.entries.firstOrNull { it.isTranscript && it.name == this[TRANSCRIPT_MODEL] } ?: defaults.transcriptModel,
+            transcriptModel = Model.entries.firstOrNull { it.isTranscript && it.name == this[TRANSCRIPT_MODEL] }
+                ?: this[LOCAL_MODEL]?.let { id -> Model.entries.firstOrNull { it.onnx?.id == id } }
+                ?: defaults.transcriptModel,
             summaryModel = Model.entries.firstOrNull { !it.isTranscript && it.name == this[SUMMARY_MODEL] } ?: defaults.summaryModel,
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             userName = this[USER_NAME] ?: defaults.userName,
@@ -163,6 +166,7 @@ class DataStoreAzureSettingsStore(
         val TRANSCRIPT_MODEL = stringPreferencesKey("transcript_model")
         val SUMMARY_MODEL = stringPreferencesKey("summary_model")
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
+        val LOCAL_MODEL = stringPreferencesKey("local_model")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")
     }

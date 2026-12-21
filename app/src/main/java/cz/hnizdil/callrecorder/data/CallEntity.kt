@@ -49,6 +49,8 @@ data class CallEntity(
     @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false,
     /** Historický příznak, který již nepovoluje odeslání. */
     @ColumnInfo(defaultValue = "0") val sendApproved: Boolean = false,
+    /** Balíček aplikace, přes kterou hovor šel (Teams, Messenger…); null = běžný hovor. */
+    val app: String? = null,
 )
 
 /** Hovor se nesmí odeslat, ani kdyby na to čekala dřív naplánovaná úloha. */

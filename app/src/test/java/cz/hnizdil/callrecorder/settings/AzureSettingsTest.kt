@@ -180,8 +180,10 @@ class AzureSettingsTest {
             it[stringPreferencesKey("endpoint")] = endpoint
             it[stringPreferencesKey("key")] = cipher.encrypt("key")
             it[stringPreferencesKey("transcript_service")] = "LOCAL"
+            it[stringPreferencesKey("local_model")] = "orukeet"
         }
         assertEquals(StepMode.LOCAL, store.current().transcriptMode)
+        assertEquals(Model.ORUKEET, store.current().transcriptModel)
         store.dataStore.edit { it[stringPreferencesKey("transcript_service")] = "NONE" }
         assertEquals(StepMode.OFF, store.current().transcriptMode)
         store.update { it.copy(transcriptMode = StepMode.OFF, summaryMode = StepMode.OFF) }

@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
@@ -88,8 +89,10 @@ class CallArchive(
         for (call in read) {
             append(heading(call)).append('\n')
             val end = length + share
+            val known = speakersKnown(phrases.getValue(call.id), call.micMode)
             for ((i, phrase) in phrases.getValue(call.id).withIndex()) {
-                val line = "$i. ${if (phrase.isMe) "Já" else call.who}: ${phrase.shownText}\n"
+                val who = if (!known) "" else if (phrase.isMe) "Já: " else "${call.who}: "
+                val line = "$i. $who${phrase.shownText}\n"
                 if (length + line.length > end) {
                     append("(zbytek hovoru se nevešel)\n")
                     break

@@ -38,9 +38,9 @@ interface TranscriptDao {
 
     @Query(
         "SELECT id FROM calls WHERE transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
-            "AND audioPath IS NOT NULL AND NOT silentWarning AND (:local OR NOT localOnly) ORDER BY startedAt DESC",
+            "AND audioPath IS NOT NULL AND NOT silentWarning AND (:inPhone OR NOT localOnly) ORDER BY startedAt DESC",
     )
-    suspend fun findMissing(local: Boolean = false): List<Long>
+    suspend fun findMissing(inPhone: Boolean = false): List<Long>
 
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'RUNNING'")

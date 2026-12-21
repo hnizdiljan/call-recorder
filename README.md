@@ -5,11 +5,21 @@ zůstávají v telefonu a posílají se jen službám, které si sami připojít
 
 *An Android app that records phone calls and turns them into transcripts, summaries and tasks. The app and its documentation are in Czech.*
 
+## Stažení
+
+1. V telefonu s Androidem 14 nebo novějším otevřete **[call-recorder.apk](https://github.com/hnizdiljan/call-recorder/releases/latest/download/call-recorder.apk)**.
+2. Stažený soubor otevřete a povolte prohlížeči instalovat aplikace.
+3. Aplikace vás pak v **Nastavení → Oprávnění telefonu** provede vším, co je potřeba povolit.
+
+Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releases](https://github.com/hnizdiljan/call-recorder/releases).
+
 ## Co umí
 
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
+- Nahraje i hovory z aplikací jako Teams, Messenger nebo WhatsApp. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Jiná upozornění nečte.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat v telefonu přes Parakeet, CzechSpeech nebo Whisper, případně službou Azure Speech či Google Gemini.
 - V telefonu přes Gemmu nebo přes Azure připraví shrnutí, hlavní body a úkoly.
+- Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
 - Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
@@ -32,7 +42,7 @@ Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani da
 - Pomocník poslouchá jen uvnitř telefonu, zvuk vydá jen této aplikaci (obě strany se prokazují tajným klíčem) a sám nic neukládá.
 - Každá strana se přepisuje zvlášť. Je to přesnější, ale u placených služeb přepis stojí dvojnásobek; vypnout to jde v **Nastavení → Přepis a shrnutí**.
 - Po spuštění bezdrátové ladění zase vypněte. Ladění přes USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
-- Po restartu telefonu se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Když pomocník neběží, nahrává se mikrofonem.
+- Po restartu telefonu a po přepnutí režimu USB (Android Auto přes kabel, spacedesk) se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Když pomocník neběží, nahrává se mikrofonem.
 
 ## Než začnete nahrávat
 
@@ -47,8 +57,8 @@ Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefo
 ./gradlew assembleDebug
 ```
 
-Hotová aplikace je v `app/build/outputs/apk/debug/app-debug.apk`. Po instalaci vás **Nastavení → Oprávnění telefonu**
-provede vším, co je potřeba povolit.
+Hotová aplikace je v `app/build/outputs/apk/debug/app-debug.apk`. Má jiný podpis než verze ke stažení, proto ji přes
+tu staženou nainstalovat nejde.
 
 Testy a kontrola kódu:
 
@@ -78,6 +88,8 @@ Při smazání modelu se odstraní i jeho pracovní mezipaměť. Přepisy a shrn
 | Gemma 4 E2B | 2,48 GB | cca 3,27 GB | 3 GB |
 | Gemma 4 E4B | 3,49 GB | cca 5,70 GB | 4,3 GB |
 
+Zůstávají dostupné i Orukeet, Parakeet v3 a Whisper turbo ve formátu ONNX z verze 0.9.0.
+Jejich soubory i volbu modelu aplikace převezme. Whisper Large v3 Turbo přes whisper.cpp používá jiný formát.
 Doporučení zohledňuje dostupnou RAM, rezervu pro systém (nejméně 512 MB), místo na disku a mezipaměť.
 Samo nezmění výběr ani nespustí stahování. Spotřeba záleží na zařízení a obsahu hovoru.
 Modely běží postupně v samostatném procesu. Při nahlášení nového hovoru nahrávací službou se místní výpočet
@@ -99,6 +111,15 @@ Vzdálený přepis dostane zvuk a vzdálené shrnutí dostane text. Záloha na D
 nad archivem fungují samostatně. U soukromých kontaktů se vzdálené kroky vynechají.
 Pro soukromý hovor lze při nastaveném cloudu použít stažený model jednorázově.
 
+## Vydání nové verze
+
+Podpisový klíč založí jednou `infra/release-key.ps1` a uloží ho do tajných hodnot repozitáře. Pak už stačí:
+
+1. Zvýšit `versionCode` a `versionName` v `app/build.gradle.kts`, popsat novinky v `ReleaseNotes.kt` a změny nahrát do `main`.
+2. Nahrát značku se stejným číslem, třeba `git tag v0.8.1` a `git push origin v0.8.1`.
+
+GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydání i s popisem novinek.
+
 ## Připojení služeb
 
 | Služba | K čemu | Jak |
@@ -106,6 +127,7 @@ Pro soukromý hovor lze při nastaveném cloudu použít stažený model jednor�
 | Azure | přepis, shrnutí a úkoly | prostředky založí `infra/provision.ps1`, adresu a klíč zadáte v nastavení aplikace |
 | Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
 | Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
+| Hugging Face | stažení modelu pro přepis v telefonu | nic, model si stáhnete v nastavení aplikace |
 
 Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
 
@@ -114,10 +136,11 @@ Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
 Přehled verzí je v aplikaci v **Nastavení → O aplikaci**, jeho zdroj je
 [ReleaseNotes.kt](app/src/main/java/cz/hnizdil/callrecorder/ui/settings/ReleaseNotes.kt).
 
-## Licence
+## Autor a licence
 
-Kód je pod licencí [MIT](LICENSE).
+Autorem je [Jan Hnízdil](https://github.com/hnizdiljan). Kód je pod licencí [MIT](LICENSE).
 
 ## Použité části
 
-Ikony jsou ze sady Tabler Icons, licence je v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Ikony jsou ze sady Tabler Icons. Přepis v telefonu používá ONNX Runtime a převod zvuku z projektu onnx-asr.
+Licence všech jsou v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); modely ke stažení mají vlastní licence, aplikace je ukazuje u výběru.

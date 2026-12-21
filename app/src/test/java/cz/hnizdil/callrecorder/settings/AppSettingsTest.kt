@@ -26,7 +26,7 @@ class AppSettingsTest {
     @Test
     fun everythingIsStored() = runTest {
         assertEquals(AppSettings(), store.current())
-        val changed = AppSettings(false, 390, false, true, true, 90, 20_000)
+        val changed = AppSettings(false, 390, false, true, true, 90, 20_000, false)
         store.update { changed }
         assertEquals(changed, store.current())
         store.update { it.copy(keepAudioDays = null) }

@@ -10,14 +10,17 @@ import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
-import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Soubor k přehrání/sdílení: hotové M4A, jinak ještě existující WAV (např. když převod selhal). */
 fun playableFile(call: CallEntity): File? =
@@ -51,11 +54,21 @@ class CallDetailViewModel(
     val phrases: StateFlow<List<PhraseEntity>> = transcripts.observePhrases(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Přepis opravdu není (na rozdíl od ještě nenačteného). */
+    val withoutTranscript: StateFlow<Boolean> = transcripts.observePhrases(callId).map { it.isEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     val summary: StateFlow<SummaryEntity?> = summaries.observeSummary(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val tasks: StateFlow<List<TaskEntity>> = summaries.observeTasks(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Jemná hlasitost nahrávky, pokud je uložená. */
+    suspend fun levels(audio: File): ChannelLevels? = withContext(Dispatchers.IO) { ChannelLevels.read(storage.levelsFor(audio)) }
+
+    /** Moje a druhá strana zvlášť; null, když uložené nejsou. */
+    fun sides(audio: File): List<File>? = storage.sidesFor(audio).takeIf { sides -> sides.all { it.length() > 0 } }
 
     /** Uživatel hovor vidí, oznámení o něm už nepotřebuje. */
     fun opened() = clearNotifications(callId)

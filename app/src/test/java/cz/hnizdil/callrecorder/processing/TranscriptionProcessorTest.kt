@@ -63,6 +63,8 @@ class TranscriptionProcessorTest {
     private var playable = true
 
     private val sentFiles = mutableListOf<String>()
+    private val sentLocally = mutableListOf<String>()
+    private var modelReady = true
     private val sentToGemini = mutableListOf<String>()
     private var sentPhrases = emptyList<String>()
     private var answer: suspend (File) -> List<TranscribedPhrase> =
@@ -77,9 +79,13 @@ class TranscriptionProcessorTest {
             summaryScheduler = { id, _, _ -> summaryError?.let { throw it }; summarized += id },
             notifier = { _, message -> failures += message },
             isPlayable = { _, _ -> playable },
-            local = { audio, _, _ -> answer(audio) },
+            local = { audio, _, _ -> sentLocally += audio.name; answer(audio) },
+            ready = { modelReady },
         )
     }
+
+    private suspend fun useLocal() =
+        azure.update { AzureSettings(transcriptMode = StepMode.LOCAL, autoTranscribe = true) }
 
     @After fun close() = db.close()
 
@@ -219,7 +225,7 @@ class TranscriptionProcessorTest {
         File(tmp.root, "a.m4a").delete()
         assertEquals(Outcome.FAILED, processor.run(id))
         assertEquals("Nahrávka chybí", call(id).transcriptError)
-        azure.update { AzureSettings() }
+        azure.update { AzureSettings(transcriptMode = StepMode.CLOUD) }
         assertEquals(Outcome.FAILED, processor.run(id))
         assertEquals("Chybí připojení k Azure", call(id).transcriptError)
         assertTrue(sentFiles.isEmpty())
@@ -283,6 +289,41 @@ class TranscriptionProcessorTest {
         azure.update { AzureSettings() }
         processor.startAfterRecording(insertCall())
         assertTrue(enqueued.isEmpty())
+    }
+
+    private suspend fun recordOnly() = azure.update { it.copy(transcriptMode = StepMode.OFF) }
+
+    /** Původní zvuk se jinak maže až po přepisu, v tomto režimu by se tedy hromadil navždy. */
+    @Test
+    fun withoutTranscriptsOnlyThePlayableRecordingStays() = runTest {
+        recordOnly()
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertTrue(enqueued.isEmpty())
+        assertNull(call(id).originalPath)
+        assertFalse(File(tmp.root, "a.flac").exists())
+        assertTrue(File(tmp.root, "a.m4a").exists())
+    }
+
+    @Test
+    fun withoutTranscriptsDamagedRecordingKeepsItsOriginal() = runTest {
+        recordOnly()
+        playable = false
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertTrue(File(tmp.root, "a.flac").exists())
+        assertEquals(File(tmp.root, "a.flac").path, call(id).originalPath)
+    }
+
+    /** Přepis zařazený před vypnutím se už nesmí odeslat. */
+    @Test
+    fun turningTranscriptsOffStopsWaitingCall() = runTest {
+        val id = insertCall()
+        processor.request(id)
+        recordOnly()
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(sentFiles.isEmpty())
+        assertEquals(StepStatus.NONE, call(id).transcriptStatus)
     }
 
     @Test
@@ -555,5 +596,85 @@ class TranscriptionProcessorTest {
         azure.update { it.copy(autoSummary = true) }
         assertEquals(Outcome.DONE, processor.run(id, routes.single()))
         assertTrue(summarized.isEmpty())
+    }
+
+    /** Přepis v telefonu nepotřebuje Azure a jde do vlastní fronty bez sítě. */
+    @Test
+    fun localTranscriptionNeedsNoAzureAndHasOwnQueue() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertEquals(listOf(id to false), enqueued)
+        assertTrue(routes.single().startsWith("local:"))
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentLocally)
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        processor.request(id)
+        assertEquals(listOf(id to false, id to true), enqueued)
+    }
+
+    /**
+     * Přepis v telefonu, který zůstal rozběhnutý, ukončil pád aplikace (knihovna modelu, nedostatek paměti).
+     * Sám se znovu nespustí, jinak by aplikace padala dokola; ručně to jde zkusit znovu.
+     */
+    @Test
+    fun localTranscriptionInterruptedByCrashIsNotRetriedAlone() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertTrue(sentLocally.isEmpty())
+        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
+        assertEquals("Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.", call(id).transcriptError)
+        processor.request(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentLocally)
+    }
+
+    /** Přepis přes Azure po pádu aplikace jen naváže, nahrávka se pošle znovu. */
+    @Test
+    fun azureTranscriptionInterruptedByCrashContinues() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+    }
+
+    /** Soukromý hovor z telefonu neodejde, a proto ho jde přepsat v telefonu. */
+    @Test
+    fun privateCallIsTranscribedLocally() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.startAfterRecording(id)
+        assertEquals(listOf(id to false), enqueued)
+        processor.run(id)
+        assertEquals(listOf("a.m4a"), sentLocally)
+        assertTrue(sentFiles.isEmpty())
+    }
+
+    @Test
+    fun missingModelFailsWithClearMessageAndDoesNotQueue() = runTest {
+        useLocal()
+        modelReady = false
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertTrue(enqueued.isEmpty())
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(listOf("Model pro přepis v telefonu není stažený"), failures)
+        assertTrue(sentLocally.isEmpty())
+    }
+
+    @Test
+    fun directRecordingIsTranscribedBySidesLocally() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        answer = { listOf(TranscribedPhrase(null, 0, 500, it.name)) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(2, sentLocally.size)
+        assertEquals(setOf(true, false), texts(id).map { it.first }.toSet())
     }
 }

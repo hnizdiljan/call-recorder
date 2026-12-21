@@ -2,6 +2,8 @@ package cz.hnizdil.callrecorder.recording
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.Person
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,7 +17,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.direct.PairingPad
 import cz.hnizdil.callrecorder.direct.SafeCapture
+import cz.hnizdil.callrecorder.direct.usbChanges
+import cz.hnizdil.callrecorder.direct.whileRunning
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -46,8 +51,13 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     private var callback: TelephonyCallback? = null
     private lateinit var caller: LiveCaller
     private lateinit var card: CallerCard
+    private val pairingPad by lazy {
+        val direct = (application as CallRecorderApp).container.direct
+        PairingPad(this, onCode = { direct.enterCode(it) }, onCancel = direct::cancel)
+    }
     /** Během hovoru se zjistilo, že pomocník neběží; spouští se až po něm. */
     @Volatile private var directMissing = false
+    private var inCall = false
     private val numbers = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = onPhoneState(intent)
     }
@@ -94,6 +104,14 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             runCatching { container.direct.recover() }
             runCatching { startDirect() }
         }
+        scope.launch {
+            usbChanges(this@CallRecorderAccessibilityService).whileRunning(container.direct.state).collect {
+                runCatching { if (!waitsForCallEnd()) startDirect() }
+            }
+        }
+        scope.launch(Dispatchers.Main) {
+            container.direct.state.collect { if (it == DirectState.EnterCode) pairingPad.show() else pairingPad.hide() }
+        }
         scope.launch { runCatching { container.recoverProcessing() } }
         refreshRegistration()
     }
@@ -112,9 +130,12 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         if (direct.state.value == DirectState.Running || direct.state.value is DirectState.Failed) warning.cancel()
     }
 
+    /** Během hovoru se pomocník nespouští, zkontroluje se až po něm. */
+    private suspend fun waitsForCallEnd() = withContext(Dispatchers.Main) { inCall.also { if (it) directMissing = true } }
+
     private fun showDirectStopped() = (application as CallRecorderApp).container.direct.let { direct ->
         val hopeless = (direct.state.value as? DirectState.Failed)?.hopeless == true
-        notifications.showDirectStopped(startsAlone = direct.autoStart.value == AutoStart.ON && !hopeless)
+        notifications.showDirectStopped(startsAlone = direct.autoStart.value == AutoStart.ON && !hopeless, noWifi = !direct.checkPhone().wifi)
     }
 
     /** Zaregistruje sledování hovorů, pokud už je k tomu oprávnění (volá i kontrola oprávnění po udělení). */
@@ -135,6 +156,9 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     @Suppress("DEPRECATION")
     private fun onPhoneState(intent: Intent) {
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
+        inCall = state != TelephonyManager.EXTRA_STATE_IDLE
+        // Číselnice by překryla obrazovku hovoru.
+        (application as CallRecorderApp).container.direct.let { if (inCall && it.state.value == DirectState.EnterCode) it.cancel() }
         if (state != TelephonyManager.EXTRA_STATE_RINGING) card.hide()
         if (state == TelephonyManager.EXTRA_STATE_IDLE && directMissing) {
             directMissing = false
@@ -167,7 +191,20 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        windowEvents.tryEmit(Unit)
+        if (event?.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            windowEvents.tryEmit(Unit)
+            return
+        }
+        // Upozornění chodí jen od aplikací pro volání (accessibility_service_config.xml); z hovoru se vezme
+        // aplikace a jméno, vše ostatní (třeba zprávy) se hned zahodí.
+        val notification = event.parcelableData as? Notification ?: return
+        val call = AppCalls.from(
+            event.packageName?.toString() ?: return,
+            isCall = notification.category == Notification.CATEGORY_CALL || notification.extras.containsKey(Notification.EXTRA_CALL_TYPE),
+            person = notification.extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)?.name,
+            title = notification.extras.getCharSequence(Notification.EXTRA_TITLE),
+        ) ?: return
+        scope.launch { runCatching { controller.onAppCall(call) } }
     }
 
     override fun onInterrupt() = Unit
@@ -209,7 +246,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
     private fun setWindowEventsEnabled(enabled: Boolean) {
         val info = serviceInfo ?: return
-        info.eventTypes = if (enabled) {
+        // Upozornění aplikací pro volání chodí vždy: hovor z nich ohlásí dřív, než začne.
+        info.eventTypes = AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED or if (enabled) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         } else {
             0
@@ -224,6 +262,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         callback = null
         if (::card.isInitialized) {
             card.hide()
+            pairingPad.hide()
             runCatching { unregisterReceiver(numbers) }
         }
         if (::controller.isInitialized) {

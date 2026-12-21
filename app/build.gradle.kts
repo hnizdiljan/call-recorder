@@ -12,24 +12,27 @@ android {
     compileSdk = 36
     ndkVersion = "28.2.13676358"
     externalNativeBuild.cmake.path = file("src/main/cpp/CMakeLists.txt")
-    defaultConfig.ndk.abiFilters += "arm64-v8a"
-    packaging.jniLibs.useLegacyPackaging = true
 
     defaultConfig {
         buildConfigField("String", "LITERT_LM_VERSION", "\"$liteRtLmVersion\"")
         applicationId = "cz.hnizdil.callrecorder"
         minSdk = 34
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.8.0"
+        versionCode = 11
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Přepis v telefonu (ONNX Runtime): telefony arm64, x86_64 jen pro emulátor.
+        // Telefony mají 64bitové ARM; filtry typů sestavení se k tomuto jen přičítají.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     buildTypes {
+        // Ladicí verze běží i v emulátoru na počítači.
+        debug { ndk { abiFilters += "x86_64" } }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "onnx-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "onnx-rules.pro")
         }
     }
 
@@ -44,6 +47,11 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        // Knihovny v APK komprimované: stahuje se o polovinu méně, systém je při instalaci rozbalí.
+        jniLibs.useLegacyPackaging = true
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Sady testů na sobě nezávisí, souběžně doběhnou rychleji.
@@ -56,7 +64,6 @@ ksp {
 }
 
 dependencies {
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:$liteRtLmVersion") {
         // Používáme jen CPU a textový chat bez reflexe nástrojů.
         exclude(module = "litert-gpu")
@@ -80,6 +87,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.play.services.auth)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

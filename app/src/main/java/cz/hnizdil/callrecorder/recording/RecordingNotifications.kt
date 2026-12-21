@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.provider.Settings
 import cz.hnizdil.callrecorder.MainActivity
 import cz.hnizdil.callrecorder.R
 import cz.hnizdil.callrecorder.backup.BackupNotifier
@@ -38,7 +39,9 @@ class RecordingNotifications(private val context: Context, private val service: 
         )
     }
 
+    /** Záloha: se zapnutou službou usnadnění se kód píše na číselnici nad nastavením. */
     override fun askForCode() {
+        if (CallRecorderAccessibilityService.instance != null) return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_DIRECT, "Párování přímého záznamu", NotificationManager.IMPORTANCE_HIGH),
         )
@@ -56,19 +59,21 @@ class RecordingNotifications(private val context: Context, private val service: 
         manager.notify(ID_DIRECT, notification)
     }
 
-    override fun showDirectResult(ok: Boolean, message: String) {
+    override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
         val title = if (ok) "Přímý záznam běží" else "Přímý záznam se nespustil"
         val icon = if (ok) R.drawable.ic_stat_mic else android.R.drawable.stat_sys_warning
-        manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon))
+        manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon, wifi = offerWifi))
     }
 
-    /** [startsAlone]: aplikace ho spustí, až bude telefon na známé Wi-Fi. */
-    fun showDirectStopped(startsAlone: Boolean) = manager.notify(
+    /** [startsAlone]: aplikace ho spustí, až bude telefon na známé Wi-Fi. [noWifi]: telefon na Wi-Fi není. */
+    fun showDirectStopped(startsAlone: Boolean, noWifi: Boolean = false) = manager.notify(
         ID_DIRECT,
         alert(
             "Přímý záznam neběží",
-            if (startsAlone) "Hovory se zatím nahrávají mikrofonem. Spustí se sám na Wi-Fi, kde už běžel." else "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.",
+            if (startsAlone) "Hovory se zatím nahrávají mikrofonem. Spustí se automaticky na Wi-Fi, kde už běžel." else "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.",
             openPage(SettingsPage.DIRECT),
+            // Jen když se spustí sám: jinak by po připojení stejně musel uživatel do aplikace.
+            wifi = noWifi && startsAlone,
         ),
     )
 
@@ -181,7 +186,8 @@ class RecordingNotifications(private val context: Context, private val service: 
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun alert(title: String, text: String, intent: PendingIntent, icon: Int = android.R.drawable.stat_sys_warning) =
+    /** [wifi]: tlačítko otevře systémový panel Wi-Fi; přímý záznam se po připojení spustí sám. */
+    private fun alert(title: String, text: String, intent: PendingIntent, icon: Int = android.R.drawable.stat_sys_warning, wifi: Boolean = false) =
         Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(icon)
             .setContentTitle(title)
@@ -189,6 +195,7 @@ class RecordingNotifications(private val context: Context, private val service: 
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(intent)
             .setAutoCancel(true)
+            .apply { if (wifi) addAction(Notification.Action.Builder(null, "Připojit k Wi-Fi", open(REQUEST_WIFI, Intent(Settings.Panel.ACTION_WIFI))).build()) }
             .build()
 
     private fun openApp(callId: Long?): PendingIntent {
@@ -209,6 +216,7 @@ class RecordingNotifications(private val context: Context, private val service: 
         private const val ID_HEADSET = 3
         private const val ID_BACKUP = 4
         private const val ID_DIRECT = 5
+        private const val REQUEST_WIFI = -1000
         private const val ID_OVERVIEW = 6
         private const val ID_SILENT_BASE = 1000
         private const val ID_TRANSCRIPT_BASE = 1_000_000

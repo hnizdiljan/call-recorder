@@ -66,35 +66,45 @@ class ModelWorker(private val ctx: Context, params: WorkerParameters) : Coroutin
                 }
                 notifyProgress()
                 val http = client.build()
-                for (part in model.parts(ctx)) {
-                    if (part.ready) continue
-                    val temp = part.partial
-                    temp.parentFile!!.mkdirs()
-                    if (temp.length() > part.bytes && !temp.delete()) throw IOException()
-                    if (temp.length() < part.bytes) {
-                        val updates = launch {
-                            while (isActive) {
-                                delay(2000)
-                                notifyProgress()
-                            }
+                suspend fun trackDownload(block: suspend () -> Unit) {
+                    val updates = launch {
+                        while (isActive) {
+                            delay(1500)
+                            notifyProgress()
                         }
-                        try {
-                            transfer(http, "https://huggingface.co/${part.source}", temp, part.bytes)
-                        } finally {
-                            updates.cancelAndJoin()
+                    }
+                    try {
+                        block()
+                    } finally {
+                        updates.cancelAndJoin()
+                    }
+                    notifyProgress()
+                }
+                if (model.onnx != null) {
+                    val store = ModelStore(File(ctx.noBackupFilesDir, "models"))
+                    trackDownload { ModelDownloader(store, http).download(model.onnx) }
+                } else {
+                    val part = model.parts(ctx).single()
+                    if (!part.ready) {
+                        val temp = part.partial
+                        temp.parentFile!!.mkdirs()
+                        if (temp.length() > part.bytes && !temp.delete()) throw IOException()
+                        if (temp.length() < part.bytes) {
+                            trackDownload { transfer(http, "https://huggingface.co/${part.source}", temp, part.bytes) }
                         }
-                        notifyProgress()
+                        if (!verified(temp, part.bytes, part.sha)) {
+                            temp.delete()
+                            throw ModelCorruptedException(part.target.name)
+                        }
+                        ensureActive()
+                        if (!temp.renameTo(part.target)) throw IOException()
                     }
-                    if (!verified(temp, part.bytes, part.sha)) {
-                        temp.delete()
-                        return@withLock failure("Kontrolní součet nesouhlasí. Stáhněte model znovu.")
-                    }
-                    ensureActive()
-                    if (!temp.renameTo(part.target)) throw IOException()
                 }
                 Result.success()
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: ModelCorruptedException) {
+                failure("Kontrolní součet nesouhlasí. Stáhněte model znovu.")
             } catch (_: IOException) {
                 if (runAttemptCount < 5) Result.retry() else failure("Stahování přerušeno. Zkuste pokračovat.")
             } catch (_: IllegalStateException) {

@@ -16,9 +16,11 @@ fun localTranscriber(context: Context, checkpointDir: File? = null) = Transcribe
     require(model.isTranscript)
     val auto = model == Model.WHISPER && settings.whisperAutoLanguage
     model.use(context) { path ->
-        val engine: SpeechEngine = if (model == Model.PARAKEET) {
+        val engine: SpeechEngine = if (model.onnx != null) {
             val assets = AssetReader { name -> context.assets.open("asr/$name").use { it.readBytes() } }
-            ParakeetEngine(path, assets, Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+            if (model == Model.WHISPER_ONNX) WhisperEngine(path, assets, threads)
+            else ParakeetEngine(path, assets, threads)
         } else Whisper(path, auto, model == Model.CZECH)
         engine.use {
             val result = mutableListOf<TranscribedPhrase>()

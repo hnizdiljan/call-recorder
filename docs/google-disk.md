@@ -50,8 +50,8 @@ Otisk vypíše příkaz `./gradlew signingReport` na řádku `SHA1` u varianty `
 
 Client ID nikam neopisujte, Google aplikaci pozná podle názvu balíčku a otisku.
 
-Verze pro ostatní bude mít vlastní podpisový klíč, a tedy i jiný otisk. Pro ni se ve **stejném projektu**
-přidá druhý klient se stejným názvem balíčku. Tato část zatím není připravená.
+Verze ke stažení má vlastní podpisový klíč, a tedy i jiný otisk. Pro ni ve **stejném projektu** přidejte druhého
+klienta (Name `Vydaná verze`) se stejným názvem balíčku. Otisk vypíše skript `infra/release-key.ps1`, když klíč zakládá.
 
 ### 5. Nejdřív vyzkoušet na sobě
 
@@ -91,7 +91,10 @@ Nový nebo změněný projekt může začít fungovat až po několika minutách
 | Okno pro výběr složky se neotevře nebo se hned zavře | v projektu je zapnuté Google Picker API (krok 1) |
 | Po týdnu chce aplikace nové přihlášení | projekt je stále ve stavu Testing (krok 6) |
 
-## Záloha podpisového klíče
+## Záloha podpisových klíčů
+
+Verzi ke stažení podepisuje klíč `~/.android/call-recorder-release.jks`. Když se ztratí on nebo heslo k němu,
+nikomu už aplikaci neaktualizujete. GitHub uloženou kopii zpět nevydá, proto si obojí uložte i jinam.
 
 Ladicí verzi podepisuje klíč na počítači, kde se sestavuje (`~/.android/debug.keystore`).
 Bez něj nejde aplikaci v telefonu aktualizovat, jen odinstalovat a nainstalovat znovu, a tím by zmizely

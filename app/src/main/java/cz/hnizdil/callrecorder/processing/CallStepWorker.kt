@@ -78,7 +78,7 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
             val local = !route.startsWith("cloud:")
             val request = OneTimeWorkRequestBuilder<W>()
                 .setInputData(workDataOf(KEY_CALL_ID to callId, KEY_ROUTE to route))
-                .setConstraints(Constraints(requiredNetworkType = if (local) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED))
+                .setConstraints(if (local) Constraints(requiresBatteryNotLow = true) else Constraints(requiredNetworkType = NetworkType.CONNECTED))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             val policy = if (restart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP

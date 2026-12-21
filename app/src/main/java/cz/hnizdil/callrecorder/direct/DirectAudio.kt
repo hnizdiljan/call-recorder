@@ -14,7 +14,8 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /** Kde pomocník poslouchá a čím se mu aplikace prokáže. */
-class DirectEndpoint(val port: Int, val key: ByteArray)
+/** [exposed] = klíč spuštěný starší verzí mohl skončit v systémovém logu a má se vyměnit. */
+class DirectEndpoint(val port: Int, val key: ByteArray, val exposed: Boolean = false)
 
 /** Přímý záznam obou stran hovoru. Je navíc k mikrofonu, jeho chyba nesmí nahrávání ohrozit. */
 interface DirectAudio {

@@ -49,10 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
+import cz.hnizdil.callrecorder.ui.components.AppIcon
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.BackButton
 import cz.hnizdil.callrecorder.ui.components.ConversationStrip
@@ -61,6 +63,7 @@ import cz.hnizdil.callrecorder.ui.components.EmptyState
 import cz.hnizdil.callrecorder.ui.components.Pill
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
+import cz.hnizdil.callrecorder.ui.components.TipCard
 import cz.hnizdil.callrecorder.ui.components.conversationOverview
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
@@ -73,7 +76,9 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val directTip by viewModel.directTip.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val transcribes by viewModel.transcribes.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val checker = remember { SetupChecker(context) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.missingSetup.value = checker.check().missing.size }
@@ -88,7 +93,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                 SearchBar(query, { viewModel.query.value = it }, ::stopSearching)
             } else {
                 AppBar("Hovory") {
-                    IconButton(onAsk) { Icon(AppIcons.Message, "Zeptat se na hovory") }
+                    if (transcribes) IconButton(onAsk) { Icon(AppIcons.Message, "Zeptat se na hovory") }
                     IconButton({ searching = true }) { Icon(AppIcons.Search, "Hledat v hovorech") }
                 }
             }
@@ -97,8 +102,15 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
+            if (directTip && !searching) item(key = "directTip") {
+                TipCard(
+                    "Nahrávejte obě strany čistě",
+                    "Přímý záznam nahraje hovor uvnitř telefonu, ne mikrofonem. Druhá strana je pak lépe slyšet a přepis je přesnější. Zprovoznění zabere pár minut.",
+                    "Ukázat jak", onHide = viewModel::hideDirectTip,
+                ) { onFix(SettingsPage.DIRECT) }
+            }
             item(key = "filters") {
-                Filters(viewModel, onTurnedOff = {
+                Filters(viewModel, transcribes, onTurnedOff = {
                     scope.launch {
                         val result = snackbar.showSnackbar("Hovory se teď nenahrávají", "Zapnout", duration = SnackbarDuration.Long)
                         if (result == SnackbarResult.ActionPerformed) viewModel.setRecordingEnabled(true)
@@ -149,7 +161,7 @@ private fun SearchBar(query: String, onChange: (String) -> Unit, onClose: () -> 
 }
 
 @Composable
-private fun Filters(viewModel: CallListViewModel, onTurnedOff: () -> Unit) {
+private fun Filters(viewModel: CallListViewModel, transcribes: Boolean, onTurnedOff: () -> Unit) {
     val recording by viewModel.recordingEnabled.collectAsStateWithLifecycle()
     val withTasks by viewModel.onlyWithTasks.collectAsStateWithLifecycle()
     Row(Modifier.padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,7 +169,7 @@ private fun Filters(viewModel: CallListViewModel, onTurnedOff: () -> Unit) {
             viewModel.setRecordingEnabled(!recording)
             if (recording) onTurnedOff()
         }
-        Pill("S úkoly", withTasks) { viewModel.onlyWithTasks.value = !withTasks }
+        if (transcribes) Pill("S úkoly", withTasks) { viewModel.onlyWithTasks.value = !withTasks }
     }
 }
 
@@ -181,14 +193,16 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
         call.warning?.let { Trouble(it) }
         if (call.failed && call.statusLabel != null) Trouble(call.statusLabel)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            when (call.direction) {
+            // Hovor z aplikace (Teams, Messenger…) ukáže její ikonu; směr u něj telefon nezná.
+            if (call.app != null) AppIcon(call.app, 16.dp)
+            else when (call.direction) {
                 CallDirection.INCOMING -> Icon(AppIcons.Incoming, "Příchozí", Modifier.size(16.dp), tint = quiet)
                 CallDirection.OUTGOING -> Icon(AppIcons.Outgoing, "Odchozí", Modifier.size(16.dp), tint = quiet)
                 CallDirection.UNKNOWN -> {}
             }
             val progress = call.statusLabel.takeIf { !call.failed }
             Text(
-                listOf(call.duration, progress.orEmpty()).filter { it.isNotEmpty() }.joinToString(", "),
+                listOf(call.app?.let(AppCalls::label).orEmpty(), call.duration, progress.orEmpty()).filter { it.isNotEmpty() }.joinToString(", "),
                 Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = quiet,
             )
             if (call.openTasks > 0) Text(

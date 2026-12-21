@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.hnizdil.callrecorder.recording.AppCalls
+import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
@@ -42,8 +45,11 @@ import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.audioMimeType
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.settings.isReady
@@ -94,7 +100,13 @@ fun CallDetailScreen(
     val file = playableFile(call)
     val original = originalFile(call)
     var playOriginal by rememberSaveable { mutableStateOf(false) }
-    val playing = if (playOriginal && original != null) original else file
+    var listening by rememberSaveable { mutableStateOf(Listening.BOTH) }
+    val sides = remember(file) { file?.let(viewModel::sides) }
+    val playing = when {
+        playOriginal && original != null -> original
+        sides != null && listening != Listening.BOTH -> sides[if (listening == Listening.ME) 0 else 1]
+        else -> file
+    }
     val player = rememberCallPlayer(playing)
     // Pozice se mění 4× za sekundu; věty se překreslí, jen když se změní ta aktivní.
     val active = remember(player, phrases) {
@@ -111,8 +123,17 @@ fun CallDetailScreen(
         placed = true
     }
     val lengthMs = player?.duration?.takeIf { it > 0 } ?: ((call.durationSec ?: 0) * 1000L)
-    val strip = remember(phrases, lengthMs) { conversation(phrases.map { SpeechSegment(it.startMs, it.durationMs, it.isMe) }, lengthMs) }
     val levels = remember(call.levelsCsv) { call.levelsCsv?.parseLevelsCsv().orEmpty() }
+    val fine by produceState<ChannelLevels?>(null, file) { value = file?.let { viewModel.levels(it) } }
+    val direct = call.micMode == MicMode.DIRECT
+    val strip = remember(phrases, fine, lengthMs) {
+        // U přímého záznamu ukáže, kdy kdo opravdu mluvil; věty přepisu jsou na to moc hrubé (viz speechOf).
+        val spoken = (if (direct) fine?.let(::speakingTimes) else null)?.takeIf { it.isNotEmpty() }
+            ?: phrases.map { SpeechSegment(it.startMs, it.durationMs, it.isMe) }
+        conversation(spoken, lengthMs)
+    }
+    val withoutTranscript by viewModel.withoutTranscript.collectAsStateWithLifecycle()
+    val tracks = remember(fine, levels, withoutTranscript) { if (withoutTranscript) tracks(fine, levels, direct) else null }
     var confirmDelete by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     val canTranscribe = call.status == CallStatus.RECORDED && file != null
@@ -136,11 +157,11 @@ fun CallDetailScreen(
                     if (transcriptOption != null && transcriptOption.setup == null && call.transcriptStatus != StepStatus.NONE && !transcribing && !summarizing) {
                         DropdownMenuItem({ Text(if (transcriptOption.oneShot) "Přepsat znovu v telefonu" else "Přepsat znovu") }, action(transcribe))
                     }
-                    if (phrases.isNotEmpty() && !transcribing) {
-                        if (summary != null && summaryOption != null && summaryOption.setup == null && !summarizing) {
+                    if (phrases.isNotEmpty() && !transcribing && !summarizing) {
+                        if (summary != null && summaryOption != null && summaryOption.setup == null) {
                             DropdownMenuItem({ Text(if (summaryOption.oneShot) "Shrnout znovu v telefonu" else "Shrnout znovu") }, action(summarize))
                         }
-                        if (!call.onlyMyVoice) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers(summaryReady) })
+                        if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers(summaryReady) })
                     }
                     if (file != null && original != null) {
                         DropdownMenuItem({ Text(if (playOriginal) "Přehrávat upravený zvuk" else "Přehrávat původní zvuk") }, action { playOriginal = !playOriginal })
@@ -164,7 +185,10 @@ fun CallDetailScreen(
                     CallDirection.UNKNOWN -> null
                 }
                 Text(
-                    listOfNotNull(kind, momentLabel(call.startedAt, today), friendlyDuration(call.durationSec).ifEmpty { null })
+                    listOfNotNull(
+                        listOfNotNull(kind, call.app?.let { "přes ${AppCalls.label(it)}" }).joinToString(" ").ifEmpty { null },
+                        momentLabel(call.startedAt, today), friendlyDuration(call.durationSec).ifEmpty { null },
+                    )
                         .joinToString(", ").replaceFirstChar(Char::uppercase),
                     Modifier.padding(horizontal = EDGE), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -173,13 +197,18 @@ fun CallDetailScreen(
             }
             state(
                 call, hasTranscript = phrases.isNotEmpty(), hasSummary = summary != null,
+                transcribes = settings?.transcriptMode != StepMode.OFF, summarizes = settings?.summaryMode != StepMode.OFF,
                 transcriptOption = transcriptOption, summaryOption = summaryOption, onSettings = onSettings,
                 onTranscribe = transcribe, onSummarize = summarize,
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
             )
             summary?.let { summary(it) }
             tasks(tasks, call.who, today, onCalendar = { context.addToCalendar(it, call.who, call.startedAt) }) { id, done -> viewModel.setTaskDone(id, done) }
-            transcript(phrases, call.who, active) { player?.playFrom(it) }
+            transcript(phrases, call.who, active, knowsSpeakers = speakersKnown(phrases, call.micMode)) { player?.playFrom(it) }
+            if (tracks != null && player != null && call.status == CallStatus.RECORDED) trackRows(
+                tracks, call.who, if (sides == null) null else listening, position = { player.position },
+                onListen = { playOriginal = false; listening = it },
+            ) { player.playFrom(it) }
         }
     }
     if (showInfo) AlertDialog(
