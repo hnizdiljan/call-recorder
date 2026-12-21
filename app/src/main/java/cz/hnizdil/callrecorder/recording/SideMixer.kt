@@ -35,9 +35,9 @@ object SideMixer {
     }
 
     /** Jen jedna strana ([channel]), druhá v ní není slyšet. */
-    fun prepareSide(wav: File, channel: Int, analysis: Analysis = analyze(wav)): () -> PcmSource = prepare(wav, channel..channel, analysis)
+    fun prepareSide(wav: File, channel: Int, analysis: Analysis): () -> PcmSource = prepare(wav, channel..channel, analysis)
 
-    fun prepare(wav: File, analysis: Analysis = analyze(wav)): () -> PcmSource = prepare(wav, 0..1, analysis)
+    fun prepare(wav: File, analysis: Analysis): () -> PcmSource = prepare(wav, 0..1, analysis)
 
     private fun prepare(wav: File, sides: IntRange, analysis: Analysis): () -> PcmSource =
         { Mixed(WavSource(wav), analysis.gains, analysis.block, sides) }

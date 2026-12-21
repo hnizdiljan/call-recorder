@@ -135,10 +135,10 @@ class LocalTranscriber(
     }
 }
 
-/** Desetinné gigabajty: „2,1 GB“. */
 /** Na desetiny GB, jak je ukazuje [gigabytes]. */
 internal fun shown(bytes: Long): Long = (bytes + 50_000_000) / 100_000_000 * 100_000_000
 
+/** Desetinné gigabajty: „2,1 GB“. */
 fun gigabytes(bytes: Long): String = String.format(Locale.forLanguageTag("cs"), "%.1f GB", bytes / 1e9)
 
 /** Zvuk pro přepis: hlasitost rámců a čtení úseků. */

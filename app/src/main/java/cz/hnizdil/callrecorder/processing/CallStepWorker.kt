@@ -91,13 +91,18 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(
     override fun step(container: AppContainer) = container.transcription
 }
 
-/** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. */
-class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
-    override fun step(container: AppContainer) = container.transcription.inPhone
+/** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. Služba podle nastavení. */
+open class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
+    override fun step(container: AppContainer): CallStep = container.transcription
 
     override suspend fun beforeStep() {
         runCatching { setForeground(applicationContext.foreground(7_002, "Přepisuje se hovor v telefonu", processing = true)) }
     }
+}
+
+/** Ruční pokus o přepis v telefonu, i když se jinak přepisuje jinde. */
+class TrialTranscribeWorker(ctx: Context, params: WorkerParameters) : LocalTranscribeWorker(ctx, params) {
+    override fun step(container: AppContainer): CallStep = container.transcription.inPhone
 }
 
 class SummarizeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {

@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -65,6 +66,8 @@ class TranscriptionProcessorTest {
     private val queuedLocally = mutableListOf<Long>()
     /** Zařazené do fronty v telefonu s čekáním na nabíječku. */
     private val queuedForCharger = mutableListOf<Long>()
+    /** Ruční pokusy o přepis v telefonu. */
+    private val trials = mutableListOf<Long>()
     private var modelReady = true
     private val sentToGemini = mutableListOf<String>()
     private var sentPhrases = emptyList<String>()
@@ -84,7 +87,8 @@ class TranscriptionProcessorTest {
             localReady = { it == "parakeet-ultra" && modelReady },
             localScheduler = { id, _ -> queuedLocally += id },
             chargingScheduler = { id, _ -> queuedLocally += id; queuedForCharger += id },
-            waitsInPhone = { it in queuedLocally },
+            trialScheduler = { id, _ -> queuedLocally += id; trials += id },
+            hasWork = { it in queuedLocally },
         )
     }
 
@@ -613,6 +617,53 @@ class TranscriptionProcessorTest {
         processor.requestInPhone(trial)
         assertEquals(listOf(waits, now, trial), queuedLocally)
         assertEquals(listOf(waits), queuedForCharger)
+        assertEquals(listOf(trial), trials)
+    }
+
+    /**
+     * Hovory čekající na nabíječku po přepnutí na Azure nezůstanou viset ve frontě telefonu: přeřadí se do fronty
+     * zvolené služby (tatáž úloha hovoru, takže tu starou nahradí).
+     */
+    @Test
+    fun queuedCallsFollowServiceSwitch() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.request(id)
+        azure.update { it.copy(transcriptService = TranscriptService.AZURE, endpoint = "https://a.cognitiveservices.azure.com", key = "klic") }
+        processor.reroute()
+        assertEquals(listOf(id to true), enqueued)
+    }
+
+    /** Čekající přepis v telefonu se po vypnutí volby „jen při nabíjení“ zařadí znovu, už bez čekání. */
+    @Test
+    fun queuedCallsFollowChargingSwitch() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.request(id)
+        azure.update { it.copy(inPhoneWhenCharging = false) }
+        processor.reroute()
+        assertEquals(listOf(id, id), queuedLocally)
+        assertEquals(listOf(id), queuedForCharger)
+    }
+
+    /** Hovor čekající, až model uvolní jiný hovor, není „rozběhnutý“: pád při tom prvním ho neoznačí jako spadlý. */
+    @Test
+    fun waitingForModelStaysQueued() = kotlinx.coroutines.runBlocking {
+        useLocal()
+        val first = insertCall()
+        val second = insertCall()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        answer = { release.await(); listOf(TranscribedPhrase(null, 0, 500, "Dobrý den.")) }
+        transcripts.setStatus(first, StepStatus.QUEUED, null)
+        transcripts.setStatus(second, StepStatus.QUEUED, null)
+        val a = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(first) }
+        while (call(first).transcriptStatus != StepStatus.RUNNING) kotlinx.coroutines.delay(10)
+        val b = launch(kotlinx.coroutines.Dispatchers.Default) { processor.run(second) }
+        kotlinx.coroutines.delay(200)
+        assertEquals(StepStatus.QUEUED, call(second).transcriptStatus)
+        release.complete(Unit)
+        a.join(); b.join()
+        assertEquals(StepStatus.DONE, call(second).transcriptStatus)
     }
 
     /** Pokusné tlačítko: hovor se přepíše v telefonu, i když jinak přepisuje Azure. */

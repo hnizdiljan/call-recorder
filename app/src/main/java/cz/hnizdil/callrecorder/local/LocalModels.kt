@@ -87,3 +87,14 @@ object LocalModels {
 
 private const val WHISPER_REPO = "onnx-community/whisper-large-v3-turbo"
 private const val WHISPER_REV = "360ebcde2559d60bb474678be3c1de9ef347d01a"
+
+/** Přepis v telefonu modelem s časy slov: mluvčí pozná ze společné nahrávky podle hlasitosti stran. */
+val cz.hnizdil.callrecorder.settings.AzureSettings.timesWordsInPhone: Boolean
+    get() = transcribesLocally && LocalModels.byId(localModel)?.timesWords == true
+
+/**
+ * Převádět strany přímého záznamu zvlášť: pro přepis po stranách, nebo k poslechu jedné strany, když se jen nahrává.
+ * Model s časy slov je nepotřebuje, dvě kódování navíc po každém hovoru by jen ubírala baterii.
+ */
+val cz.hnizdil.callrecorder.settings.AzureSettings.encodesSides: Boolean
+    get() = !transcribes || splitSides && !timesWordsInPhone

@@ -71,13 +71,25 @@ import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.importAzureSettings
 import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
+import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
+import cz.hnizdil.callrecorder.local.encodesSides
+import cz.hnizdil.callrecorder.data.StepStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 
-/** Fronta přepisů v telefonu. */
-private const val IN_PHONE = "transcribe-local"
+/**
+ * Fronta přepisů: v telefonu i ve službě má hovor jedinou úlohu, takže přeřazení tu starou nahradí. Do verze 0.9.0
+ * měl přepis v telefonu vlastní frontu [LEGACY_IN_PHONE].
+ */
+private const val TRANSCRIBE = "transcribe"
+private const val LEGACY_IN_PHONE = "transcribe-local"
 
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
 class AppContainer(val context: Context) {
@@ -98,8 +110,7 @@ class AppContainer(val context: Context) {
         RecordingFinalizer(
             callDao, storage, AacEncoder(), FlacEncoder(), AndroidCallInfoProvider(context), notifications, contactRules::ruleFor, contactRules::any,
             sideEncoder = AacEncoder(32_000),
-            // Bez přepisu slouží strany k poslechu jen jedné z nich.
-            splitSides = { azureStore.current().let { it.splitSides || !it.transcribes } },
+            splitSides = { azureStore.current().encodesSides },
         )
     }
     val azureStore: AzureSettingsStore by lazy { DataStoreAzureSettingsStore(context, KeystoreSecretCipher()) }
@@ -127,13 +138,20 @@ class AppContainer(val context: Context) {
     val transcription: TranscriptionProcessor by lazy {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
-            CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
+            CallStepWorker.scheduler<TranscribeWorker>(context, TRANSCRIBE),
             CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
             local = local, localReady = modelStore::isReady,
-            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false),
-            chargingScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, IN_PHONE, needsNetwork = false, charging = true),
-            waitsInPhone = { CallStepWorker.isWaiting(context, IN_PHONE, it) },
-        )
+            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
+            chargingScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false, charging = true),
+            trialScheduler = CallStepWorker.scheduler<TrialTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
+            hasWork = { CallStepWorker.isWaiting(context, TRANSCRIBE, it) },
+        ).also { processor ->
+            // Změna služby nebo volby nabíjení přeřadí čekající přepisy; jinak by třeba dál čekaly na nabíječku.
+            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+                azureStore.settings.map { it.transcriptService to it.inPhoneWhenCharging }.distinctUntilChanged().drop(1)
+                    .collect { runCatching { processor.reroute() } }
+            }
+        }
     }
     val summaries: SummaryProcessor by lazy {
         SummaryProcessor(
@@ -176,6 +194,8 @@ class AppContainer(val context: Context) {
 
     /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha. */
     suspend fun recoverProcessing() {
+        val work = WorkManager.getInstance(context)
+        database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { work.cancelUniqueWork("$LEGACY_IN_PHONE-$it") }
         transcription.recover()
         summaries.recover()
         backup.recover()

@@ -106,7 +106,7 @@ class PhoneDebuggingSwitch(private val context: Context) : DebuggingSwitch {
     private fun global(name: String) = runCatching { Settings.Global.getString(context.contentResolver, name)?.toIntOrNull() }.getOrNull()
 
     override val developerOn
-        get() = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 }.getOrDefault(false)
+        get() = global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == 1
 
     override val pairingExpires
         get() = runCatching { Settings.Global.getLong(context.contentResolver, PAIRING_LIMIT, -1) != 0L }.getOrDefault(true)
