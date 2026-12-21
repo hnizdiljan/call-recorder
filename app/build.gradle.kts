@@ -41,9 +41,20 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        localeFilters += listOf("cs")
+    }
+
     packaging {
         // Knihovny v APK komprimované: stahuje se o polovinu méně, systém je při instalaci rozbalí.
         jniLibs.useLegacyPackaging = true
+        resources {
+            excludes += setOf(
+                "DebugProbesKt.bin",
+                "META-INF/*.kotlin_module",
+                "META-INF/versions/9/previous-compilation-data.bin",
+            )
+        }
     }
 
     testOptions {
@@ -55,6 +66,10 @@ android {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 
 dependencies {
@@ -71,6 +86,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)

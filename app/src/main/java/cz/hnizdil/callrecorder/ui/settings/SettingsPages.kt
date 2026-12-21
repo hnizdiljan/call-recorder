@@ -19,11 +19,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +69,8 @@ import cz.hnizdil.callrecorder.ui.setup.SetupChecker
 import cz.hnizdil.callrecorder.ui.setup.SetupItem
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -266,6 +270,25 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
     // Odchod ze stránky nesmí zahodit poslední písmeno.
     fun save(change: (AzureSettings) -> AzureSettings) = scope.launch { withContext(NonCancellable) { store.update(change) } }
     var name by rememberSaveable { mutableStateOf(settings.userName) }
+    var lastSavedName by remember { mutableStateOf(settings.userName) }
+    val pendingName by rememberUpdatedState(name.trim())
+    LaunchedEffect(pendingName) {
+        if (pendingName == lastSavedName) return@LaunchedEffect
+        delay(NAME_SAVE_DEBOUNCE_MS)
+        lastSavedName = pendingName
+        withContext(NonCancellable) { store.update { it.copy(userName = pendingName) } }
+    }
+    LaunchedEffect(Unit) {
+        try {
+            awaitCancellation()
+        } finally {
+            if (pendingName != lastSavedName) {
+                val toSave = pendingName
+                lastSavedName = toSave
+                withContext(NonCancellable) { store.update { it.copy(userName = toSave) } }
+            }
+        }
+    }
     var word by rememberSaveable { mutableStateOf("") }
     fun add() {
         val added = word.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -274,10 +297,17 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
     }
     FormPage("Moje jméno a slovník", onBack) {
         OutlinedTextField(
-            name, { text -> name = text; save { it.copy(userName = text.trim()) } },
+            name, { name = it },
             Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), label = { Text("Moje jméno") }, singleLine = true,
             supportingText = { Text("Shrnutí pak pozná, kdy se mluví o vás, a přepis jméno nezkomolí.") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (pendingName != lastSavedName) {
+                    val toSave = pendingName
+                    lastSavedName = toSave
+                    save { it.copy(userName = toSave) }
+                }
+            }),
         )
         SectionTitle("Slovník")
         Explanation("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují.")
@@ -298,3 +328,5 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
         }
     }
 }
+
+private const val NAME_SAVE_DEBOUNCE_MS = 400L

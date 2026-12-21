@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.backup
 
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -52,5 +53,28 @@ class DriveClientTest {
     fun unreadableAnswerIsTemporary() {
         drive.intercept = { MockResponse.Builder().body("<html>").build() }
         assertThrows(ServiceException.Temporary::class.java) { runBlocking { client.find("token", mapOf("a" to "b")) } }
+    }
+
+    @Test
+    fun invalidFileIdIsRejected() {
+        for (bad in listOf("../foo", "a/b", "", "a?b=c", "a#b")) {
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { client.readText("token", bad) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { client.download("token", bad, File("unused")) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { client.target("token", bad) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { client.move("token", bad, "parent") } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { client.replaceContent("token", bad, "x".toRequestBody()) } }
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun uploadAddressWithDifferentPortIsRefused() {
+        val otherPort = if (server.port == 65535) server.port - 1 else server.port + 1
+        val wrongPortUrl = server.url("/upload").newBuilder().port(otherPort).build().toString()
+        drive.intercept = { MockResponse.Builder().addHeader("Location", wrongPortUrl).build() }
+        assertThrows(ServiceException.Temporary::class.java) {
+            runBlocking { client.create("token", "a", "text/plain", null, mapOf("a" to "b"), "x".toRequestBody()) }
+        }
+        assertEquals(1, server.requestCount)
     }
 }

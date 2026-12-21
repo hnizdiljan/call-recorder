@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -84,6 +85,18 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     /** Obrazovka, kterou má otevřít klepnutí na upozornění. */
     private val pendingRoute = mutableStateOf<String?>(null)
+    private var lockEnabled = false
+    private var secureScreens = 0
+
+    private fun updateSecureFlag() {
+        if (lockEnabled || secureScreens > 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private fun setScreenSecure(secure: Boolean) {
+        secureScreens = (secureScreens + if (secure) 1 else -1).coerceAtLeast(0)
+        updateSecureFlag()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,7 +110,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(Dispatchers.IO) { runCatching { container.recoverProcessing() } }
         }
         setContent {
-            AppTheme { Locked(container) { App(container, pendingRoute) } }
+            AppTheme { Locked(container) { App(container, pendingRoute, ::setScreenSecure) } }
         }
     }
 
@@ -117,8 +130,12 @@ class MainActivity : ComponentActivity() {
     private fun Locked(container: AppContainer, content: @Composable () -> Unit) {
         val settings = container.appSettings.settings.collectAsStateWithLifecycle(null).value ?: return
         val screens = rememberSaveableStateHolder()
-        // V přehledu spuštěných aplikací by jinak zůstal náhled přepisu.
-        LaunchedEffect(settings.locked) { setRecentsScreenshotEnabled(!settings.locked) }
+        // V přehledu spuštěných aplikací ani na snímku obrazovky by jinak zůstal přepis.
+        LaunchedEffect(settings.locked) {
+            setRecentsScreenshotEnabled(!settings.locked)
+            lockEnabled = settings.locked
+            updateSecureFlag()
+        }
         if (settings.locked && !container.lock.unlocked) {
             LockScreen {
                 // Bez zámku telefonu není čím uživatele ověřit; zrušit ho smí jen ten, kdo ho zná.
@@ -167,7 +184,7 @@ private enum class TopLevel(val route: String, val label: String, val icon: Imag
 }
 
 @Composable
-private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
+private fun App(container: AppContainer, pendingRoute: MutableState<String?>, onSecure: (Boolean) -> Unit) {
     val nav = rememberNavController()
     val pending by pendingRoute
     LaunchedEffect(pending) {
@@ -263,6 +280,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     container.azureStore,
                     check = { withContext(Dispatchers.IO) { checkConnection(container.transcriber, container.summarizer, it, container.context.cacheDir) } },
                     ::back,
+                    onSecure = onSecure,
                 )
             }
             composable(SettingsPage.GEMINI.route) {
@@ -270,6 +288,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     container.azureStore,
                     check = { withContext(Dispatchers.IO) { checkTranscriber(container.gemini, it, container.context.cacheDir) } },
                     ::back,
+                    onSecure = onSecure,
                 )
             }
             composable(SettingsPage.BACKUP.route) {

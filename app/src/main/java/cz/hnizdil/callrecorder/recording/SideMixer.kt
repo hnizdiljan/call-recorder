@@ -72,19 +72,41 @@ object SideMixer {
         val speech = BooleanArray(power.size) { i ->
             SpeechAnalysis.levelDb(power, i) > noise[i] + SpeechAnalysis.SPEECH_ABOVE_NOISE_DB
         }
-        val spoken = power.indices.filter { speech[it] }
-        val level = if (spoken.isEmpty()) SPEECH_DB else SpeechAnalysis.db(spoken.sumOf { power[it].toDouble() } / spoken.size)
+        var spokenSum = 0.0
+        var spokenCount = 0
+        for (i in power.indices) {
+            if (speech[i]) {
+                spokenSum += power[i].toDouble()
+                spokenCount++
+            }
+        }
+        val level = if (spokenCount == 0) SPEECH_DB else SpeechAnalysis.db(spokenSum / spokenCount)
         val base = SpeechAnalysis.linear((SPEECH_DB - level).coerceIn(MAX_CUT_DB, MAX_BOOST_DB))
         if (power.isEmpty()) return power
-        return SpeechAnalysis.smooth(
-            FloatArray(power.size) { i ->
-                val open = (max(0, i - MARGIN_BLOCKS)..min(power.size - 1, i + MARGIN_BLOCKS)).any { speech[it] }
-                if (open) base else base * SILENT_SIDE
-            },
-        )
+        val silent = base * SILENT_SIDE
+        val rawGain = FloatArray(power.size)
+        var activeSpeech = 0
+        for (j in 0 until min(power.size, MARGIN_BLOCKS)) {
+            if (speech[j]) activeSpeech++
+        }
+        for (i in power.indices) {
+            val addIdx = i + MARGIN_BLOCKS
+            if (addIdx < power.size && speech[addIdx]) activeSpeech++
+            val removeIdx = i - MARGIN_BLOCKS - 1
+            if (removeIdx >= 0 && speech[removeIdx]) activeSpeech--
+            rawGain[i] = if (activeSpeech > 0) base else silent
+        }
+        return SpeechAnalysis.smooth(rawGain)
     }
 
-    private class Mixed(private val source: PcmSource, private val gains: List<FloatArray>, private val block: Int, private val sides: IntRange) : PcmSource {
+    private class Mixed(
+        private val source: PcmSource,
+        private val gains: List<FloatArray>,
+        private val block: Int,
+        sides: IntRange,
+    ) : PcmSource {
+        private val firstSide = sides.first
+        private val lastSide = sides.last
         override val sampleRate get() = source.sampleRate
         override val channels get() = 1
         private var raw = ShortArray(0)
@@ -99,7 +121,7 @@ object SideMixer {
                 val i = at.toInt()
                 val next = min(i + 1, last)
                 var sum = 0.0
-                for (c in sides) sum += raw[2 * f + c] * (gains[c][i] + (gains[c][next] - gains[c][i]) * (at - i))
+                for (c in firstSide..lastSide) sum += raw[2 * f + c] * (gains[c][i] + (gains[c][next] - gains[c][i]) * (at - i))
                 buf[f] = sum.roundToInt().coerceIn(-32768, 32767).toShort()
             }
             return frames

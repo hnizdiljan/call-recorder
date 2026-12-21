@@ -20,7 +20,10 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
         for (range in ranges) {
             val from = (range.first / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
             val to = ((range.last + BLOCK_MS - 1) / BLOCK_MS).coerceIn(0, blocks.toLong()).toInt()
-            for (b in from until to) sum += 10.0.pow(data[b * channels + channel] / 10.0)
+            for (b in from until to) {
+                val db = data[b * channels + channel].toInt()
+                sum += if (db <= 0) DB_TO_POWER[db + 128] else 10.0.pow(db / 10.0)
+            }
             count += maxOf(0, to - from)
         }
         return if (count == 0) null else SpeechAnalysis.db(sum / count)
@@ -70,13 +73,29 @@ class ChannelLevels private constructor(val channels: Int, private val data: Byt
     fun percentileDb(channel: Int, share: Double): Double {
         val blocks = data.size / channels
         if (blocks == 0) return SpeechAnalysis.db(0.0)
-        return ByteArray(blocks) { data[it * channels + channel] }.apply { sort() }[((blocks - 1) * share).toInt()].toDouble()
+        val counts = IntArray(129)
+        var hasPositive = false
+        for (b in 0 until blocks) {
+            val db = data[b * channels + channel].toInt()
+            if (db <= 0) counts[db + 128]++ else hasPositive = true
+        }
+        val target = ((blocks - 1) * share).toInt()
+        if (hasPositive) {
+            return ByteArray(blocks) { data[it * channels + channel] }.apply { sort() }[target].toDouble()
+        }
+        var seen = 0
+        for (bin in counts.indices) {
+            seen += counts[bin]
+            if (seen > target) return (bin - 128).toDouble()
+        }
+        return 0.0
     }
 
     fun write(file: File) = file.writeBytes(byteArrayOf(channels.toByte()) + data)
 
     companion object {
         const val BLOCK_MS = 100
+        private val DB_TO_POWER = DoubleArray(129) { 10.0.pow((it - 128) / 10.0) }
 
         fun measure(wav: File): ChannelLevels = WavSource(wav).use { source ->
             val channels = source.channels

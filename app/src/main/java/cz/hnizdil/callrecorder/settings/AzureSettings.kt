@@ -83,6 +83,9 @@ class DataStoreAzureSettingsStore(
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         ) { context.preferencesDataStoreFile(name) }
 
+    private val keyCache = SecretCache()
+    private val geminiKeyCache = SecretCache()
+
     /** Klíče dešifruje Keystore, to na hlavní vlákno nepatří. */
     override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.Default)
 
@@ -110,8 +113,8 @@ class DataStoreAzureSettingsStore(
         val defaults = AzureSettings()
         return AzureSettings(
             endpoint = this[ENDPOINT] ?: defaults.endpoint,
-            key = this[KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.key,
-            geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.geminiKey,
+            key = keyCache.decrypt(this[KEY], cipher).ifEmpty { defaults.key },
+            geminiKey = geminiKeyCache.decrypt(this[GEMINI_KEY], cipher).ifEmpty { defaults.geminiKey },
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
@@ -121,6 +124,28 @@ class DataStoreAzureSettingsStore(
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
+    }
+
+    /** Drží poslední dešifrovaný text pro nezměněnou šifru, ať se Keystore nevolá při každém čtení nebo úpravě jiného pole. */
+    private class SecretCache {
+        @Volatile private var entry: Pair<String, String>? = null
+
+        fun decrypt(stored: String?, cipher: SecretCipher): String {
+            if (stored.isNullOrEmpty()) {
+                if (entry != null) entry = null
+                return ""
+            }
+            entry?.let { (ciphertext, plain) -> if (ciphertext == stored) return plain }
+            return synchronized(this) {
+                entry?.let { (ciphertext, plain) -> if (ciphertext == stored) return plain }
+                val plain = cipher.decrypt(stored) ?: run {
+                    entry = null
+                    return ""
+                }
+                entry = stored to plain
+                plain
+            }
+        }
     }
 
     private companion object {

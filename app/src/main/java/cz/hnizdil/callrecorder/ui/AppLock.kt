@@ -23,8 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import java.util.WeakHashMap
 
 /** Je aplikace odemčená? Krátké odskočení jinam ji nezamkne. */
 class AppLock(private val clock: () -> Long = SystemClock::elapsedRealtime) {
@@ -52,17 +55,71 @@ class AppLock(private val clock: () -> Long = SystemClock::elapsedRealtime) {
     }
 }
 
-/** Má telefon vůbec nějaký zámek? */
+internal const val ALLOWED_AUTHENTICATORS = Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
+
+/** Hlídá právě běžící ověření, aby se starý signál při novém pokusu nebo zničení aktivity zrušil. */
+internal class AuthSession<T : Any>(private val onCancel: (T) -> Unit) {
+    private var current: T? = null
+    private var cleanup: (() -> Unit)? = null
+
+    fun start(signal: T, onEnd: () -> Unit = {}): T {
+        cancel()
+        current = signal
+        cleanup = onEnd
+        return signal
+    }
+
+    fun finish(signal: T) {
+        if (current !== signal) return
+        current = null
+        cleanup?.invoke()
+        cleanup = null
+    }
+
+    fun cancel() {
+        val signal = current ?: return
+        current = null
+        cleanup?.invoke()
+        cleanup = null
+        onCancel(signal)
+    }
+}
+
+private val activeAuth = WeakHashMap<Activity, AuthSession<CancellationSignal>>()
+
+/** Má telefon vůbec nějaký zámek? Dočasně nedostupný otisk se nepočítá jako „nemá“, aplikace by se pak otevřela bez ověření. */
 val Activity.hasScreenLock: Boolean get() = getSystemService(KeyguardManager::class.java).isDeviceSecure
 
 /** Ověří uživatele otiskem, obličejem nebo zámkem telefonu. */
 fun Activity.confirmOwner(title: String, onConfirmed: () -> Unit) {
+    val lifecycle = (this as? LifecycleOwner)?.lifecycle
+    if (isFinishing || isDestroyed || lifecycle?.currentState == Lifecycle.State.DESTROYED) return
+    val session = activeAuth.getOrPut(this) { AuthSession(CancellationSignal::cancel) }
+    var observer: LifecycleEventObserver? = null
+    val signal = session.start(CancellationSignal()) {
+        observer?.let { lifecycle?.removeObserver(it) }
+    }
+    if (lifecycle != null) {
+        observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY || (event == Lifecycle.Event.ON_STOP && isFinishing)) {
+                session.cancel()
+            }
+        }
+        lifecycle.addObserver(observer)
+    }
     BiometricPrompt.Builder(this).setTitle(title)
-        .setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL).build()
+        .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS).build()
         .authenticate(
-            CancellationSignal(), mainExecutor,
+            signal, mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onConfirmed()
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    session.finish(signal)
+                    onConfirmed()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    session.finish(signal)
+                }
             },
         )
 }

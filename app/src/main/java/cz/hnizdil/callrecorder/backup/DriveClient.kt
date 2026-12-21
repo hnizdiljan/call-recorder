@@ -85,7 +85,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file))
     }
 
-    private fun content(id: String) = url("drive/v3/files/$id") { addQueryParameter("alt", "media") }
+    private fun content(id: String) = url("drive/v3/files", id) { addQueryParameter("alt", "media") }
 
     /** Založí složku a vrátí její id. */
     suspend fun createFolder(token: String, name: String, parent: String?, tags: Map<String, String>): String {
@@ -95,14 +95,14 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
 
     /** Podrobnosti o složce, kterou uživatel vybral v okně Googlu. */
     suspend fun target(token: String, id: String): DriveTarget =
-        send(token, url("drive/v3/files/$id") { addQueryParameter("fields", "id,name,mimeType,appProperties,capabilities(canAddChildren)") }, refused = NOT_USABLE)
+        send(token, url("drive/v3/files", id) { addQueryParameter("fields", "id,name,mimeType,appProperties,capabilities(canAddChildren)") }, refused = NOT_USABLE)
             .read(DriveTarget.serializer())
 
     /** Přesune složku i s obsahem do [parent]; když už tam je, nic nedělá. */
     suspend fun move(token: String, id: String, parent: String) {
-        val old = send(token, url("drive/v3/files/$id") { addQueryParameter("fields", "parents") }).read(Parents.serializer()).parents
+        val old = send(token, url("drive/v3/files", id) { addQueryParameter("fields", "parents") }).read(Parents.serializer()).parents
         if (old == listOf(parent)) return
-        val target = url("drive/v3/files/$id") {
+        val target = url("drive/v3/files", id) {
             addQueryParameter("addParents", parent)
             if (old.isNotEmpty()) addQueryParameter("removeParents", old.joinToString(","))
             addQueryParameter("fields", "id")
@@ -112,16 +112,16 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
 
     /** Soubor se na Disku objeví až po nahrání celého obsahu. */
     suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody) =
-        upload(token, "upload/drive/v3/files", "POST", metadata(name, mime, parent, tags), content)
+        upload(token, "upload/drive/v3/files", null, "POST", metadata(name, mime, parent, tags), content)
 
     /** Přepíše obsah souboru; jméno i umístění, které mohl uživatel změnit, zůstanou. */
     suspend fun replaceContent(token: String, id: String, content: RequestBody) =
-        upload(token, "upload/drive/v3/files/$id", "PATCH", "{}".toRequestBody(JSON_TYPE), content)
+        upload(token, "upload/drive/v3/files", id, "PATCH", "{}".toRequestBody(JSON_TYPE), content)
 
-    private suspend fun upload(token: String, path: String, method: String, metadata: RequestBody, content: RequestBody) {
-        val started = send(token, url(path) { addQueryParameter("uploadType", "resumable") }, method, metadata)
+    private suspend fun upload(token: String, path: String, id: String?, method: String, metadata: RequestBody, content: RequestBody) {
+        val started = send(token, url(path, id) { addQueryParameter("uploadType", "resumable") }, method, metadata)
         val target = started.location?.toHttpUrlOrNull()
-        if (target == null || target.host != base.host || target.scheme != base.scheme) {
+        if (target == null || target.host != base.host || target.scheme != base.scheme || target.port != base.port) {
             throw ServiceException.Temporary("Google Disk nepřijal začátek nahrávání")
         }
         // Adresa nahrávání je sama jednorázovým klíčem, token už nepotřebuje.
@@ -153,7 +153,16 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         throw ServiceException.Temporary("Google Disk vrátil nečitelnou odpověď")
     }
 
-    private fun url(path: String, build: HttpUrl.Builder.() -> Unit) = base.newBuilder().addPathSegments(path).apply(build).build()
+    private fun url(path: String, id: String? = null, configure: HttpUrl.Builder.() -> Unit) =
+        base.newBuilder().addPathSegments(path).apply {
+            if (id != null) addPathSegment(validId(id))
+            configure()
+        }.build()
+
+    private fun validId(id: String): String {
+        require(FILE_ID.matches(id)) { "Neplatné ID souboru na Google Disku" }
+        return id
+    }
 
     private fun metadata(name: String, mime: String, parent: String?, tags: Map<String, String>) =
         JSON.encodeToString(Metadata(name, mime, parent?.let(::listOf), tags)).toRequestBody(JSON_TYPE)
@@ -170,6 +179,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
     companion object {
         const val FOLDER_TYPE = "application/vnd.google-apps.folder"
         private const val NOT_USABLE = "Do této složky nejde zálohovat, vyberte jinou na svém Disku"
+        private val FILE_ID = Regex("^[A-Za-z0-9_-]+$")
         private val JSON = Json { ignoreUnknownKeys = true; explicitNulls = false }
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }

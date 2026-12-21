@@ -74,4 +74,35 @@ class SideTranscriptsTest {
         assertEquals(listOf(long), LongPhrases.bySpeech(long, emptyList()))
         assertEquals(listOf(long), LongPhrases.bySpeech(long, listOf(0L..500L)))
     }
+
+    @Test
+    fun unsortedAndLongOverlappingPhrasesDeduplicateEchoesCorrectly() {
+        val recording = levels(
+            -88 to -88, // 0s: ticho kvůli p10
+            -25 to -30, // 1s: uživatel mluví, na druhé straně ozvěna
+            -25 to -30, // 2s: uživatel pokračuje
+            -40 to -14, // 3s: mluví druhá strana, u uživatele ozvěna
+            -25 to -14, // 4s: oba mluví rozdílné věci
+            -25 to -14, // 5s
+        )
+        val mine = listOf(
+            phrase("Potvrzuji zítřejší termín.", 3_000, 1_000), // ozvěna druhé strany
+            phrase("Mám dotaz ohledně faktury.", 1_000, 1_500), // skutečná věta uživatele
+            phrase("Rozumím.", 4_500, 500),
+        )
+        val others = listOf(
+            phrase("Potvrzuji zítřejší termín.", 3_000, 1_000), // skutečná věta druhé strany
+            phrase("Dlouhé vysvětlení k celé situaci.", 1_000, 4_000), // překrývá všechny věty uživatele
+            phrase("Mám dotaz ohledně faktury.", 1_200, 1_000), // ozvěna uživatele
+        )
+        assertEquals(
+            listOf(
+                0 to "Mám dotaz ohledně faktury.",
+                1 to "Dlouhé vysvětlení k celé situaci.",
+                1 to "Potvrzuji zítřejší termín.",
+                0 to "Rozumím.",
+            ),
+            merged(mine, others, recording),
+        )
+    }
 }

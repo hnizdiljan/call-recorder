@@ -269,7 +269,12 @@ class TranscriptionProcessor(
     }
 
     /** [fromOriginal]: služba přečetla až původní zvuk, ne upravenou nahrávku. [bySides]: mluvčí je strana hovoru. */
-    private class Heard(val phrases: List<TranscribedPhrase>, val fromOriginal: Boolean = false, val bySides: Boolean = false)
+    private class Heard(
+        val phrases: List<TranscribedPhrase>,
+        val fromOriginal: Boolean = false,
+        val bySides: Boolean = false,
+        val levels: ChannelLevels? = null,
+    )
 
     private suspend fun transcribe(call: CallEntity, audio: File, settings: AzureSettings): Heard {
         val vocabulary = (listOfNotNull(call.contactName, settings.userName.ifBlank { null }) + settings.vocabulary).distinct()
@@ -326,7 +331,8 @@ class TranscriptionProcessor(
         if (errors.any { it is ServiceException.BadAudio || it is ServiceException.Rejected }) return null
         errors.firstOrNull()?.let { throw it }
         val (mine, others) = results.map { it.getOrThrow() }
-        return Heard(SideTranscripts.merge(mine, others, ChannelLevels.read(storage.levelsFor(audio))), bySides = true)
+        val levels = ChannelLevels.read(storage.levelsFor(audio))
+        return Heard(SideTranscripts.merge(mine, others, levels), bySides = true, levels = levels)
     }
 
     /**
@@ -336,13 +342,15 @@ class TranscriptionProcessor(
      */
     private suspend fun save(call: CallEntity, audio: File, heard: Heard, keepOriginal: Boolean, summarize: Boolean) {
         val phrases = heard.phrases
-        val levels = ChannelLevels.read(storage.levelsFor(audio))
-        val mine = SpeakerSides.mySpeakers(phrases, levels, call.direction, call.headsetWarning, call.onlyMyVoice)
-        val isMine = when {
-            heard.bySides -> phrases.map { it.speaker == SideTranscripts.ME }
-            call.micMode == MicMode.DIRECT -> SpeakerSides.mineByChannel(phrases, levels)
-            else -> null
-        } ?: phrases.map { it.speaker in mine }
+        val isMine = if (heard.bySides) {
+            phrases.map { it.speaker == SideTranscripts.ME }
+        } else {
+            val levels = heard.levels ?: ChannelLevels.read(storage.levelsFor(audio))
+            val byChannel = if (call.micMode == MicMode.DIRECT) SpeakerSides.mineByChannel(phrases, levels) else null
+            byChannel ?: SpeakerSides.mySpeakers(phrases, levels, call.direction, call.headsetWarning, call.onlyMyVoice).let { mine ->
+                phrases.map { it.speaker in mine }
+            }
+        }
         val saved = transcripts.replace(
             call.id,
             phrases.mapIndexed { i, it ->

@@ -87,8 +87,14 @@ fun PrivacyPage(container: AppContainer, onBack: () -> Unit) {
     }
     FormPage("Soukromí", onBack) {
         SwitchRow("Zamykat aplikaci", "Otevře ji jen váš otisk, obličej nebo zámek telefonu.", settings.locked) { on ->
+            problem = null
             when {
-                !on -> save { it.copy(locked = false) }
+                !on -> when {
+                    activity == null -> Unit
+                    // Bez zámku telefonu není čím uživatele ověřit; jinak musí vypnutí potvrdit vlastník.
+                    activity.hasScreenLock -> activity.confirmOwner("Vypnout zámek Call Recorderu") { save { it.copy(locked = false) } }
+                    else -> save { it.copy(locked = false) }
+                }
                 activity?.hasScreenLock != true -> problem = "Nejdřív si v telefonu nastavte zámek obrazovky."
                 // Ověření předem: kdo se neověří teď, nedostal by se do aplikace ani potom.
                 else -> activity.confirmOwner("Zamykat Call Recorder") { container.lock.unlock(); save { it.copy(locked = true) } }

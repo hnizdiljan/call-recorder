@@ -486,6 +486,8 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(false to "Přijedete?", true to "Ano.", false to "Dobře."), texts(id))
         assertEquals(setOf("a.me.m4a", "a.other.m4a"), sentFiles.toSet())
         assertNull("původní zvuk už není potřeba", call(id).originalPath)
+        // Nový přepis jinou službou by bez stran hůř poznal, kdo mluví.
+        assertTrue(File(tmp.root, "a.me.m4a").exists() && File(tmp.root, "a.other.m4a").exists())
     }
 
     @Test

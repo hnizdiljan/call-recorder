@@ -17,6 +17,7 @@ import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -73,10 +74,17 @@ data class CallBackup(
 
     fun phrases(callId: Long) = phrases.map { PhraseEntity(0, callId, it.speaker, it.isMe, it.startMs, it.durationMs, it.text, it.corrected, it.uncertain) }
     fun summary(callId: Long) = summary?.let { SummaryEntity(callId, it.title, it.text, it.keyPoints) }
-    fun tasks(callId: Long) = tasks.map { TaskEntity(0, callId, it.text, it.owner, it.due, it.time, it.done) }
+
+    /** Soubor v záloze mohl někdo upravit; termín, který není datum, by shodil seznam úkolů při každém otevření. */
+    fun tasks(callId: Long) = tasks.map {
+        val due = it.due?.let { d -> runCatching { LocalDate.parse(d).toString() }.getOrNull() }
+        val time = if (due == null) null else it.time?.let { t -> runCatching { LocalTime.parse(t).format(HOUR) }.getOrNull() }
+        TaskEntity(0, callId, it.text, it.owner, due, time, it.done)
+    }
 
     companion object {
         private val JSON = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+        private val HOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val FILE_NAME = Regex("""^\d{4}-\d{2}-\d{2} \d{2}-\d{2} (.+)\.\w+$""")
         private val NUMBER = Regex("""^\+?[\d ]{3,}$""")
 
@@ -90,15 +98,7 @@ data class CallBackup(
         )
 
         /** null, když soubor někdo přepsal něčím jiným. */
-        fun parse(text: String): CallBackup? = try { JSON.decodeFromString(serializer(), text).valid() } catch (e: SerializationException) { null }
-
-        /** Soubor na Disku mohl někdo upravit; termín, který není datum, by shodil seznam úkolů při každém otevření. */
-        private fun CallBackup.valid() = copy(
-            tasks = tasks.map { task ->
-                val due = task.due?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
-                task.copy(due = due, time = task.time?.takeIf { due != null && runCatching { LocalTime.parse(it) }.isSuccess })
-            },
-        )
+        fun parse(text: String): CallBackup? = try { JSON.decodeFromString(serializer(), text) } catch (e: SerializationException) { null }
 
         /** Hovor z doby, kdy se ukládala jen nahrávka: s kým byl, prozradí jen jméno souboru. */
         fun fromFileName(startedAt: Long, fileName: String): CallBackup {
