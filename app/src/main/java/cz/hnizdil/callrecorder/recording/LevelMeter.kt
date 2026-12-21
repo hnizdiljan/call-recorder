@@ -51,4 +51,8 @@ class LevelMeter(/** Vzorků za sekundu ve všech kanálech dohromady. */ privat
 
 fun List<Int>.toLevelsCsv(): String = joinToString(",")
 
-fun String.parseLevelsCsv(): List<Int> = if (isBlank()) emptyList() else split(',').mapNotNull { it.trim().toIntOrNull() }
+/** Poškozenou stopu vynecháme celou, aby se neposunuly časy zbývajících sekund. */
+fun String.parseLevelsCsv(): List<Int> {
+    if (isBlank()) return emptyList()
+    return split(',').map { it.trim().toIntOrNull() ?: return emptyList() }
+}

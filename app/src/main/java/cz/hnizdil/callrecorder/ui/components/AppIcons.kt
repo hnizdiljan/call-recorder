@@ -11,19 +11,18 @@ import androidx.compose.ui.unit.dp
 /** Obrysové ikony ze sady Tabler Icons (licence MIT, © Paweł Kuna). */
 object AppIcons {
     private const val HANDSET = "M5 4h4l2 5l-2.5 1.5a11 11 0 0 0 5 5l1.5 -2.5l5 2v4a2 2 0 0 1 -2 2a16 16 0 0 1 -15 -15a2 2 0 0 1 2 -2"
+    private const val BOOKMARK = "M6 21V5a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v16l-6 -4Z"
     private const val CIRCLE = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"
 
     val Phone by icon(HANDSET)
-    val Incoming by icon("$HANDSET M15 9l5 -5 M15 5v4h4")
-    val Outgoing by icon("$HANDSET M15 9l5 -5 M16 4h4v4")
+    val Wave by icon("M2 10v4m4 -8v12m4 -15v18m4 -14v10m4 -12v14m4 -10v6")
+    val Spark by icon("M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3Z M19 2v6m-3 -3h6")
+    val Bookmark by icon(BOOKMARK)
+    val Bookmarked by icon(BOOKMARK, filled = true)
+    val Incoming by icon("M18 6L6 18M6 8v10h10")
+    val Outgoing by icon("M6 18L18 6M8 6h10v10")
     val Tasks by icon("M9 11l3 3l8 -8 M20 12v6a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h9")
-    val Settings by icon(
-        "M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572" +
-            "c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065" +
-            "c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572" +
-            "c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" +
-            " M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0",
-    )
+    val Settings by icon("M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0m7 10a2.5 2.5 0 1 1 -5 0a2.5 2.5 0 1 1 5 0")
     val Search by icon("M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M21 21l-6 -6")
     val ArrowLeft by icon("M5 12h14 M5 12l6 6 M5 12l6 -6")
     val Chevron by icon("M9 6l6 6l-6 6")
@@ -56,7 +55,7 @@ object AppIcons {
     )
     val Square by icon("M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z")
     val SquareDone by icon("M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z M9 12l2 2l4 -4")
-    val Play by icon("M7 4v16l13 -8z")
+    val Play by icon("M7 4v16l13 -8z", filled = true)
     val Pause by icon("M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z")
     val Rewind by icon("M7 9l-3 -3l3 -3 M15.997 17.918a6.002 6.002 0 0 0 -.997 -11.918h-11 M6 14v6 M9 15.5v3a1.5 1.5 0 0 0 3 0v-3a1.5 1.5 0 0 0 -3 0z")
     val Forward by icon("M17 9l3 -3l-3 -3 M8 17.918a5.997 5.997 0 0 1 -5 -5.918a6 6 0 0 1 6 -6h11 M12 14v6 M15 15.5v3a1.5 1.5 0 0 0 3 0v-3a1.5 1.5 0 0 0 -3 0z")
@@ -69,10 +68,10 @@ object AppIcons {
     val Message by icon("M8 9h8 M8 13h6 M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-5l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12z")
     val Send by icon("M10 14l11 -11 M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5")
 
-    private fun icon(path: String) = lazy {
+    private fun icon(path: String, filled: Boolean = false) = lazy {
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
             .addPath(
-                addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
+                addPathNodes(path), fill = if (filled) SolidColor(Color.Black) else null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
             ).build()
     }

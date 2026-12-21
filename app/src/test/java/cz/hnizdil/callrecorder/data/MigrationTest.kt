@@ -13,6 +13,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +22,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MigrationTest {
+    /** Údaje o dalších lidech a souhlasu z verze 8 převod na oblíbené nesmí ztratit. */
+    @Test
+    fun upgradeFromEightKeepsPrivacyColumns() = runTest {
+        val call = upgradeFrom(8, listOf("UPDATE calls SET otherCallers = 'Jan Novák', audioTo = 'AZURE', localOnly = 1 WHERE id = 3"))
+        assertEquals(listOf("Jan Novák"), call.alsoCalled)
+        assertEquals(cz.hnizdil.callrecorder.settings.TranscriptService.AZURE, call.audioTo)
+        assertTrue(call.localOnly)
+        assertFalse(call.favorite)
+    }
+
+    @Test
+    fun upgradeFromSevenPreservesRecordingAndStartsUnmarked() = runTest {
+        val call = upgradeFrom(7, listOf("UPDATE calls SET app = 'org.example.dialer' WHERE id = 3"))
+        assertEquals("org.example.dialer", call.app)
+        assertFalse(call.favorite)
+        assertEquals(3L, call.id)
+        assertEquals("/a.m4a", call.audioPath)
+        assertEquals(CallStatus.RECORDED, call.status)
+    }
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     /** Založí databázi starší verze podle uloženého schématu a vrátí hovor 3 po převodu. */

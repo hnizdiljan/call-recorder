@@ -129,6 +129,8 @@ class CallDetailViewModel(
 
     /** [approve] = uživatel potvrdil odeslání soukromého hovoru. */
     fun transcribe(approve: Boolean = false) { viewModelScope.launch { requestTranscript(callId, approve) } }
+    fun toggleFavorite() { viewModelScope.launch { dao.toggleFavorite(callId) } }
+
 
     fun transcribeInPhone() { viewModelScope.launch { requestInPhone(callId) } }
 

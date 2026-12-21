@@ -1,8 +1,11 @@
 package cz.hnizdil.callrecorder.ui.calls
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,19 +14,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -33,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,9 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.SpeechSegment
+import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcon
@@ -60,16 +62,19 @@ import cz.hnizdil.callrecorder.ui.components.BackButton
 import cz.hnizdil.callrecorder.ui.components.ConversationStrip
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.EmptyState
+import cz.hnizdil.callrecorder.ui.components.Initials
 import cz.hnizdil.callrecorder.ui.components.Pill
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
+import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.components.TipCard
 import cz.hnizdil.callrecorder.ui.components.conversationOverview
+import cz.hnizdil.callrecorder.ui.components.rememberLevels
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.setup.SetupChecker
+import cz.hnizdil.callrecorder.ui.softText
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 
 @Composable
 fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onAsk: () -> Unit, onFix: (SettingsPage) -> Unit) {
@@ -80,27 +85,30 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     val query by viewModel.query.collectAsStateWithLifecycle()
     val transcribes by viewModel.transcribes.collectAsStateWithLifecycle()
     val asks by viewModel.asks.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
     val recording by viewModel.recordingEnabled.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val checker = remember { SetupChecker(context) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.missingSetup.value = checker.check().missing.size }
     fun stopSearching() { searching = false; viewModel.query.value = "" }
     BackHandler(searching) { stopSearching() }
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-
     Scaffold(
         topBar = {
             if (searching) {
                 SearchBar(query, { viewModel.query.value = it }, ::stopSearching)
             } else {
                 AppBar("Hovory") {
-                    if (asks) IconButton(onAsk) { Icon(AppIcons.Message, "Zeptat se na hovory") }
-                    IconButton({ searching = true }) { Icon(AppIcons.Search, "Hledat v hovorech") }
+                    val scheme = MaterialTheme.colorScheme
+                    val round = Modifier.size(48.dp).padding(3.dp).background(scheme.surfaceContainerHigh, CircleShape)
+                    IconButton({ onFix(SettingsPage.RECORDING) }, round) {
+                        Icon(AppIcons.Microphone, if (recording) "Nahrávání zapnuté, nastavit" else "Nahrávání vypnuté, nastavit",
+                            tint = if (recording) scheme.onSurfaceVariant else scheme.error)
+                    }
+                    IconButton({ searching = true }, round) { Icon(AppIcons.Search, "Hledat v hovorech") }
+                    if (asks) IconButton(onAsk, Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Spark, "Zeptat se na hovory", tint = scheme.primary) }
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
@@ -112,16 +120,16 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                 ) { onFix(SettingsPage.DIRECT) }
             }
             item(key = "filters") {
-                Filters(viewModel, transcribes, onTurnedOff = {
-                    scope.launch {
-                        val result = snackbar.showSnackbar("Hovory se teď nenahrávají", "Zapnout", duration = SnackbarDuration.Long)
-                        if (result == SnackbarResult.ActionPerformed) viewModel.setRecordingEnabled(true)
-                    }
-                })
+                Filters(viewModel, state?.taskCalls ?: 0, transcribes)
+            }
+            if (!recording) item(key = "recording") {
+                ProblemCard("Nahrávání je vypnuté", "Zapnout") { viewModel.setRecordingEnabled(true) }
             }
             val loaded = state ?: return@LazyColumn
             if (loaded.sections.isEmpty()) item(key = "empty") {
-                if (loaded.filtered) {
+                if (filter == CallFilter.FAVORITES && query.isBlank()) {
+                    EmptyState(AppIcons.Bookmark, "Žádné oblíbené hovory", "Otevřete hovor a klepněte nahoře na záložku.")
+                } else if (loaded.filtered) {
                     EmptyState(AppIcons.Search, "Nic se nenašlo", "Zkuste jiné slovo nebo vypněte filtr.")
                 } else {
                     val ready = problem?.page != SettingsPage.PHONE
@@ -135,6 +143,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
             loaded.sections.forEach { section ->
                 item(key = "day-" + section.dayLabel) { SectionTitle(section.dayLabel) }
                 items(section.items, key = { it.id }) { call ->
+                    if (call.id != section.items.first().id) HorizontalDivider(Modifier.padding(horizontal = EDGE))
                     CallRow(call, viewModel::segments, onRetry = { viewModel.retry(call.id) }) { onOpenCall(call.id) }
                 }
             }
@@ -168,54 +177,57 @@ private fun SearchBar(query: String, onChange: (String) -> Unit, onClose: () -> 
 }
 
 @Composable
-private fun Filters(viewModel: CallListViewModel, transcribes: Boolean, onTurnedOff: () -> Unit) {
-    val recording by viewModel.recordingEnabled.collectAsStateWithLifecycle()
-    val withTasks by viewModel.onlyWithTasks.collectAsStateWithLifecycle()
-    Row(Modifier.padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Pill(if (recording) "Nahrávání zapnuté" else "Nahrávání vypnuté", recording, alert = !recording) {
-            viewModel.setRecordingEnabled(!recording)
-            if (recording) onTurnedOff()
-        }
-        if (transcribes) Pill("S úkoly", withTasks) { viewModel.onlyWithTasks.value = !withTasks }
+private fun Filters(viewModel: CallListViewModel, count: Int, transcribes: Boolean) {
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val selected = if (!transcribes && filter == CallFilter.TASKS) CallFilter.ALL else filter
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = EDGE, end = EDGE, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Všechny", selected == CallFilter.ALL) { viewModel.filter.value = CallFilter.ALL }
+        if (transcribes) Pill(if (count > 0) "S úkoly ($count)" else "S úkoly", selected == CallFilter.TASKS) { viewModel.filter.value = CallFilter.TASKS }
+        Pill("Oblíbené", selected == CallFilter.FAVORITES) { viewModel.filter.value = CallFilter.FAVORITES }
     }
 }
 
 /** Řádek hovoru; [onRetry] zopakuje krok, který se nepovedl. */
 @Composable
-fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>, onRetry: (() -> Unit)?, onOpen: () -> Unit) {
-    val segments by remember(call.id) { segmentsOf(call.id) }.collectAsStateWithLifecycle(null)
-    val strip = remember(segments, call.durationMs) { conversationOverview(segments.orEmpty(), call.durationMs) }
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(call.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(call.time, style = MaterialTheme.typography.labelMedium, color = quiet)
-        }
-        call.summaryTitle?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        // Místo se drží i před načtením vět, ať seznam neposkočí.
-        if (call.hasStrip && (segments == null || strip != null)) ConversationStrip(strip, Modifier.padding(top = 6.dp, bottom = 8.dp))
-        call.warning?.let { Trouble(it) }
-        if (call.failed && call.statusLabel != null) Trouble(call.statusLabel)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Hovor z aplikace (Teams, Messenger…) ukáže její ikonu; směr u něj telefon nezná.
-            if (call.app != null) AppIcon(call.app, 16.dp)
-            else when (call.direction) {
-                CallDirection.INCOMING -> Icon(AppIcons.Incoming, "Příchozí", Modifier.size(16.dp), tint = quiet)
-                CallDirection.OUTGOING -> Icon(AppIcons.Outgoing, "Odchozí", Modifier.size(16.dp), tint = quiet)
-                CallDirection.UNKNOWN -> {}
+fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>, onRetry: (() -> Unit)?, showInitials: Boolean = true, onOpen: () -> Unit) {
+    val levels = rememberLevels(call.levelsCsv, bars = 25)
+    val strip = if (levels != null && levels.isEmpty() && call.hasStrip) {
+        val segments by remember(call.id) { segmentsOf(call.id) }.collectAsStateWithLifecycle(null)
+        remember(segments, call.durationMs) { conversationOverview(segments.orEmpty(), call.durationMs) }
+    } else null
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = EDGE, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        if (showInitials) Initials(call.contactName.orEmpty())
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(call.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (call.favorite) Icon(AppIcons.Bookmarked, "Oblíbené", Modifier.size(16.dp), tint = scheme.primary)
+                TimeCode(call.time)
             }
-            val progress = call.statusLabel.takeIf { !call.failed }
-            Text(
-                listOf(call.app?.let(AppCalls::label).orEmpty(), call.duration, progress.orEmpty()).filter { it.isNotEmpty() }
-                    .mapIndexed { i, part -> if (i > 0 && part == progress) part.replaceFirstChar(Char::lowercase) else part }.joinToString(", "),
-                Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = quiet,
-            )
-            if (call.openTasks > 0) Text(
-                counted(call.openTasks, "úkol", "úkoly", "úkolů"), style = MaterialTheme.typography.labelMedium, color = quiet,
-            )
+            call.app?.let { Text(AppCalls.label(it), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+            call.summaryTitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.softText, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            // Nahrávka, která chybí, nemá délku ani průběh; prázdný řádek by nad chybou nechal mezeru.
+            if (call.duration.isNotEmpty() || call.openTasks > 0) Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (call.app != null) AppIcon(call.app, 16.dp)
+                else when (call.direction) {
+                    CallDirection.INCOMING -> Icon(AppIcons.Incoming, "Příchozí", Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
+                    CallDirection.OUTGOING -> Icon(AppIcons.Outgoing, "Odchozí", Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
+                    CallDirection.UNKNOWN -> {}
+                }
+                if (call.duration.isNotEmpty()) TimeCode(call.duration)
+                Box(Modifier.weight(1f)) {
+                    ConversationStrip(strip, levels.orEmpty(), Modifier.widthIn(max = 100.dp))
+                }
+                if (call.openTasks > 0) {
+                    Icon(AppIcons.Tasks, null, Modifier.size(15.dp), tint = scheme.primary)
+                    Text(counted(call.openTasks, "úkol", "úkoly", "úkolů"), style = MaterialTheme.typography.labelSmall, color = scheme.primary)
+                }
+            }
+            call.warning?.let { Trouble(it) }
+            call.statusLabel?.let { if (call.failed) Trouble(it) else Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
             if (call.canRetry && onRetry != null) ActionText("Zkusit znovu", onClick = onRetry)
         }
     }

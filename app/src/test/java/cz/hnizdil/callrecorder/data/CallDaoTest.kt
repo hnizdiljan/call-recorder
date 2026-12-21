@@ -32,6 +32,28 @@ class CallDaoTest {
         status = status,
     )
 
+    /** Podle dalších lidí v hovoru se pozná soukromý kontakt; nahrávač je proto zapsat musí. */
+    @Test
+    fun recordingSavesOtherCallers() = runTest {
+        val id = dao.insert(call(1, CallStatus.FINALIZING))
+        assertEquals(1, dao.update(dao.getById(id)!!.withAlsoCalled(listOf("Jan Novák", "+420777123456"))))
+        assertEquals(listOf("Jan Novák", "+420777123456"), dao.getById(id)!!.alsoCalled)
+    }
+
+    @Test
+    fun recordingCannotOverwriteFavoriteEvenWithStaleSnapshot() = runTest {
+        val id = dao.insert(call(1, CallStatus.FINALIZING))
+        val stale = dao.getById(id)!!
+        dao.toggleFavorite(id)
+        val marked = dao.getById(id)!!
+        assertTrue(marked.favorite)
+        assertEquals(1, dao.update(stale.copy(status = CallStatus.RECORDED)))
+        assertEquals(marked.copy(status = CallStatus.RECORDED), dao.getById(id))
+        dao.toggleFavorite(id)
+        dao.update(marked.copy(errorMessage = "chyba"))
+        assertEquals(stale.copy(errorMessage = "chyba"), dao.getById(id))
+    }
+
     @Test
     fun insertReturnsId() = runTest {
         assertTrue(dao.insert(call(1)) > 0)

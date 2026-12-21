@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,20 +38,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Horní lišta; s [onBack] má šipku zpět. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
-    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    expandedHeight = with(LocalDensity.current) { maxOf(64.dp, 46.sp.toDp() + 12.dp) },
+    title = {
+        val style = if (onBack == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge
+        Text(title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = style.fontSize))
+    },
     navigationIcon = { if (onBack != null) BackButton(onBack) },
     actions = actions,
 )
@@ -77,7 +88,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, strong: Boolean = 
 )
 
 /** Okraj obsahu od kraje displeje. */
-val EDGE = 16.dp
+val EDGE = 20.dp
 
 /** Šedá karta; [selected] ji orámuje. */
 @Composable
@@ -87,21 +98,18 @@ fun Panel(modifier: Modifier = Modifier, selected: Boolean = false, content: @Co
     border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
 ) { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), content = content) }
 
-/**
- * Zaoblený přepínací štítek nad seznamem. Bez [alert] je to volba a vybraná má fajfku, ať ji nerozliší jen barva;
- * s [alert] je to stav, který říká sám text, a true ho ukáže jako varování.
- */
+/** Zaoblený přepínací štítek nad seznamem; vybraný má fajfku, ať ho nerozliší jen barva. */
 @Composable
-fun Pill(text: String, checked: Boolean, alert: Boolean? = null, onClick: () -> Unit) {
+fun Pill(text: String, checked: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         checked = checked, onCheckedChange = { onClick() }, shape = RoundedCornerShape(18.dp),
-        color = when { alert == true -> scheme.errorContainer; checked -> scheme.primaryContainer; else -> scheme.surfaceContainer },
-        contentColor = when { alert == true -> scheme.onErrorContainer; checked -> scheme.onPrimaryContainer; else -> scheme.onSurfaceVariant },
+        color = if (checked) scheme.primary else scheme.surfaceContainer,
+        contentColor = if (checked) scheme.onPrimary else scheme.onSurfaceVariant,
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             // Nižší než řádek textu, takže štítek výšku nemění.
-            if (checked && alert == null) Icon(AppIcons.Check, null, Modifier.padding(end = 6.dp).size(16.dp))
+            if (checked) Icon(AppIcons.Check, null, Modifier.padding(end = 6.dp).size(16.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
@@ -113,7 +121,7 @@ fun Badge(text: String) = Surface(shape = CircleShape, color = MaterialTheme.col
     Text(text, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
-/** Akce jako modrý text zarovnaný ke kraji. */
+/** Akce jako zvýrazněný text zarovnaný ke kraji. */
 @Composable
 fun ActionText(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Text(
     text, modifier.clip(MaterialTheme.shapes.small).clickable(enabled, role = Role.Button, onClick = onClick).minimumInteractiveComponentSize().wrapContentWidth(Alignment.End),
@@ -199,5 +207,26 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
         Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun TimeCode(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = color)
+
+@Composable
+fun Initials(name: String) {
+    val words = name.split(' ').filter { it.firstOrNull()?.isLetter() == true }
+    val letters = listOfNotNull(words.firstOrNull(), words.lastOrNull()?.takeIf { words.size > 1 })
+        .joinToString("") { it.first().uppercase() }
+    val warm = name.firstOrNull()?.code?.mod(5) == 4
+    val scheme = MaterialTheme.colorScheme
+    Surface(Modifier.size(44.dp), shape = CircleShape,
+        color = if (warm) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        contentColor = if (warm) scheme.onPrimaryContainer else scheme.onSurface) {
+        Box(contentAlignment = Alignment.Center) {
+            if (letters.isEmpty()) Icon(AppIcons.Phone, null, Modifier.size(20.dp))
+            else Text(letters, style = MaterialTheme.typography.titleSmall)
+        }
     }
 }

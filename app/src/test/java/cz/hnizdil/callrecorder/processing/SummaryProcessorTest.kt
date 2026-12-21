@@ -264,7 +264,7 @@ class SummaryProcessorTest {
     @Test
     fun plainRequestLeavesPrivateCallAlone() = runTest {
         val id = insertCall()
-        calls.update(call(id).copy(localOnly = true, summaryStatus = StepStatus.FAILED))
+        calls.update(call(id).copy(localOnly = true)); summaries.setStatus(id, StepStatus.FAILED, null)
         processor.request(id)
         assertFalse(call(id).sendApproved)
         assertTrue(enqueued.isEmpty())

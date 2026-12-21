@@ -65,7 +65,7 @@ fun TaskRow(
                 .toggleable(task.done, role = Role.Checkbox, onValueChange = onDone).semantics { contentDescription = "Hotovo: ${task.text}" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (task.done) AppIcons.SquareDone else AppIcons.Square, null, tint = if (task.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            Icon(if (task.done) AppIcons.SquareDone else AppIcons.Square, null, tint = MaterialTheme.colorScheme.primary)
         }
         Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 10.dp, end = 12.dp)) {
             Text(
@@ -79,7 +79,7 @@ fun TaskRow(
                     if (context != null && due != null) append(", ")
                     if (due != null) if (overdue) withStyle(SpanStyle(MaterialTheme.colorScheme.error)) { append(due) } else append(due)
                 },
-                style = MaterialTheme.typography.bodyMedium, color = quiet,
+                style = MaterialTheme.typography.bodySmall, color = if (task.done) quiet else MaterialTheme.colorScheme.primary,
             )
         }
         if (!task.done && task.due != null && !overdue) {

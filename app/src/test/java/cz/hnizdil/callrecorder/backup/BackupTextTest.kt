@@ -35,9 +35,9 @@ class BackupTextTest {
     fun damagedBackupIsRepaired() {
         val text = """{"startedAt":1,"silent":true,"levels":"x,-20","tasks":[{"text":"A","due":"zítra","time":"9:00"},{"text":"B","due":"2026-12-21","time":"xx"}]}"""
         val backup = CallBackup.parse(text)!!
-        assertEquals(listOf(null, "2026-12-21"), backup.tasks.map { it.due })
-        assertEquals(listOf<String?>(null, null), backup.tasks.map { it.time })
-        assertEquals(listOf(-20), backup.levels!!.parseLevelsCsv())
+        assertEquals(listOf(null, "2026-12-21"), backup.tasks(1).map { it.due })
+        assertEquals(listOf<String?>(null, null), backup.tasks(1).map { it.time })
+        assertEquals(emptyList<Int>(), backup.levels!!.parseLevelsCsv())
     }
 
     @Test

@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class TopLevel(val route: String, val label: String, val icon: ImageVector) {
-    CALLS("calls", "Hovory", AppIcons.Phone),
+    CALLS("calls", "Hovory", AppIcons.Wave),
     TASKS("tasks", "Úkoly", AppIcons.Tasks),
     SETTINGS("settings", "Nastavení", AppIcons.Settings),
 }
@@ -207,15 +207,16 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
             if (route == null || TopLevel.entries.any { it.route == route }) Column {
                 val scheme = MaterialTheme.colorScheme
                 HorizontalDivider(color = scheme.outlineVariant)
-                NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
+                NavigationBar(containerColor = scheme.surfaceContainerLow, tonalElevation = 0.dp) {
                     TopLevel.entries.filter { it != TopLevel.TASKS || showTasks }.forEach { item ->
                         NavigationBarItem(
                             selected = route == item.route, onClick = { nav.goTop(item.route) },
                             icon = { Icon(item.icon, null) }, label = {
-                                Text(item.label, style = MaterialTheme.typography.bodySmall, fontWeight = if (route == item.route) FontWeight.Bold else null)
+                                // Vybranou záložku nerozliší jen barva.
+                                Text(item.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (route == item.route) FontWeight.Bold else null)
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = scheme.onPrimaryContainer, selectedTextColor = scheme.onPrimaryContainer, indicatorColor = scheme.primaryContainer,
+                                selectedIconColor = scheme.primary, selectedTextColor = scheme.primary, indicatorColor = scheme.surfaceContainerLow,
                                 unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant,
                             ),
                         )

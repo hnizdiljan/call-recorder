@@ -2,10 +2,13 @@ package cz.hnizdil.callrecorder.ui.detail
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -29,17 +32,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cz.hnizdil.callrecorder.recording.AppCalls
-import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
@@ -48,18 +51,21 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.audioMimeType
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.data.speakersKnown
+import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.ChannelLevels
-import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
-import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Conversation
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.EmptyState
 import cz.hnizdil.callrecorder.ui.components.Explanation
+import cz.hnizdil.callrecorder.ui.components.Initials
 import cz.hnizdil.callrecorder.ui.components.conversation
+import cz.hnizdil.callrecorder.ui.components.peaks
+import cz.hnizdil.callrecorder.ui.components.rememberLevels
 import cz.hnizdil.callrecorder.ui.friendlyDuration
 import cz.hnizdil.callrecorder.ui.label
 import cz.hnizdil.callrecorder.ui.momentLabel
@@ -79,7 +85,7 @@ import kotlinx.coroutines.withContext
 /** Kdo je v nahrávce druhý; „Jen Skryté číslo“ by nedávalo smysl. */
 private val CallEntity.otherSide: String get() = contactName ?: phoneNumber ?: "druhá strana"
 
-/** Vše o hovoru na jedné stránce: shrnutí, úkoly, přepis; přehrávač zůstává dole pod rukou. [startAt] je místo, na které se má otevřít. */
+/** Vše o hovoru na jedné stránce: shrnutí, úkoly, přepis; po odrolování přehrávače zůstanou ovládací prvky dole. [startAt] je místo, na které se má otevřít. */
 @Composable
 fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerson: () -> Unit, onOpenModels: () -> Unit, onSetUp: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -125,6 +131,14 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         derivedStateOf { if (player == null || player.position == 0L) -1 else activePhrase(phrases, player.position) }
     }
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showName by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val compact by remember {
+        derivedStateOf {
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
+            list.firstVisibleItemIndex > 1 || (first?.key == "player" && first.offset + first.size < first.size / 3)
+        }
+    }
     var placed by rememberSaveable { mutableStateOf(startAt == null) }
     LaunchedEffect(player, phrases) {
         if (placed || startAt == null || phrases.isEmpty()) return@LaunchedEffect
@@ -142,20 +156,24 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         snapshotFlow { active.value }.filter { it >= 0 }.collect { phrase ->
             val before = last
             last = phrase
-            if (before == null || list.layoutInfo.visibleItemsInfo.any { it.index == itemOf(before) }) {
+            // Spuštění z karty přehrávače nahoře stránku neposune, jen z přepisu.
+            val reading = if (before == null) compact else list.layoutInfo.visibleItemsInfo.any { it.index == itemOf(before) }
+            if (reading) {
                 // Posun prstem animaci zruší; samostatná úloha, ať se tím nezastaví i sledování.
                 launch { list.animateScrollToItem(itemOf(phrase), -list.layoutInfo.viewportSize.height / 3) }
             }
         }
     }
     val lengthMs = player?.duration?.takeIf { it > 0 } ?: ((call.durationSec ?: 0) * 1000L)
-    val levels = remember(call.levelsCsv) { call.levelsCsv?.parseLevelsCsv().orEmpty() }
+    val levels = rememberLevels(call.levelsCsv)
+    val waveform = remember(levels) { peaks(levels.orEmpty(), 80) }
     val fine by produceState<ChannelLevels?>(null, file) { value = file?.let { viewModel.levels(it) } }
     val direct = call.micMode == MicMode.DIRECT
     // Dvouhodinový hovor má statisíce hodnot hlasitosti, na hlavním vlákně by obrazovka cukla.
-    val strip by produceState<Conversation?>(null, phrases, fine, lengthMs) {
-        value = withContext(Dispatchers.Default) {
-        // U přímého záznamu ukáže, kdy kdo opravdu mluvil; věty přepisu jsou na to moc hrubé (viz SpeechStrips).
+    val strip by produceState<Conversation?>(null, phrases, fine, lengthMs, levels) {
+        // Proužek je jen náhrada za chybějící hlasitost.
+        value = if (levels == null || levels.isNotEmpty()) null else withContext(Dispatchers.Default) {
+            // U přímého záznamu ukáže, kdy kdo opravdu mluvil; věty přepisu jsou na to moc hrubé (viz SpeechStrips).
             val spoken = (if (direct) fine?.let(::speakingTimes) else null)?.takeIf { it.isNotEmpty() }
                 ?: phrases.map { SpeechSegment(it.startMs, it.durationMs, it.isMe) }
             conversation(spoken, lengthMs)
@@ -163,7 +181,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     }
     val withoutTranscript by viewModel.withoutTranscript.collectAsStateWithLifecycle()
     val tracks by produceState<Tracks?>(null, fine, levels, withoutTranscript) {
-        value = if (withoutTranscript) withContext(Dispatchers.Default) { tracks(fine, levels, direct) } else null
+        value = if (withoutTranscript) withContext(Dispatchers.Default) { tracks(fine, levels.orEmpty(), direct) } else null
     }
     var confirmDelete by remember { mutableStateOf(false) }
     /** Nový přepis nahradí ten současný; true = v telefonu (pokus). */
@@ -176,9 +194,14 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
 
     Scaffold(
         topBar = {
-            AppBar(call.who, onBack) {
+            AppBar(if (showName) call.who else "", onBack) {
+                IconButton(viewModel::toggleFavorite) {
+                    Icon(if (call.favorite) AppIcons.Bookmarked else AppIcons.Bookmark, if (call.favorite) "Odebrat z oblíbených" else "Přidat do oblíbených",
+                        tint = if (call.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
                 Menu { close ->
                     fun action(block: () -> Unit): () -> Unit = { close(); block() }
+                    if (call.phoneNumber != null || call.contactName != null) DropdownMenuItem({ Text("Historie s tímto člověkem") }, action(onOpenPerson))
                     if (summary != null) DropdownMenuItem({ Text("Sdílet shrnutí") }, action { share() })
                     playing?.let { f -> DropdownMenuItem({ Text("Sdílet nahrávku") }, action { context.shareAudio(f) }) }
                     if (transcribes && canTranscribe && call.transcriptStatus != StepStatus.NONE && !transcribing) {
@@ -208,7 +231,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 }
             }
         },
-        bottomBar = { player?.let { PlayerBar(it, strip, levels) } },
+        bottomBar = { if (compact && player != null) PlayerBar(player, strip, waveform, compact = true) { showInfo = true } },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), list, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "meta") {
@@ -217,19 +240,27 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                     CallDirection.OUTGOING -> "Odchozí"
                     CallDirection.UNKNOWN -> null
                 }
-                Text(
-                    listOfNotNull(
-                        listOfNotNull(kind, call.app?.let { "přes ${AppCalls.label(it)}" }).joinToString(" ").ifEmpty { null },
-                        momentLabel(call.startedAt, today), friendlyDuration(call.durationSec).ifEmpty { null },
-                    )
-                        .joinToString(", ").replaceFirstChar(Char::uppercase),
-                    Modifier.padding(horizontal = EDGE), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (call.phoneNumber != null || call.contactName != null) ActionText("Historie s tímto člověkem", Modifier.padding(horizontal = EDGE), onClick = onOpenPerson)
+                val history = call.phoneNumber != null || call.contactName != null
+                Row(Modifier.fillMaxWidth().clickable(enabled = history, onClickLabel = "Historie s tímto člověkem", onClick = onOpenPerson)
+                    .padding(horizontal = EDGE, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Initials(call.contactName.orEmpty())
+                    Column(Modifier.weight(1f)) {
+                        Text(call.who, style = MaterialTheme.typography.titleMedium)
+                        val meta = listOfNotNull(kind?.let { "$it hovor" }, call.app?.let { "přes " + AppCalls.label(it) }, momentLabel(call.startedAt, today),
+                            friendlyDuration(call.durationSec).takeIf { player == null && it.isNotEmpty() })
+                        Text(meta.joinToString(", ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (history) Icon(AppIcons.Chevron, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                summary?.let {
+                    Text(it.title, Modifier.padding(horizontal = EDGE, vertical = 8.dp), style = MaterialTheme.typography.headlineMedium)
+                }
                 if (call.status == CallStatus.RECORDED && file == null) Explanation("Nahrávka je smazaná, přepis a úkoly zůstaly.")
             }
+            if (player != null) item(key = "player") { PlayerBar(player, strip, waveform) { showInfo = true } }
             state(
-                call, hasTranscript = phrases.isNotEmpty(), hasSummary = summary != null, transcribes = transcribes, inPhone = inPhone, summarizes = summarizes,
+                call, levels, hasTranscript = phrases.isNotEmpty(), hasSummary = summary != null, transcribes = transcribes, inPhone = inPhone, summarizes = summarizes,
                 onTranscribe = { viewModel.transcribe() }, onSummarize = { viewModel.summarize() }, onSetUp = onSetUp, onPrivate = { confirmSending = it },
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
                 waitsForCharger = waitsForCharger,
@@ -247,7 +278,18 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
             if (sides != null && player != null && phrases.isNotEmpty()) item(key = "listening") {
                 Speakers(call.otherSide, listening) { playOriginal = false; listening = it }
             }
-            transcript(phrases, call.who, active, knowsSpeakers = speakersKnown(phrases, call.micMode)) { player?.playFrom(it) }
+            transcript(
+                phrases, call.who, active, player?.let { it::playFrom },
+                knowsSpeakers = speakersKnown(phrases, call.micMode),
+                canExpand = {
+                    list.canScrollForward && list.layoutInfo.visibleItemsInfo.firstOrNull()?.key != "transcript-title"
+                },
+            ) {
+                scope.launch {
+                    val header = list.layoutInfo.totalItemsCount - phrases.size - 1
+                    list.scrollToItem(header.coerceAtLeast(0))
+                }
+            }
             val shownTracks = tracks
             if (shownTracks != null && player != null && call.status == CallStatus.RECORDED) trackRows(
                 shownTracks, call.otherSide, if (sides == null) null else listening, position = { player.position },
@@ -260,7 +302,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         title = { Text("O nahrávce") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LevelGraph(levels)
+                LevelGraph(levels.orEmpty())
                 Text("Hlasitost po sekundách; šedě jsou tichá místa.", style = MaterialTheme.typography.bodySmall)
                 Text(diagnostics(call))
             }

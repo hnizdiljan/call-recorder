@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationTest {
+    @Test
+    fun peaksKeepTimingAndIncludeLastSample() {
+        assertEquals(listOf(-20, -5), peaks(listOf(-90, -20, -51, -42, -5), 2))
+        assertEquals(listOf(-30, -30, -60, -60), peaks(listOf(-30, -60), 4))
+        assertTrue(peaks(emptyList(), 25).isEmpty())
+    }
+
     private fun segment(from: Long, length: Long, me: Boolean) = SpeechSegment(from, length, me)
 
     @Test

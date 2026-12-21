@@ -56,6 +56,8 @@ data class CallEntity(
     val audioTo: TranscriptService? = null,
     /** Viz [alsoCalled], po řádcích. */
     val otherCallers: String? = null,
+    /** Hovor označený záložkou; jen v telefonu, záloha ho nenese. */
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
 )
 
 /**

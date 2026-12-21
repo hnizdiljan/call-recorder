@@ -551,7 +551,7 @@ class TranscriptionProcessorTest {
     fun localTranscriptionInterruptedByCrashIsNotRetriedAlone() = runTest {
         useLocal()
         val id = insertCall()
-        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(1, transcripts.setStatus(id, StepStatus.RUNNING, null))
         assertEquals(Outcome.FAILED, processor.run(id))
         assertTrue(sentLocally.isEmpty())
         assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
@@ -565,7 +565,7 @@ class TranscriptionProcessorTest {
     @Test
     fun azureTranscriptionInterruptedByCrashContinues() = runTest {
         val id = insertCall()
-        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(1, transcripts.setStatus(id, StepStatus.RUNNING, null))
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(StepStatus.DONE, call(id).transcriptStatus)
     }
@@ -738,7 +738,8 @@ class TranscriptionProcessorTest {
     @Test
     fun fillingMissingApprovesNothing() = runTest {
         val id = insertCall()
-        calls.update(call(id).copy(localOnly = true, transcriptStatus = StepStatus.NONE))
+        calls.update(call(id).copy(localOnly = true))
+        transcripts.setStatus(id, StepStatus.NONE, null)
         processor.requestMissing()
         assertFalse(call(id).sendApproved)
     }
@@ -960,7 +961,8 @@ class TranscriptionProcessorTest {
     @Test
     fun plainRequestLeavesPrivateCallAlone() = runTest {
         val id = insertCall()
-        calls.update(call(id).copy(localOnly = true, transcriptStatus = StepStatus.FAILED))
+        calls.update(call(id).copy(localOnly = true))
+        transcripts.setStatus(id, StepStatus.FAILED, null)
         processor.request(id)
         assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
         assertFalse(call(id).sendApproved)

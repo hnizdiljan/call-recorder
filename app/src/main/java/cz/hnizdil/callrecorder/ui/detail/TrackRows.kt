@@ -28,6 +28,7 @@ import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Pill
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
 import cz.hnizdil.callrecorder.ui.formatDuration
+import cz.hnizdil.callrecorder.ui.myVoice
 import cz.hnizdil.callrecorder.ui.otherVoice
 
 /** Co z nahrávky hraje; jednu stranu jde pustit, jen když je uložená zvlášť. */
@@ -59,8 +60,8 @@ fun Speakers(who: String, listening: Listening?, onListen: (Listening) -> Unit) 
     horizontalArrangement = Arrangement.spacedBy(if (listening == null) 20.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     if (listening == null) {
-        Text("Já", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-        Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.tertiary)
+        Text("Já", style = MaterialTheme.typography.bodyLarge)
+        Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
     } else {
         Pill("Oba", listening == Listening.BOTH) { onListen(Listening.BOTH) }
         Pill("Jen já", listening == Listening.ME) { onListen(Listening.ME) }
@@ -71,7 +72,7 @@ fun Speakers(who: String, listening: Listening?, onListen: (Listening) -> Unit) 
 @Composable
 private fun TrackRow(tracks: Tracks, row: Int, perRow: Int, listening: Listening, position: () -> Long, onPlayFrom: (Long) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val mine = scheme.primary.copy(alpha = if (listening == Listening.OTHER) 0.25f else 1f)
+    val mine = scheme.myVoice.copy(alpha = if (listening == Listening.OTHER) 0.25f else 1f)
     val other = scheme.otherVoice.copy(alpha = if (listening == Listening.ME) 0.25f else 1f)
     val cursor = scheme.onSurface
     val startMs = row * ROW_MS.toLong()
