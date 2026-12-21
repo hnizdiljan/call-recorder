@@ -38,7 +38,7 @@ data class DriveTarget(
  * Google Disk přes REST. S rozsahem `drive.file` vidí jen soubory, které sama založila; pozná je
  * podle značek ([find]), takže je najde i po přeinstalaci, přejmenování nebo přesunu.
  */
-class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.googleapis.com") {
+class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.googleapis.com") : RestoreSource {
     private val base = baseUrl.toHttpUrl()
 
     suspend fun email(token: String): String =
@@ -61,8 +61,10 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         return page.files.firstOrNull()
     }
 
+    override suspend fun inventory(token: String) = BackupInventory(list(token, BackupProcessor.DATA), list(token, BackupProcessor.AUDIO))
+
     /** Všechny soubory druhu [kind] mimo koš, nejstarší první. */
-    suspend fun list(token: String, kind: String): List<DriveFile> {
+    private suspend fun list(token: String, kind: String): List<DriveFile> {
         val url = url("drive/v3/files") {
             addQueryParameter("q", "appProperties has { key='kind' and value='${escape(kind)}' } and trashed = false")
             addQueryParameter("orderBy", "createdTime")
@@ -79,9 +81,9 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         return all
     }
 
-    suspend fun readText(token: String, id: String): String = send(token, content(id)).text
+    override suspend fun readText(token: String, id: String): String = send(token, content(id)).text
 
-    suspend fun download(token: String, id: String, file: File) {
+    override suspend fun download(token: String, id: String, file: File) {
         check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file))
     }
 
@@ -111,20 +113,24 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
     }
 
     /** Soubor se na Disku objeví až po nahrání celého obsahu. */
-    suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody) =
-        upload(token, "upload/drive/v3/files", null, "POST", metadata(name, mime, parent, tags), content)
+    suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody, checkConsent: suspend () -> Unit = {}) =
+        upload(token, "upload/drive/v3/files", null, "POST", metadata(name, mime, parent, tags), content, checkConsent)
 
     /** Přepíše obsah souboru; jméno i umístění, které mohl uživatel změnit, zůstanou. */
-    suspend fun replaceContent(token: String, id: String, content: RequestBody) =
-        upload(token, "upload/drive/v3/files", id, "PATCH", "{}".toRequestBody(JSON_TYPE), content)
+    suspend fun replaceContent(token: String, id: String, content: RequestBody, checkConsent: suspend () -> Unit = {}) =
+        upload(token, "upload/drive/v3/files", id, "PATCH", "{}".toRequestBody(JSON_TYPE), content, checkConsent)
 
-    private suspend fun upload(token: String, path: String, id: String?, method: String, metadata: RequestBody, content: RequestBody) {
+    private suspend fun upload(
+        token: String, path: String, id: String?, method: String, metadata: RequestBody, content: RequestBody, checkConsent: suspend () -> Unit,
+    ) {
+        checkConsent()
         val started = send(token, url(path, id) { addQueryParameter("uploadType", "resumable") }, method, metadata)
         val target = started.location?.toHttpUrlOrNull()
         if (target == null || target.host != base.host || target.scheme != base.scheme || target.port != base.port) {
             throw ServiceException.Temporary("Google Disk nepřijal začátek nahrávání")
         }
         // Adresa nahrávání je sama jednorázovým klíčem, token už nepotřebuje.
+        checkConsent()
         check(http.send(Service.DRIVE, Request.Builder().url(target).put(content).build()))
     }
 

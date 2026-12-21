@@ -1,3 +1,5 @@
+import java.util.UUID
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,6 +13,9 @@ android {
 
     defaultConfig {
         applicationId = "cz.hnizdil.callrecorder"
+        val oneDriveId = providers.gradleProperty("ONEDRIVE_CLIENT_ID").orElse("").get()
+        require(oneDriveId.isEmpty() || UUID.fromString(oneDriveId).toString().equals(oneDriveId, true))
+        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$oneDriveId\"")
         minSdk = 34
         targetSdk = 36
         versionCode = 11

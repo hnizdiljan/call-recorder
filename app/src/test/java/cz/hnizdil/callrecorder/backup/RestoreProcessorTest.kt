@@ -15,6 +15,8 @@ import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.ftsQuery
+import cz.hnizdil.callrecorder.processing.BackupNetwork
+import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.Outcome
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
@@ -46,6 +48,7 @@ class RestoreProcessorTest {
     @get:Rule val tmp = TemporaryFolder()
     private val server = MockWebServer()
     private val drive = FakeDrive(server)
+    private val graph = FakeOneDrive()
     private val client by lazy { DriveClient(ServiceHttp(), server.url("/").toString().trimEnd('/')) }
     private val store = FakeBackupStore(BackupSettings(enabled = true, account = "jan@example.com"))
     private var token: String? = "token"
@@ -63,10 +66,10 @@ class RestoreProcessorTest {
     private inner class Phone(name: String) {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).allowMainThreadQueries().build()
         val root = File(tmp.root, name)
-        val backup = BackupProcessor(db.callDao(), db.transcriptDao(), db.summaryDao(), db.backupDao(), store, auth, client, { _, _ -> }, { }, { ZoneId.of("UTC") }, { now })
+        val backup = BackupProcessor(db.callDao(), db.transcriptDao(), db.summaryDao(), db.backupDao(), store, auth, client, { _, _ -> }, { }, { ZoneId.of("UTC") }, { now }, graph.auth(store))
         val restore = RestoreProcessor(
             db.backupDao(), CallStorage(root), store, auth, client, { mode, _ -> enqueued += mode }, { problems += it },
-            { number, name -> rules[number] ?: rules[name] }, { keepDays }, { 7 }, { now },
+            { number, name -> rules[number] ?: rules[name] }, { keepDays }, { 7 }, { now }, graph.auth(store),
         )
         suspend fun calls() = db.callDao().observeAll().first()
         suspend fun restoreAll() { restore.start(restore.check()); assertEquals(Outcome.DONE, restore.run()) }
@@ -77,14 +80,14 @@ class RestoreProcessorTest {
     @Before fun start() { server.dispatcher = drive; server.start() }
     @After fun stop() { server.close(); old.db.close(); new.db.close() }
 
-    private suspend fun backedUpCall(day: Long = 99, name: String? = "Jan Novák", transcript: Boolean = true, alsoCalled: String? = null): CallEntity {
+    private suspend fun backedUpCall(day: Long = 99, name: String? = "Jan Novák", transcript: Boolean = true, alsoCalled: String? = null, app: String? = null): CallEntity {
         old.root.mkdirs()
         val id = old.db.callDao().insert(
             CallEntity(
                 startedAt = day * DAY, endedAt = day * DAY + 60_000, durationSec = 60, phoneNumber = "+420777123456", contactName = name,
                 direction = CallDirection.INCOMING, audioPath = File(old.root, "a$day.m4a").apply { writeText("zvuk $day") }.path,
                 audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF, status = CallStatus.RECORDED,
-                levelsCsv = "-20,-30", micMode = MicMode.DIRECT, otherCallers = alsoCalled,
+                levelsCsv = "-20,-30", micMode = MicMode.DIRECT, otherCallers = alsoCalled, app = app,
             ),
         )
         if (transcript) {
@@ -95,6 +98,129 @@ class RestoreProcessorTest {
         }
         old.backup.startAfter(id); old.backup.run()
         return old.db.callDao().getById(id)!!
+    }
+
+    @Test
+    fun oneDriveRetryAndRestoreAcrossAccounts() = runBlocking<Unit> {
+        val original = backedUpCall(app = "com.microsoft.teams")
+        val privateCall = backedUpCall(98)
+        old.db.callDao().update(privateCall.copy(localOnly = true))
+        old.backup.disconnect()
+        old.backup.connectMicrosoft { assertEquals("123", it.code) }
+        assertFalse(store.current().enabled)
+        old.backup.run()
+        assertTrue(graph.files.isEmpty())
+        graph.failAfterWrite = true
+        old.backup.setEnabled(true)
+        assertEquals(Outcome.RETRY, old.backup.run())
+        new.restoreAll()
+        assertTrue(new.calls().isEmpty())
+        assertTrue(store.current().restoreProblem != null)
+        graph.files["${original.startedAt}.json"] = "{"
+        new.restoreAll()
+        assertTrue(new.calls().isEmpty())
+        assertEquals(Outcome.DONE, old.backup.run())
+        assertEquals(3, graph.files.size)
+        assertTrue(graph.files.keys.all { it.startsWith("${original.startedAt}.") })
+        assertTrue("Zaplatit" in graph.files.getValue("${original.startedAt}.txt"))
+        old.backup.setEnabled(false)
+        old.db.callDao().delete(original)
+        val missing = new.restore.check()
+        assertEquals(Missing(1, 0), missing)
+        graph.expireDownload = true
+        new.restore.start(missing)
+        assertEquals(Outcome.RETRY, new.restore.run())
+        assertFalse(store.current().needsSignIn)
+        assertEquals(Outcome.DONE, new.restore.run())
+        new.restoreAll()
+        val back = new.calls().single()
+        assertEquals("com.microsoft.teams", back.app)
+        assertEquals("zvuk 99", File(back.audioPath!!).readText())
+        assertEquals("Pošlu fakturu.", new.db.transcriptDao().getPhrases(back.id).single().text)
+        assertEquals("Faktura", new.db.summaryDao().observeSummary(back.id).first()?.title)
+        assertEquals("Zaplatit", new.db.summaryDao().observeTasks(back.id).first().single().text)
+        new.backup.disconnect()
+        assertTrue(store.current().encryptedRefresh.isEmpty())
+        assertEquals(3, graph.files.size)
+    }
+
+    @Test
+    fun rotatingTokenSurvivesBrokenGraphResponseAndPollingRetries() = runBlocking<Unit> {
+        backedUpCall()
+        old.backup.disconnect()
+        graph.failPoll = true
+        old.backup.connectMicrosoft { }
+        val error = runCatching { graph.auth(store, "").token("personal") }.exceptionOrNull()
+        assertTrue(error is ServiceException.Rejected)
+        assertEquals("", graph.lastRefresh)
+        old.backup.setEnabled(true)
+        graph.badAccountResponse = true
+        assertEquals(Outcome.RETRY, old.backup.run())
+        assertEquals("initial", graph.lastRefresh)
+        graph.badAccountResponse = false
+        graph.forbidden = true
+        assertEquals(Outcome.DONE, old.backup.run())
+        assertEquals("rotated", graph.lastRefresh)
+        assertFalse(store.current().needsSignIn)
+        assertTrue(store.current().problem != null)
+        assertTrue(graph.files.isEmpty())
+    }
+
+    @Test
+    fun wifiLossStopsBeforeNextRequestAndStoppedWorkCannotReportFailure() = runBlocking<Unit> {
+        backedUpCall()
+        old.backup.disconnect()
+        old.backup.connectMicrosoft { }
+        old.backup.setEnabled(true)
+        val network = BackupNetwork { graph.files.isEmpty() }
+        assertEquals(Outcome.RETRY, kotlinx.coroutines.withContext(network) { old.backup.run() })
+        assertTrue(network.interrupted)
+        assertEquals(1, graph.files.size)
+        assertEquals(Outcome.DONE, old.backup.run())
+        assertEquals(3, graph.files.size)
+        old.backup.setEnabled(false)
+        old.backup.giveUp()
+        new.restore.stop()
+        new.restore.giveUp()
+        assertNull(store.current().problem)
+        assertNull(store.current().restoreProblem)
+    }
+
+    @Test
+    fun becomingPrivateDuringAudioStopsFurtherWrites() = runBlocking<Unit> {
+        val call = backedUpCall()
+        old.backup.disconnect()
+        old.backup.connectMicrosoft { }
+        graph.afterWrite = {
+            runBlocking {
+                val current = old.db.callDao().getById(call.id)!!
+                old.db.callDao().update(current.copy(localOnly = true))
+            }
+        }
+        old.backup.setEnabled(true)
+        old.backup.run()
+        assertEquals(setOf("${call.startedAt}.m4a"), graph.files.keys)
+        assertEquals(StepStatus.NONE, old.calls().single().backupStatus)
+    }
+
+    @Test
+    fun oneDriveWithoutTextAndMismatchedDrive() = runBlocking<Unit> {
+        val call = backedUpCall()
+        old.backup.disconnect()
+        old.backup.connectMicrosoft { }
+        old.backup.setIncludeText(false)
+        old.backup.setEnabled(true)
+        graph.driveId = "wrong"
+        old.backup.run()
+        assertTrue(graph.files.isEmpty())
+        assertTrue(store.current().needsSignIn)
+        graph.driveId = "personal"
+        old.backup.retry()
+        old.backup.run()
+        assertEquals(2, graph.files.size)
+        assertFalse(graph.files.keys.any { it.endsWith(".txt") })
+        val data = CallBackup.parse(graph.files.getValue("${call.startedAt}.json"))!!
+        assertTrue(data.phrases.isEmpty() && data.tasks.isEmpty() && data.summary == null)
     }
 
     @Test
@@ -232,7 +358,7 @@ class RestoreProcessorTest {
 
     @Test
     fun dialogSaysWhatWillHappen() {
-        assertEquals("Na Disku jsou navíc 2 hovory. Vrátí se i ty, které jste v telefonu smazali.", restoreText(Missing(2, 0)).substringBefore(" Soukromé"))
+        assertEquals("V záloze jsou navíc 2 hovory. Vrátí se i ty, které jste v telefonu smazali.", restoreText(Missing(2, 0)).substringBefore(" Soukromé"))
         assertFalse("navíc" in restoreText(Missing(0, 1)))
     }
 

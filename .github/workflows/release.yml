@@ -30,7 +30,10 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      # Veřejné ID aplikace u Microsoftu (docs/onedrive.md); bez něj se OneDrive v aplikaci nenabízí.
       - run: ./gradlew assembleRelease
+        env:
+          ORG_GRADLE_PROJECT_ONEDRIVE_CLIENT_ID: ${{ vars.ONEDRIVE_CLIENT_ID }}
       - run: bash infra/release-notes.sh "${GITHUB_REF_NAME#v}" > novinky.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

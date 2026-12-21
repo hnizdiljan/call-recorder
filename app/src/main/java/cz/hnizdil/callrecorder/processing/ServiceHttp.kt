@@ -22,13 +22,14 @@ sealed class ServiceException(message: String) : Exception(message) {
     /** Opakování nepomůže (klíč, adresa, požadavek). */
     class Rejected(message: String) : ServiceException(message)
     /** Přístup ke Google Disku vypršel nebo ho uživatel odvolal. */
-    class SignedOut : ServiceException("Přihlaste se znovu ke Google Disku")
+    class SignedOut(message: String = "Přihlaste se znovu ke Google Disku") : ServiceException(message)
 }
 
 /** Služba, se kterou aplikace mluví; tvary jména do hlášek. */
 enum class Service(val label: String, val dative: String, val instrumental: String, val refused: String) {
     AZURE("Azure", "k Azure", "s Azure", "odmítl"),
     GEMINI("Gemini", "ke Gemini", "s Gemini", "odmítlo"),
+    ONEDRIVE("OneDrive", "k OneDrivu", "s OneDrivem", "odmítl"),
     DRIVE("Google Disk", "ke Google Disku", "s Google Diskem", "odmítl"),
 }
 
@@ -77,6 +78,7 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
     private suspend fun execute(
         service: Service, request: Request, read: (Response) -> ServiceAnswer,
     ): ServiceAnswer = suspendCancellableCoroutine { continuation ->
+        continuation.context[BackupNetwork]?.check()
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {

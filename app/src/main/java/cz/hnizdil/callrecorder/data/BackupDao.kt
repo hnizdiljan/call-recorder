@@ -26,7 +26,7 @@ interface BackupDao {
     )
     suspend fun queueAll(vararg status: StepStatus): Int
 
-    @Query("UPDATE calls SET backupStatus = 'RUNNING' WHERE id = :id AND backupStatus = 'QUEUED'")
+    @Query("UPDATE calls SET backupStatus = 'RUNNING' WHERE id = :id AND backupStatus = 'QUEUED' AND $TO_BACK_UP")
     suspend fun markRunning(id: Long): Int
 
     /** Výsledek pokusu; hovor, který mezitím někdo zařadil znovu, zůstane ve frontě. */
@@ -51,9 +51,9 @@ interface BackupDao {
 
     @Query(
         "SELECT COUNT(*) AS total, COALESCE(SUM(backupStatus = 'DONE'), 0) AS done, COALESCE(SUM(backupStatus = 'FAILED'), 0) AS failed " +
-            "FROM calls WHERE $TO_BACK_UP",
+            "FROM calls WHERE $TO_BACK_UP AND (:includeText OR audioPath IS NOT NULL)",
     )
-    fun observeCounts(): Flow<BackupCounts>
+    fun observeCounts(includeText: Boolean = true): Flow<BackupCounts>
 
     @Insert suspend fun insertCall(call: CallEntity): Long
     @Insert suspend fun insertPhrases(phrases: List<PhraseEntity>)

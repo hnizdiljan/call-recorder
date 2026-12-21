@@ -112,7 +112,7 @@ fun PrivacyPage(container: AppContainer, onBack: () -> Unit) {
 
         SectionTitle("Úklid")
         SettingRow("Mazat staré nahrávky", keepLabel(settings.keepAudioDays), onClick = { choosingDays = true })
-        Explanation("Smaže se jen zvuk hovorů, které už mají přepis. Se zapnutou zálohou až po uložení na Google Disk; soukromé hovory se nezálohují, jejich zvuk se smaže také. Přepis, shrnutí a úkoly zůstanou.")
+        Explanation("Smaže se jen zvuk hovorů, které už mají přepis. Se zapnutou zálohou až po uložení do cloudu; soukromé hovory se nezálohují, jejich zvuk se smaže také. Přepis, shrnutí a úkoly zůstanou.")
     }
     person?.let { p ->
         RuleDialog(p.name, rules.firstOrNull { it.name == p.name }?.rule, onDismiss = { person = null }) { rule ->

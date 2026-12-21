@@ -305,7 +305,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         onDismissRequest = { confirmDelete = false },
         title = { Text("Smazat hovor?") },
         text = {
-            val backedUp = if (call.backupStatus == StepStatus.DONE) " Záloha na Google Disku zůstane." else ""
+            val backedUp = if (call.backupStatus == StepStatus.DONE) " Záloha v cloudu zůstane." else ""
             Text("Nahrávka, přepis, shrnutí i úkoly se z telefonu nevratně smažou.$backedUp")
         },
         confirmButton = {
@@ -332,7 +332,7 @@ private fun diagnostics(c: CallEntity): String {
     val backup = when (c.backupStatus) {
         StepStatus.NONE -> "není"
         StepStatus.QUEUED, StepStatus.RUNNING -> "čeká na odeslání"
-        StepStatus.DONE -> "na Google Disku"
+        StepStatus.DONE -> "v cloudu"
         StepStatus.FAILED -> "nepovedla se (${c.backupError.orEmpty()})"
     }
     return "$mic\nHlasitý odposlech: $speaker\nZáloha: $backup"

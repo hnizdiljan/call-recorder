@@ -10,6 +10,8 @@ import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupProcessor
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DataStoreBackupSettingsStore
+import cz.hnizdil.callrecorder.backup.MicrosoftAuth
+import cz.hnizdil.callrecorder.backup.OneDrive
 import cz.hnizdil.callrecorder.backup.DriveClient
 import cz.hnizdil.callrecorder.backup.GoogleDriveAuth
 import cz.hnizdil.callrecorder.backup.RestoreProcessor
@@ -166,11 +168,13 @@ class AppContainer(val context: Context) {
     }
 
     val backupStore: BackupSettingsStore by lazy { DataStoreBackupSettingsStore(context) }
+    private val microsoft by lazy { MicrosoftAuth(http, OneDrive(http), backupStore, KeystoreSecretCipher()) }
     val driveAuth by lazy { GoogleDriveAuth(context) }
     val drive by lazy { DriveClient(http) }
     val backup: BackupProcessor by lazy {
         BackupProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), database.backupDao(), backupStore, driveAuth, drive,
+            microsoft = microsoft,
             scheduler = driveScheduler<BackupWorker>(context, "backup"),
             notifier = notifications,
         )
@@ -179,7 +183,7 @@ class AppContainer(val context: Context) {
     val restore by lazy {
         RestoreProcessor(
             database.backupDao(), storage, backupStore, driveAuth, drive, driveScheduler<RestoreWorker>(context, "restore"), notifications,
-            contactRules::ruleFor, { appSettings.current().keepAudioDays }, ::audioSeconds,
+            contactRules::ruleFor, { appSettings.current().keepAudioDays }, ::audioSeconds, microsoft = microsoft,
         )
     }
 

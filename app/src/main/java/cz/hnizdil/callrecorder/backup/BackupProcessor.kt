@@ -27,6 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 fun interface BackupScheduler {
     /** Naplánuje průchod frontou. */
     fun enqueue(mode: BackupStart, wifiOnly: Boolean)
+    fun cancel() {}
 }
 
 /** Co s úlohou, která už čeká nebo běží: zařadit se za ni, nahradit ji, nebo ji nechat být. */
@@ -38,7 +39,7 @@ fun interface BackupNotifier {
 }
 
 /**
- * Záloha hovorů na Google Disk. Frontu tvoří stavy hovorů v databázi a prochází ji jediná úloha, hovor
+ * Záloha hovorů do vybrané služby. Frontu tvoří stavy hovorů v databázi a prochází ji jediná úloha, hovor
  * po hovoru. Opakování nic nezdvojí: co na Disku je, se přeskočí nebo přepíše.
  */
 class BackupProcessor(
@@ -53,6 +54,7 @@ class BackupProcessor(
     private val notifier: BackupNotifier,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val microsoft: MicrosoftAuth? = null,
 ) {
     /** Dva průchody naráz by založily dvě stejné složky. */
     private val lock = Mutex()
@@ -87,12 +89,30 @@ class BackupProcessor(
     /** Ruční opakování po problému; když už není co zálohovat, problém pominul. */
     suspend fun retry() = withContext(NonCancellable) { if (requestMissing() == 0) clearProblem() }
 
-    /** Po přihlášení uloží účet, zapne zálohu a zařadí všechno, co na Disku ještě není. */
-    suspend fun connect(token: String) = withContext(NonCancellable) {
-        val account = drive.email(token)
-        clearProblem()
-        store.update { it.copy(enabled = true, account = account) }
-        requestMissing()
+    suspend fun connect(token: String) = attach(drive.email(token), null)
+
+    suspend fun connectMicrosoft(show: (DeviceCode) -> Unit) {
+        val login = requireNotNull(microsoft).login(show)
+        attach(login.account, login.encryptedRefresh)
+    }
+
+    /** Jedna lokální fronta patří vždy jedinému cíli. Přihlášení samo o sobě nedává souhlas k odeslání. */
+    private suspend fun attach(account: String, refresh: String?) = lock.withLock {
+        val old = store.current()
+        val ms = refresh != null
+        require(account.isNotBlank())
+        if (old.account.isNotEmpty() && (old.oneDrive != ms || old.account != account)) {
+            throw ServiceException.Rejected("Pro změnu cíle nejprve odpojte původní účet")
+        }
+        withContext(NonCancellable) {
+            if (old.account.isEmpty()) backups.forgetAll()
+            clearProblem()
+            store.update {
+                it.copy(account = account, oneDrive = ms, encryptedRefresh = refresh.orEmpty(), needsSignIn = false,
+                    restoreProblem = if (old.needsSignIn) null else it.restoreProblem)
+            }
+            if (old.enabled) requestMissing()
+        }
     }
 
     /** Přesune složku zálohy do složky, kterou uživatel vybral. Co už je zálohované, jde s ní. */
@@ -109,20 +129,34 @@ class BackupProcessor(
 
     /** Zapomene účet i to, co je zálohované, ať se pod jiným účtem uloží všechno. Na Disku nic nemaže. */
     suspend fun disconnect() = withContext(NonCancellable) {
-        notifier.showBackupProblem(null)
-        store.update { BackupSettings(wifiOnly = it.wifiOnly, includeText = it.includeText) }
-        backups.forgetAll()
+        store.update { it.copy(enabled = false, restore = null) }
+        scheduler.cancel()
+        lock.withLock {
+            notifier.showBackupProblem(null)
+            store.update { BackupSettings(includeText = it.includeText) }
+            microsoft?.clear("")
+            backups.forgetAll()
+        }
     }
 
     /** Vypnutí na Disku nic nemaže; po zapnutí se doplní, co mezitím přibylo. */
     suspend fun setEnabled(enabled: Boolean) = withContext(NonCancellable) {
-        store.update { it.copy(enabled = enabled) }
-        if (enabled) requestMissing() else notifier.showBackupProblem(null)
+        store.update { it.copy(enabled = enabled && it.account.isNotEmpty()) }
+        if (enabled) {
+            requestAll()
+            store.update { it.copy(dataSaved = true) }
+        } else {
+            scheduler.cancel()
+            notifier.showBackupProblem(null)
+        }
     }
 
     suspend fun setIncludeText(include: Boolean) = withContext(NonCancellable) {
         store.update { it.copy(includeText = include) }
         if (include) requestAll()
+        else if (store.current().enabled && backups.findCallIds(StepStatus.RUNNING, StepStatus.QUEUED).isNotEmpty()) {
+            scheduler.enqueue(BackupStart.RESTART, store.current().wifiOnly)
+        }
     }
 
     suspend fun setWifiOnly(wifiOnly: Boolean) = withContext(NonCancellable) {
@@ -176,7 +210,8 @@ class BackupProcessor(
 
     /** Pokusy došly: co zbylo ve frontě, se nezálohovalo. */
     suspend fun giveUp() {
-        val message = backups.findCallIds(StepStatus.QUEUED).firstNotNullOfOrNull { calls.getById(it)?.backupError } ?: "Google Disk neodpovídá"
+        if (!store.current().enabled) return
+        val message = backups.findCallIds(StepStatus.QUEUED).firstNotNullOfOrNull { calls.getById(it)?.backupError } ?: "${store.current().service} neodpovídá"
         backups.failQueue(message)
         report(message)
     }
@@ -186,17 +221,37 @@ class BackupProcessor(
         if (backups.markRunning(call.id) == 0) return true
         // Bez cesty nahrávku uklidil uživatel, jinak zmizela.
         val audio = call.audioPath?.let(::File)
+        if (audio == null && !settings.includeText) {
+            backups.finish(call.id, StepStatus.NONE, null)
+            return true
+        }
         if (audio?.exists() == false) {
             backups.finish(call.id, StepStatus.FAILED, "Nahrávka chybí")
             return true
         }
         try {
-            auth.withToken(settings.account) { upload(it, call, audio, settings) }
+            val access = if (settings.oneDrive) requireNotNull(microsoft) else auth
+            suspend fun checkConsent() {
+                val current = store.current()
+                if (!current.enabled || current.account != settings.account || current.oneDrive != settings.oneDrive ||
+                    calls.getById(call.id)?.localOnly != false
+                ) throw UploadStopped()
+                if (current.includeText != settings.includeText || current.wifiOnly != settings.wifiOnly) {
+                    throw ServiceException.Temporary("Změnilo se nastavení zálohy")
+                }
+            }
+            access.withToken(settings.account) {
+                checkConsent()
+                upload(it, call, audio, settings, ::checkConsent)
+            }
+            checkConsent()
             backups.finish(call.id, StepStatus.DONE, null)
             clearProblem()
             store.update { it.copy(lastBackupAt = clock()) }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: UploadStopped) {
+            backups.finish(call.id, StepStatus.NONE, null)
         } catch (e: ServiceException.Temporary) {
             backups.finish(call.id, StepStatus.QUEUED, e.message)
             return false
@@ -225,8 +280,22 @@ class BackupProcessor(
         store.update { it.copy(problem = null, needsSignIn = false) }
     }
 
-    private suspend fun upload(token: String, call: CallEntity, audio: File?, settings: BackupSettings) {
+    private class UploadStopped : Exception()
+
+    private suspend fun upload(
+        token: String, call: CallEntity, audio: File?, settings: BackupSettings, checkConsent: suspend () -> Unit,
+    ) {
         val zone = zone()
+        val phrases = if (settings.includeText) transcripts.getPhrases(call.id) else emptyList()
+        if (audio == null && phrases.isEmpty()) throw UploadStopped()
+        val summary = if (phrases.isEmpty()) null else summaries.observeSummary(call.id).first()
+        val tasks = if (phrases.isEmpty()) emptyList() else summaries.observeTasks(call.id).first()
+        if (settings.oneDrive) {
+            requireNotNull(microsoft).drive.save(token, call.startedAt, audio,
+                CallBackup.of(call, phrases, summary, tasks).toText(),
+                if (phrases.isEmpty()) null else backupText(call, summary, tasks, phrases, zone), checkConsent)
+            return
+        }
         val month = Instant.ofEpochMilli(call.startedAt).atZone(zone).format(MONTH)
         val name = backupName(call, zone)
         // Začátek hovoru zůstává stejný i po přeinstalaci, číslo řádku v databázi ne.
@@ -235,20 +304,17 @@ class BackupProcessor(
             val bytes = text.toByteArray()
             val body = bytes.toRequestBody("$mime; charset=utf-8".toMediaType())
             val old = drive.find(token, tags(kind))
-            if (old == null) drive.create(token, fileName, mime, folder(), tags(kind), body)
-            else if (old.md5Checksum != md5(bytes)) drive.replaceContent(token, old.id, body)
+            if (old == null) drive.create(token, fileName, mime, folder(), tags(kind), body, checkConsent)
+            else if (old.md5Checksum != md5(bytes)) drive.replaceContent(token, old.id, body, checkConsent)
         }
         if (audio != null) {
             val content = audio.asRequestBody(audioMimeType(audio).toMediaType())
             val found = drive.find(token, tags(AUDIO))
-            if (found == null) drive.create(token, "$name.${audio.extension}", audioMimeType(audio), monthFolder(token, month), tags(AUDIO), content)
-            else if (found.size != audio.length()) drive.replaceContent(token, found.id, content)
+            if (found == null) drive.create(token, "$name.${audio.extension}", audioMimeType(audio), monthFolder(token, month), tags(AUDIO), content, checkConsent)
+            else if (found.size != audio.length()) drive.replaceContent(token, found.id, content, checkConsent)
         }
-        val phrases = if (settings.includeText) transcripts.getPhrases(call.id) else emptyList()
-        val summary = if (phrases.isEmpty()) null else summaries.observeSummary(call.id).first()
-        val tasks = if (phrases.isEmpty()) emptyList() else summaries.observeTasks(call.id).first()
         // Po vypnutí přepisů v záloze se dřív uložená data nesmí přepsat prázdnými.
-        if (settings.includeText || drive.find(token, tags(DATA)) == null) {
+        if (phrases.isNotEmpty() || drive.find(token, tags(DATA)) == null) {
             save(DATA, "$name.json", "application/json", CallBackup.of(call, phrases, summary, tasks).toText()) { dataFolder(token) }
         }
         if (phrases.isNotEmpty()) save("text", "$name.txt", "text/plain", backupText(call, summary, tasks, phrases, zone)) { monthFolder(token, month) }

@@ -27,7 +27,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
 - Hovory se soukromými kontakty nenahrává, nebo je nechá jen v telefonu.
 - Umí se zamykat otiskem a mazat staré nahrávky; přepisy zůstanou.
-- Když to zapnete, zálohuje nahrávky a přepisy na váš Google Disk a na novém telefonu je z něj obnoví.
+- Když to zapnete, zálohuje nahrávky a přepisy na Google Disk nebo osobní OneDrive a na novém telefonu je obnoví.
 
 ## Omezení
 
@@ -85,6 +85,7 @@ GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydán
 | Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
 | Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
 | Hugging Face | stažení modelu pro přepis v telefonu | nic, model si stáhnete v nastavení aplikace |
+| Microsoft OneDrive | záloha | [docs/onedrive.md](docs/onedrive.md) |
 
 Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
 
