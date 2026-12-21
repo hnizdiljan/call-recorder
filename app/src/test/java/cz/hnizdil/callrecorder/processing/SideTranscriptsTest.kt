@@ -46,4 +46,32 @@ class SideTranscriptsTest {
 
     @Test
     fun wordWithoutLengthIsKept() = assertEquals(listOf(0 to "Jo."), merged(listOf(phrase("Jo.", 0, 0)), emptyList(), levels(-30 to -90, -88 to -90)))
+
+    /**
+     * Každá strana přepsaná zvlášť: služba vrátí celou stranu jako jednu dlouhou „větu“, protože pauzy,
+     * kdy mluví druhý, v ní nepozná. Věty se rozloží podle toho, kdy kdo opravdu mluvil, a rozhovor se střídá.
+     */
+    @Test
+    fun longSidesAreInterleavedBySpeech() {
+        val quiet = -90 to -90
+        val recording = levels(-20 to -90, -20 to -90, -90 to -20, -90 to -20, -20 to -90, -20 to -90, -90 to -20, -90 to -20, quiet, quiet, quiet, quiet, quiet, quiet)
+        val out = SideTranscripts.merge(
+            listOf(phrase("Ahoj, jak se máš? Já dobře, díky.", 0, 14_000)),
+            listOf(phrase("Dobře, a ty? To jsem ráda.", 0, 14_000)),
+            recording,
+        )
+        assertEquals(
+            listOf(0 to "Ahoj, jak se máš?", 1 to "Dobře, a ty?", 0 to "Já dobře, díky.", 1 to "To jsem ráda."),
+            out.map { it.speaker to it.text },
+        )
+        // Odhad podle délky textu: na desetiny sekundy přesně být nemusí, jen v úseku, kdy strana mluví.
+        listOf(0L, 2_000L, 4_000L, 6_000L).zip(out) { expected, it -> assertEquals(it.text, expected.toDouble(), it.startMs.toDouble(), 300.0) }
+    }
+
+    @Test
+    fun longPhraseWithoutSpeechStaysWhole() {
+        val long = phrase("Jedna. Dvě.", 0, 20_000)
+        assertEquals(listOf(long), LongPhrases.bySpeech(long, emptyList()))
+        assertEquals(listOf(long), LongPhrases.bySpeech(long, listOf(0L..500L)))
+    }
 }

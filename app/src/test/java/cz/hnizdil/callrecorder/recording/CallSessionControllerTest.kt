@@ -325,4 +325,47 @@ class CallSessionControllerTest {
         d.onCallState(IDLE); d.onCallState(OFFHOOK)
         assertEquals("další hovor už ano", 2, capture.startCount)
     }
+
+    private val teams = AppCall("com.microsoft.teams", "Porada týmu")
+
+    /** Hovor z Teams: Android ho ohlásí bez čísla, aplikaci a jméno prozradí až upozornění během hovoru. */
+    @Test
+    fun appCallDuringRecordingNamesTheCall() = runTest {
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        c.onAppCall(teams)
+        val row = dao.rows.values.single()
+        assertEquals("com.microsoft.teams", row.app)
+        assertEquals("Porada týmu", row.contactName)
+        c.onAppCall(AppCall("com.microsoft.teams", null))
+        assertEquals("upozornění beze jména jméno nesmaže", "Porada týmu", dao.rows.values.single().contactName)
+    }
+
+    /** Upozornění při vyzvánění přijde dřív než hovor; staré patří jinému hovoru. */
+    @Test
+    fun appCallBeforeRecordingIsUsedOnlyWhenFresh() = runTest {
+        val (_, c) = controller()
+        c.onAppCall(teams)
+        now = 30_000L
+        c.onCallState(OFFHOOK)
+        assertEquals("com.microsoft.teams", dao.rows.values.single().app)
+        c.onCallState(IDLE)
+        c.onAppCall(teams)
+        now = 500_000L
+        c.onCallState(OFFHOOK)
+        assertNull(dao.rows.values.last().app)
+    }
+
+    /** Běžný hovor s číslem: upozornění jiné aplikace ho nepřejmenuje. */
+    @Test
+    fun appCallDoesNotRenamePhoneCall() = runTest {
+        caller = FakeCaller()
+        val (_, c) = controller()
+        c.onCallState(OFFHOOK)
+        c.onAppCall(teams)
+        val row = dao.rows.values.single()
+        assertEquals("+420777", row.phoneNumber)
+        assertEquals("Jan", row.contactName)
+        assertNull(row.app)
+    }
 }

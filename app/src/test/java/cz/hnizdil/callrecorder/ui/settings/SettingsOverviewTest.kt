@@ -6,6 +6,7 @@ import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -27,7 +28,7 @@ class SettingsOverviewTest {
         listOf(
             SettingsPage.PHONE to "Telefon není plně nastavený",
             SettingsPage.RECORDING to "Nahrávání je vypnuté",
-            SettingsPage.AZURE to "Přepis nemá připojení k Azure",
+            SettingsPage.PROCESSING to "Přepis nemá připojení k Azure",
             SettingsPage.BACKUP to "Přihlaste se znovu ke Google Disku",
         ),
         problems(2, RecordingSettings(enabled = false), AzureSettings(), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
@@ -55,6 +56,17 @@ class SettingsOverviewTest {
     }
 
     @Test
+    fun recordingWithoutTranscriptsNeedsNoService() {
+        val off = AzureSettings(transcriptService = TranscriptService.NONE)
+        assertEquals(emptyList<Any>(), problems(azure = off))
+        assertEquals("Vypnuté, hovory se jen nahrávají", processingLine(off))
+        assertEquals("klíč Gemini nic nezapne", TranscriptService.NONE, azure.copy(transcriptService = TranscriptService.NONE, geminiKey = "k").activeService)
+        assertEquals("Nahrávání", workingParts(BackupSettings(), off))
+        assertEquals("Nahrávání i záloha", workingParts(BackupSettings(enabled = true), off))
+        assertEquals("Nahrávání, přepis i záloha", workingParts(BackupSettings(enabled = true), azure))
+    }
+
+    @Test
     fun stoppedDirectRecordingIsReported() {
         fun pages(recording: RecordingSettings) = settingsProblems(0, recording, azure, BackupSettings(), 0, directStopped = true).map { it.page }
         assertEquals(listOf(SettingsPage.DIRECT), pages(RecordingSettings()))
@@ -71,5 +83,12 @@ class SettingsOverviewTest {
         assertEquals("Vypnuté", noticesLine(AppSettings(reminders = false, callerCard = false)))
         assertEquals("Zámek, soukromé kontakty, mazání nahrávek", privacyLine(AppSettings(), 0))
         assertEquals("Zamčená aplikace, 2 soukromé kontakty, mazání nahrávek po roce", privacyLine(AppSettings(locked = true, keepAudioDays = 365), 2))
+    }
+
+    @Test
+    fun exposedDirectKeyAsksForRestart() {
+        val problems = settingsProblems(0, RecordingSettings(), AzureSettings(), BackupSettings(), 0, directKeyExposed = true).map { it.text }
+        assertTrue("Přímý záznam je potřeba jednou spustit znovu" in problems)
+        assertTrue(settingsProblems(0, RecordingSettings(), AzureSettings(), BackupSettings(), 0).none { "znovu" in it.text })
     }
 }

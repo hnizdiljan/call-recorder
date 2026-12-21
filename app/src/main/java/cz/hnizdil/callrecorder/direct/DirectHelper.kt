@@ -32,18 +32,19 @@ import kotlin.system.exitProcess
  */
 object DirectHelper {
     const val PROCESS = "callrecorder-direct"
-    const val KEY_VARIABLE = "CALL_RECORDER_KEY"
     const val READY = "PORT "
     private const val PACKAGE = "cz.hnizdil.callrecorder"
     private const val SHELL = "com.android.shell"
     private const val CHECK_INTERVAL_MS = 3_600_000
     private const val HANDSHAKE_TIMEOUT_MS = 3_000
     private const val GRANT_TIMEOUT_MS = 1_500L
+    private const val KEY_TIMEOUT_MS = 10_000L
+    private const val KEY_HEX_LENGTH = 64
 
     @OptIn(ExperimentalStdlibApi::class)
     @JvmStatic
     fun main(args: Array<String>) {
-        val key = System.getenv(KEY_VARIABLE)?.hexToByteArray() ?: exitProcess(2)
+        val key = readKey() ?: exitProcess(2)
         stopOlderHelpers()
         val context = ShellContext(systemContext())
         val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
@@ -142,6 +143,19 @@ object DirectHelper {
         context.packageManager.getPackageInfo(PACKAGE, 0) != null
     } catch (e: PackageManager.NameNotFoundException) {
         false
+    }
+
+    /**
+     * Klíč pošle aplikace na standardní vstup, ne v příkazu: ten adbd zapisuje do systémového logu.
+     * Když do chvíle nepřijde, pomocník skončí; vstup pak zavře, ať nedrží spojení s laděním.
+     */
+    @OptIn(ExperimentalStdlibApi::class)
+    private fun readKey(): ByteArray? {
+        var line: String? = null
+        val reader = thread(isDaemon = true) { line = runCatching { System.`in`.bufferedReader().readLine() }.getOrNull() }
+        reader.join(KEY_TIMEOUT_MS)
+        runCatching { System.`in`.close() }
+        return line?.trim()?.takeIf { it.length == KEY_HEX_LENGTH }?.let { runCatching { it.hexToByteArray() }.getOrNull() }
     }
 
     private fun stopOlderHelpers() {

@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.PhraseCorrection
@@ -55,13 +56,18 @@ class SummaryProcessor(
 
     override suspend fun run(callId: Long): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
-        if (call.mustNotLeave) {
-            summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
-            return Outcome.DONE
-        }
         return try {
             val settings = azure.current()
-            if (!settings.isConfigured) return fail(callId, "Chybí připojení k Azure")
+            if (call.mustNotLeave || !settings.transcribes) {
+                summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
+                return Outcome.DONE
+            }
+            if (!settings.isConfigured) {
+                // Přepis v telefonu jde i bez Azure, jen shrnutí pak není.
+                if (!settings.transcribesLocally) return fail(callId, "Chybí připojení k Azure")
+                summaries.setStatus(callId, StepStatus.NONE, null)
+                return Outcome.DONE
+            }
             // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
             summaries.setStatus(callId, StepStatus.RUNNING, null)
             val phrases = transcripts.getPhrases(callId)
@@ -73,6 +79,7 @@ class SummaryProcessor(
                 call.direction, call.contactName ?: call.phoneNumber, settings.userName,
                 Instant.ofEpochMilli(call.startedAt).atZone(zone()), phrases.map { it.isMe to it.text },
                 summaries.doneTasks(callId).map { SummaryTask(it.text, it.owner, it.due, it.time) }, call.onlyMyVoice,
+                speakersKnown = speakersKnown(phrases, call.micMode),
             )
             save(call, phrases, summarizer.summarize(request, settings))
             Outcome.DONE

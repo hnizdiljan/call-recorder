@@ -18,8 +18,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
-/** Kdo přepisuje hovory. */
-enum class TranscriptService { AZURE, GEMINI }
+/** Kdo přepisuje hovory; [LOCAL] = stažený model přímo v telefonu, [NONE] = jen se nahrávají. */
+enum class TranscriptService { AZURE, GEMINI, LOCAL, NONE }
 
 /** Připojení ke službám, které hovory zpracovávají. Shrnutí dělá vždy Azure. */
 data class AzureSettings(
@@ -35,9 +35,17 @@ data class AzureSettings(
     val geminiKey: String = "",
     /** Přímý záznam přepsat po stranách: přesnější, ale za dvojnásobek. */
     val splitSides: Boolean = true,
+    /** Model pro přepis v telefonu (id z LocalModels). */
+    val localModel: String = "",
 ) {
     /** Bez Azure to nejde ani s Gemini: shrnuje a přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
+
+    /** Hovory se mají přepisovat, ať hned, nebo na požádání. */
+    val transcribes: Boolean get() = transcriptService != TranscriptService.NONE
+
+    /** Přepis běží v telefonu: nahrávka nikam neodchází. */
+    val transcribesLocally: Boolean get() = transcriptService == TranscriptService.LOCAL
 
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
     override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
@@ -89,6 +97,7 @@ class DataStoreAzureSettingsStore(
             prefs[DEPLOYMENT] = next.deployment
             prefs[AUTO] = next.autoTranscribe
             prefs[SPLIT_SIDES] = next.splitSides
+            prefs[LOCAL_MODEL] = next.localModel
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
             prefs[USER_NAME] = next.userName
         }
@@ -104,6 +113,7 @@ class DataStoreAzureSettingsStore(
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
+            localModel = this[LOCAL_MODEL] ?: defaults.localModel,
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
@@ -117,6 +127,7 @@ class DataStoreAzureSettingsStore(
         val DEPLOYMENT = stringPreferencesKey("deployment")
         val AUTO = booleanPreferencesKey("auto_transcribe")
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
+        val LOCAL_MODEL = stringPreferencesKey("local_model")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")
     }

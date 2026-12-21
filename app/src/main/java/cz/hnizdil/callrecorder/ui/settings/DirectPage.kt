@@ -78,7 +78,7 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
         if (failed != null) Text(failed.message, Modifier.padding(horizontal = EDGE, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         when (state) {
             DirectState.Unknown -> Unit
-            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct::setAutoStart, direct::start, direct::turnOff)
+            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, direct::setAutoStart, direct::start, direct::turnOff)
             DirectState.Starting -> Explanation("Spouštím…")
             DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, direct::cancel)
             else -> if (!serviceRuns) {
@@ -109,7 +109,10 @@ private fun AutoStartDialog(onTurnOn: () -> Unit, onDecline: () -> Unit) = Alert
 )
 
 @Composable
-private fun Running(context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, onAutoStart: (Boolean) -> Unit, onStart: () -> Unit, onTurnOff: () -> Unit) {
+private fun Running(
+    context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean,
+    onAutoStart: (Boolean) -> Unit, onStart: () -> Unit, onTurnOff: () -> Unit,
+) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(AppIcons.Done, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
@@ -122,9 +125,19 @@ private fun Running(context: Context, autoStart: AutoStart, pairingExpires: Bool
             }
         }
     }
+    // Výměna klíče chce bezdrátové ladění zapnuté; rada ho vypnout by jí odporovala.
+    val swapsKey = keyExposed && autoStart != AutoStart.NEEDS_RESTART
+    if (swapsKey) {
+        Explanation(
+            "Spusťte přímý záznam jednou znovu: vymění se tím přístupový klíč, který starší verze ukládala i do systémového záznamu telefonu. " +
+                "Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu.",
+        )
+        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
+        Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit znovu") }
+    }
     if (!phone.usb) {
         ProblemCard("Zapněte Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.", "Otevřít") { context.openUsbDebugging() }
-    } else if (phone.wireless) {
+    } else if (phone.wireless && !swapsKey) {
         Explanation("Bezdrátové ladění teď kvůli bezpečnosti vypněte. Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí.")
         OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Vypnout bezdrátové ladění") }
     } else {

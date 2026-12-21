@@ -2,6 +2,8 @@ package cz.hnizdil.callrecorder.ui.person
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.hnizdil.callrecorder.ui.detail.speechOf
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.ContactRule
@@ -71,13 +73,14 @@ class PersonViewModel(
     private val summaries: SummaryDao,
     private val transcripts: TranscriptDao,
     private val rules: ContactRules,
+    private val levels: (String) -> ChannelLevels? = { null },
 ) : ViewModel() {
     val person: StateFlow<Person?> =
         combine(calls.observeAll(), summaries.observeSummaries(), summaries.observeOpenTasks(), rules.all) { calls, summaries, tasks, rules ->
             person(callId, calls, summaries, tasks, rules, LocalDate.now(), ZoneId.systemDefault())
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun segments(id: Long): Flow<List<SpeechSegment>> = transcripts.observeSegments(id)
+    fun segments(id: Long): Flow<List<SpeechSegment>> = speechOf(id, calls::getById, levels, transcripts::observeSegments)
 
     fun setDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 

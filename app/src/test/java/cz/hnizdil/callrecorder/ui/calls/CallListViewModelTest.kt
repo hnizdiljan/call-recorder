@@ -5,6 +5,7 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.settings.AppSettings
+import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.ui.settings.Problem
@@ -52,6 +53,17 @@ class CallListViewModelTest {
         assertEquals(listOf("Dnes", "Včera"), sections.map { it.dayLabel })
         assertEquals(listOf(2, 1), sections.map { it.items.size })
         assertEquals("14:05", sections[0].items[0].time)
+    }
+
+    /** Přímý záznam ukáže, kdo kdy mluvil, i bez přepisu; nahrávka z mikrofonu jen s přepisem. */
+    @Test
+    fun directRecordingHasStripWithoutTranscript() {
+        val recorded = call(at(today, 10), "A").copy(audioPath = "/a.m4a")
+        fun strip(call: CallEntity) = groupCalls(listOf(call), today, zone).single().items.single().hasStrip
+        assertTrue(strip(recorded.copy(micMode = MicMode.DIRECT)))
+        assertFalse(strip(recorded))
+        assertTrue(strip(recorded.copy(transcriptStatus = StepStatus.DONE)))
+        assertFalse("bez nahrávky", strip(recorded.copy(micMode = MicMode.DIRECT, audioPath = null)))
     }
 
     @Test
@@ -111,6 +123,15 @@ class CallListViewModelTest {
     fun outdatedSilentFlagIsIgnored() {
         val old = call(at(today, 10), silent = true).copy(levelsCsv = "-68,-64,-72,-55,-70,-69")
         assertNull(groupCalls(listOf(old), today, zone).single().items.single().warning)
+    }
+
+    @Test
+    fun recordingOnlyModeHidesTranscriptTrouble() {
+        val failed = call(at(today, 10)).copy(transcriptStatus = StepStatus.FAILED)
+        val broken = call(at(today, 9), status = CallStatus.FAILED)
+        val items = groupCalls(listOf(failed, broken), today, zone, transcribes = false).single().items
+        assertEquals(listOf(null, "Chyba"), items.map { it.statusLabel })
+        assertEquals(listOf(false, true), items.map { it.failed })
     }
 
     @Test

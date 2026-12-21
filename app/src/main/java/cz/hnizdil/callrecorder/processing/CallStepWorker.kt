@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.local.foreground
 import java.util.concurrent.TimeUnit
 
 enum class Outcome { DONE, RETRY, FAILED }
@@ -32,6 +33,9 @@ fun interface StepScheduler {
 abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     protected abstract fun step(container: AppContainer): CallStep
 
+    /** Příprava před krokem, třeba přechod na popředí. */
+    protected open suspend fun beforeStep() {}
+
     override suspend fun doWork(): Result {
         val callId = inputData.getLong(KEY_CALL_ID, -1)
         val step = step((applicationContext as CallRecorderApp).container)
@@ -40,6 +44,7 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
             step.giveUp(callId)
             return Result.failure()
         }
+        beforeStep()
         return when (step.run(callId)) {
             Outcome.DONE -> Result.success()
             Outcome.FAILED -> Result.failure()
@@ -56,10 +61,13 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         const val KEY_CALL_ID = "callId"
         private const val MAX_ATTEMPTS = 8
 
-        inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String) = StepScheduler { callId, restart ->
+        /** [needsNetwork] false = krok běží v telefonu; pak jen nesmí vybít téměř prázdnou baterii. */
+        inline fun <reified W : CallStepWorker> scheduler(context: Context, name: String, needsNetwork: Boolean = true) = StepScheduler { callId, restart ->
             val request = OneTimeWorkRequestBuilder<W>()
                 .setInputData(workDataOf(KEY_CALL_ID to callId))
-                .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                .setConstraints(
+                    if (needsNetwork) Constraints(requiredNetworkType = NetworkType.CONNECTED) else Constraints(requiresBatteryNotLow = true),
+                )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             val policy = if (restart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
@@ -70,6 +78,15 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
 
 class TranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
     override fun step(container: AppContainer) = container.transcription
+}
+
+/** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. */
+class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
+    override fun step(container: AppContainer) = container.transcription
+
+    override suspend fun beforeStep() {
+        runCatching { setForeground(applicationContext.foreground(7_002, "Přepisuje se hovor v telefonu", processing = true)) }
+    }
 }
 
 class SummarizeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {

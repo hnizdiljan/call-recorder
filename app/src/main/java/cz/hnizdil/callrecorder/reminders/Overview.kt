@@ -26,7 +26,7 @@ fun overview(tasks: List<OpenTask>, today: LocalDate): Overview? {
         count(late, "úkol", "úkoly", "úkolů")?.let { "$it po termínu" },
         count(others, "slib", "sliby", "slibů")?.let { "$it od druhých" },
     ).joinToString(", ").replaceFirstChar(Char::uppercase)
-    fun who(open: OpenTask) = callerName(open.contactName, open.phoneNumber)
+    fun who(open: OpenTask) = callerName(open.contactName, open.phoneNumber, open.app)
     val lines = now.map { it.second }.sortedWith(compareBy(nullsLast()) { it.task.time?.let(LocalTime::parse) })
         .map { open -> listOfNotNull(open.task.time, "${open.task.text} (${who(open)})").joinToString(" ") } +
         late.map { (_, open) -> "Po termínu: ${open.task.text} (${who(open)})" } +

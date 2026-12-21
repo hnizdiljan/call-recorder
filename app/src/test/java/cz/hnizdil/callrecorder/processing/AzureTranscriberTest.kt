@@ -55,9 +55,29 @@ class AzureTranscriberTest {
         assertTrue(body, body.contains("name=\"audio\"; filename=\"audio.m4a\""))
         assertTrue(body.contains("ZVUK"))
         val definition = Json.parseToJsonElement(body.substringAfter("name=\"definition\"").substringAfter("\r\n\r\n").substringBefore("\r\n--"))
-        val expected = """{"locales":["cs"],"enhancedMode":{"enabled":true,"model":"MAI-Transcribe-2.5"},"diarization":{"enabled":true},""" +
+        val expected = """{"locales":["cs"],"enhancedMode":{"enabled":true,"model":"MAI-Transcribe-2.5","modelOptions":{"timestamps":"word"}},"diarization":{"enabled":true},""" +
             """"profanityFilterMode":"None","phraseList":{"phrases":["Jan Novák","Contoso"]}}"""
         assertEquals(Json.parseToJsonElement(expected), definition)
+    }
+
+    /** Dlouhou větu Azure vrátí se slovy; podle nich se rozdělí s přesným časem. Krátká zůstane. */
+    @Test
+    fun longPhraseIsSplitByWordTimes() {
+        respond(
+            200,
+            """{"phrases":[{"speaker":1,"offsetMilliseconds":0,"durationMilliseconds":20000,"text":"Ahoj mami. Jak se máš?","words":[""" +
+                """{"text":"Ahoj","offsetMilliseconds":100,"durationMilliseconds":300},{"text":"mami.","offsetMilliseconds":400,"durationMilliseconds":400},""" +
+                """{"text":"Jak","offsetMilliseconds":15000,"durationMilliseconds":200},{"text":"se","offsetMilliseconds":15200,"durationMilliseconds":100},""" +
+                """{"text":"máš?","offsetMilliseconds":15300,"durationMilliseconds":500}]},""" +
+                """{"offsetMilliseconds":21000,"durationMilliseconds":900,"text":"Dobře. Ty?","words":[{"text":"Dobře.","offsetMilliseconds":21000,"durationMilliseconds":400}]}]}""",
+        )
+        assertEquals(
+            listOf(
+                TranscribedPhrase(1, 100, 700, "Ahoj mami."), TranscribedPhrase(1, 15_000, 800, "Jak se máš?"),
+                TranscribedPhrase(null, 21_000, 900, "Dobře. Ty?"),
+            ),
+            transcribe(),
+        )
     }
 
     @Test

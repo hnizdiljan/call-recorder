@@ -4,6 +4,7 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.SilenceDetector
 import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
@@ -30,13 +31,14 @@ val MicMode.label: String
 /** S kým hovor byl: jméno, číslo, nebo že je skryté. Kdo volá, se ve výpisu telefonu objeví až po zavěšení. */
 val CallEntity.who: String
     get() = when {
-        contactName != null || phoneNumber != null -> callerName(contactName, phoneNumber)
+        contactName != null || phoneNumber != null || app != null -> callerName(contactName, phoneNumber, app)
         status == CallStatus.RECORDING -> "Probíhající hovor"
         status == CallStatus.FINALIZING && direction == CallDirection.UNKNOWN -> "Právě ukončený hovor"
         else -> callerName(null, null)
     }
 
-fun callerName(contact: String?, number: String?): String = contact ?: number ?: "Skryté číslo"
+fun callerName(contact: String?, number: String?, app: String? = null): String =
+    contact ?: number ?: app?.let { "Hovor přes ${AppCalls.label(it)}" } ?: "Skryté číslo"
 
 /**
  * Varování k hotové nahrávce. Příznak ticha se ověří znovu, protože hovory z první verze

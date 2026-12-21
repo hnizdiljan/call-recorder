@@ -49,6 +49,7 @@ data class OpenTask(
     val phoneNumber: String?,
     val startedAt: Long,
     val callTitle: String?,
+    val app: String? = null,
 )
 
 class ListConverter {

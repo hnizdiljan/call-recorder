@@ -143,5 +143,30 @@ class CallDetailViewModelTest {
     }
 
     @Test
+    fun recordingOnlyModeOffersNoTranscript() {
+        val done = call().copy(status = CallStatus.RECORDED)
+        fun now(call: CallEntity) = progress(call, hasTranscript = false, hasSummary = false, transcribes = false)
+        assertNull(now(done))
+        assertNull(now(done.copy(transcriptStatus = StepStatus.FAILED)))
+        assertEquals(Progress("Hovor zůstává jen v telefonu"), now(done.copy(localOnly = true)))
+        assertEquals("nahrávka se připravuje i tak", true, now(done.copy(status = CallStatus.FINALIZING))!!.working)
+    }
+
+    @Test
     fun speedIsWrittenInCzech() = assertEquals(listOf("1×", "1,25×", "2×"), listOf(1f, 1.25f, 2f).map(::speedLabel))
+
+    @Test
+    fun privateCallInPhoneOffersPlainTranscription() {
+        val private = call().copy(status = CallStatus.RECORDED, localOnly = true)
+        assertEquals(Action.TRANSCRIBE_PRIVATE, progress(private, false, false)?.action)
+        assertEquals(Action.TRANSCRIBE, progress(private, false, false, inPhone = true)?.action)
+        assertEquals(Action.TRANSCRIBE_ONLY, progress(private, false, false, inPhone = true, summarizes = false)?.action)
+    }
+
+    @Test
+    fun summaryIsNotOfferedWithoutAzure() {
+        val transcribed = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.DONE)
+        assertEquals(Action.SUMMARIZE, progress(transcribed, true, false)?.action)
+        assertNull(progress(transcribed, true, false, summarizes = false))
+    }
 }

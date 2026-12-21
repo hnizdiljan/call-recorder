@@ -60,6 +60,9 @@ class TranscriptionProcessorTest {
     private var playable = true
 
     private val sentFiles = mutableListOf<String>()
+    private val sentLocally = mutableListOf<String>()
+    private val queuedLocally = mutableListOf<Long>()
+    private var modelReady = true
     private val sentToGemini = mutableListOf<String>()
     private var sentPhrases = emptyList<String>()
     private var answer: suspend (File) -> List<TranscribedPhrase> =
@@ -74,8 +77,14 @@ class TranscriptionProcessorTest {
             summaryScheduler = { id, _ -> summaryError?.let { throw it }; summarized += id },
             notifier = { _, message -> failures += message },
             isPlayable = { _, _ -> playable },
+            local = { audio, _, _ -> sentLocally += audio.name; answer(audio) },
+            localReady = { it == "parakeet-ultra" && modelReady },
+            localScheduler = { id, _ -> queuedLocally += id },
         )
     }
+
+    private suspend fun useLocal(model: String = "parakeet-ultra") =
+        azure.update { AzureSettings(transcriptService = TranscriptService.LOCAL, localModel = model) }
 
     @After fun close() = db.close()
 
@@ -240,6 +249,41 @@ class TranscriptionProcessorTest {
         azure.update { AzureSettings() }
         processor.startAfterRecording(insertCall())
         assertTrue(enqueued.isEmpty())
+    }
+
+    private suspend fun recordOnly() = azure.update { it.copy(transcriptService = TranscriptService.NONE) }
+
+    /** Původní zvuk se jinak maže až po přepisu, v tomto režimu by se tedy hromadil navždy. */
+    @Test
+    fun withoutTranscriptsOnlyThePlayableRecordingStays() = runTest {
+        recordOnly()
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertTrue(enqueued.isEmpty())
+        assertNull(call(id).originalPath)
+        assertFalse(File(tmp.root, "a.flac").exists())
+        assertTrue(File(tmp.root, "a.m4a").exists())
+    }
+
+    @Test
+    fun withoutTranscriptsDamagedRecordingKeepsItsOriginal() = runTest {
+        recordOnly()
+        playable = false
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertTrue(File(tmp.root, "a.flac").exists())
+        assertEquals(File(tmp.root, "a.flac").path, call(id).originalPath)
+    }
+
+    /** Přepis zařazený před vypnutím se už nesmí odeslat. */
+    @Test
+    fun turningTranscriptsOffStopsWaitingCall() = runTest {
+        val id = insertCall()
+        processor.request(id)
+        recordOnly()
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertTrue(sentFiles.isEmpty())
+        assertEquals(StepStatus.NONE, call(id).transcriptStatus)
     }
 
     @Test
@@ -468,5 +512,58 @@ class TranscriptionProcessorTest {
         sides("me", "other"); playable = false
         processor.run(id)
         assertTrue(File(tmp.root, "a.flac").exists())
+    }
+
+    /** Přepis v telefonu nepotřebuje Azure a jde do vlastní fronty bez sítě. */
+    @Test
+    fun localTranscriptionNeedsNoAzureAndHasOwnQueue() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertEquals(listOf(id), queuedLocally)
+        assertTrue(enqueued.isEmpty())
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentLocally)
+        assertTrue(sentFiles.isEmpty() && sentToGemini.isEmpty())
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+        processor.request(id)
+        assertEquals(listOf(id, id), queuedLocally)
+    }
+
+    /** Soukromý hovor z telefonu neodejde, a proto ho jde přepsat v telefonu. */
+    @Test
+    fun privateCallIsTranscribedLocally() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.startAfterRecording(id)
+        assertEquals(listOf(id), queuedLocally)
+        processor.run(id)
+        assertEquals(listOf("a.m4a"), sentLocally)
+        assertTrue(sentFiles.isEmpty())
+    }
+
+    @Test
+    fun missingModelFailsWithClearMessageAndDoesNotQueue() = runTest {
+        useLocal()
+        modelReady = false
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertTrue(queuedLocally.isEmpty())
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(listOf("Model pro přepis v telefonu není stažený"), failures)
+        assertTrue(sentLocally.isEmpty())
+    }
+
+    @Test
+    fun directRecordingIsTranscribedBySidesLocally() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        sides("me", "other")
+        answer = { listOf(TranscribedPhrase(null, 0, 500, it.name)) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(2, sentLocally.size)
+        assertEquals(setOf(true, false), texts(id).map { it.first }.toSet())
     }
 }

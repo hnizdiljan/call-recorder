@@ -72,9 +72,15 @@ class CallPlayer(private val exo: ExoPlayer) : Player.Listener {
     fun seekTo(ms: Long) { exo.seekTo(ms); position = ms }
     fun playFrom(ms: Long) { seekTo(ms); exo.play() }
     fun skip(ms: Long) = seekTo((exo.currentPosition + ms).coerceIn(0, duration))
-    fun nextSpeed() {
-        speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
-        exo.setPlaybackSpeed(speed)
+    fun nextSpeed() = play(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size])
+    private fun play(atSpeed: Float) {
+        speed = atSpeed
+        exo.setPlaybackSpeed(atSpeed)
+    }
+    /** Pokračuje tam, kde hrál [previous]: stejný hovor, jen jiná podoba zvuku. */
+    fun takeOver(previous: CallPlayer) {
+        play(previous.speed)
+        if (previous.playing) exo.play()
     }
     fun pause() = exo.pause()
     fun refreshPosition() { position = exo.currentPosition }
@@ -87,6 +93,7 @@ fun rememberCallPlayer(file: File?): CallPlayer? {
     val context = LocalContext.current
     // Přežije otočení displeje i přepnutí mezi upraveným a původním zvukem.
     val savedPosition = rememberSaveable { mutableLongStateOf(0L) }
+    val previous = remember { arrayOfNulls<CallPlayer>(1) }
     val player = remember(file) {
         file?.let {
             CallPlayer(
@@ -95,7 +102,11 @@ fun rememberCallPlayer(file: File?): CallPlayer? {
                     setMediaItem(MediaItem.fromUri(it.toURI().toString()))
                     prepare()
                 },
-            ).apply { if (savedPosition.longValue > 0) seekTo(savedPosition.longValue) }
+            ).apply {
+                if (savedPosition.longValue > 0) seekTo(savedPosition.longValue)
+                previous[0]?.let(::takeOver)
+                previous[0] = this
+            }
         }
     }
     DisposableEffect(player) { onDispose { player?.release() } }

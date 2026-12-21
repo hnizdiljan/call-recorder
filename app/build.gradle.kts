@@ -13,12 +13,17 @@ android {
         applicationId = "cz.hnizdil.callrecorder"
         minSdk = 34
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.8.1"
+        versionCode = 11
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Přepis v telefonu (ONNX Runtime): telefony arm64, x86_64 jen pro emulátor.
+        // Telefony mají 64bitové ARM; filtry typů sestavení se k tomuto jen přičítají.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     buildTypes {
+        // Ladicí verze běží i v emulátoru na počítači.
+        debug { ndk { abiFilters += "x86_64" } }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -34,6 +39,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    packaging {
+        // Knihovny v APK komprimované: stahuje se o polovinu méně, systém je při instalaci rozbalí.
+        jniLibs.useLegacyPackaging = true
     }
 
     testOptions {
@@ -66,6 +76,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.play.services.auth)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

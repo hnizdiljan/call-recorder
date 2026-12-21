@@ -25,6 +25,8 @@ data class SummaryRequest(
     val doneTasks: List<SummaryTask> = emptyList(),
     /** Druhá strana v nahrávce není. */
     val onlyUser: Boolean = false,
+    /** false = přepis nerozlišuje mluvčí. */
+    val speakersKnown: Boolean = true,
 )
 
 data class SummaryTask(val text: String, val owner: TaskOwner, val due: String?, val time: String? = null)
@@ -81,7 +83,12 @@ class AzureSummarizer(http: AzureHttp) : Summarizer {
         // Pod jménem z kontaktů model o člověku i píše; číslo ani směr hovoru jméno nenahradí.
         val other = request.otherParty?.takeIf { name -> name.any(Char::isLetter) } ?: "Druhá strana"
         append("Přepis:")
-        request.phrases.forEachIndexed { i, (isMe, text) -> append("\n$i. ${if (isMe) "Já" else other}: $text") }
+        if (!request.speakersKnown) {
+            append(" (nerozlišuje, kdo mluví; kdo co řekl a čí je který úkol, odhadni z obsahu, a když to nejde, vlastníka úkolu nech neznámého)")
+            request.phrases.forEachIndexed { i, (_, text) -> append("\n$i. $text") }
+        } else {
+            request.phrases.forEachIndexed { i, (isMe, text) -> append("\n$i. ${if (isMe) "Já" else other}: $text") }
+        }
     }
 
     private fun owner(value: String) = when (value) {

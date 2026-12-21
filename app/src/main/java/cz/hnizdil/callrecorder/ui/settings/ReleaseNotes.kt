@@ -8,6 +8,19 @@ data class Release(val version: String, val date: LocalDate, val news: List<Stri
 /** Novinky od nejnovější verze. S každým zvýšením `versionName` sem patří nová položka, hlídá to test. */
 val RELEASES = listOf(
     Release(
+        "0.9.0", LocalDate.of(2026, 12, 20),
+        listOf(
+            "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí, Přepis v telefonu si stáhnete model.",
+            "Aplikace umí hovory i jen nahrávat, bez připojení ke službám. Zapnete to tamtéž.",
+            "Hovor bez přepisu ukáže svůj průběh. Klepnutím si ho pustíte od kteréhokoli místa.",
+            "Přepis po stranách se střídá jako skutečný rozhovor, už nejsou za sebou dlouhé bloky každé strany. Starší hovor opravíte v menu hovoru, Přepsat znovu.",
+            "U hovorů z Teams, Messengeru, WhatsAppu a dalších aplikací je vidět ikona aplikace a místo „Skryté číslo“ jméno volajícího nebo název schůzky.",
+            "Přímý záznam běží i na telefonech Samsung. Zprovozní ho průvodce po krocích a kód se opisuje na číselnici přímo nad nastavením. Po přepnutí USB (Android Auto přes kabel) se spustí znovu sám.",
+            "Přímý záznam předává pomocníkovi klíč bezpečněji a po aktualizaci si ho sám vymění.",
+            "V přímém záznamu má každá strana vlastní stopu a v režimu jen nahrávání jde poslouchat i samotnou.",
+        ),
+    ),
+    Release(
         "0.8.1", LocalDate.of(2026, 12, 20),
         listOf(
             "Hotová aplikace je ke stažení na GitHubu. Odkaz na nejnovější verzi najdete v Nastavení, O aplikaci.",

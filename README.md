@@ -16,7 +16,10 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 ## Co umí
 
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
+- Nahraje i hovory z aplikací jako Teams, Messenger nebo WhatsApp. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Jiná upozornění nečte.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
+- Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet Ultra, Whisper turbo, Orukeet nebo Parakeet v3, každý kolem 0,7–1,1 GB). Je méně přesný než Azure a shrnutí bez Azure nepřipraví.
+- Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
 - Přes model v Azure připraví shrnutí, hlavní body a úkoly.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
@@ -80,6 +83,7 @@ GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydán
 | Azure | přepis, shrnutí a úkoly | prostředky založí `infra/provision.ps1`, adresu a klíč zadáte v nastavení aplikace |
 | Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
 | Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
+| Hugging Face | stažení modelu pro přepis v telefonu | nic, model si stáhnete v nastavení aplikace |
 
 Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
 
@@ -94,4 +98,5 @@ Autorem je [Jan Hnízdil](https://github.com/hnizdiljan). Kód je pod licencí [
 
 ## Použité části
 
-Ikony jsou ze sady Tabler Icons, licence je v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Ikony jsou ze sady Tabler Icons. Přepis v telefonu používá ONNX Runtime a převod zvuku z projektu onnx-asr.
+Licence všech jsou v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); modely ke stažení mají vlastní licence, aplikace je ukazuje u výběru.

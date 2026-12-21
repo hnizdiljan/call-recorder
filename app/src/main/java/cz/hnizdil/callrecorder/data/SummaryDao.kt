@@ -24,14 +24,14 @@ interface SummaryDao {
 
     /** Nejbližší termíny první, úkoly bez termínu na konci od nejnovějšího hovoru. */
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle " +
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
             "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
             "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
     )
     fun observeOpenTasks(): Flow<List<OpenTask>>
 
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle " +
+        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
             "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
             "WHERE tasks.done ORDER BY calls.startedAt DESC, tasks.id",
     )
@@ -43,14 +43,15 @@ interface SummaryDao {
     @Query("SELECT callId, title || ' ' || summary || ' ' || keyPoints AS text FROM summaries")
     suspend fun searchTexts(): List<CallText>
 
-    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí. */
+    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí; [inPhone] viz [TranscriptDao.findMissing]. */
     @Query(
-        "SELECT COUNT(*) FROM calls WHERE NOT localOnly AND (" +
-            "(transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
-            "(summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
-            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id)))",
+        "SELECT COUNT(*) FROM calls WHERE " +
+            "((:inPhone OR NOT localOnly) AND transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
+            "AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
+            "(NOT localOnly AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id))",
     )
-    fun observeMissingCount(): Flow<Int>
+    fun observeMissingCount(inPhone: Boolean = false): Flow<Int>
 
     @Query("UPDATE tasks SET done = :done WHERE id = :taskId")
     suspend fun markTask(taskId: Long, done: Boolean)

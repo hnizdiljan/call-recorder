@@ -2,6 +2,8 @@ package cz.hnizdil.callrecorder.recording
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.Person
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -188,7 +190,20 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        windowEvents.tryEmit(Unit)
+        if (event?.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            windowEvents.tryEmit(Unit)
+            return
+        }
+        // Upozornění chodí jen od aplikací pro volání (accessibility_service_config.xml); z hovoru se vezme
+        // aplikace a jméno, vše ostatní (třeba zprávy) se hned zahodí.
+        val notification = event.parcelableData as? Notification ?: return
+        val call = AppCalls.from(
+            event.packageName?.toString() ?: return,
+            isCall = notification.category == Notification.CATEGORY_CALL || notification.extras.containsKey(Notification.EXTRA_CALL_TYPE),
+            person = notification.extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)?.name,
+            title = notification.extras.getCharSequence(Notification.EXTRA_TITLE),
+        ) ?: return
+        scope.launch { runCatching { controller.onAppCall(call) } }
     }
 
     override fun onInterrupt() = Unit
@@ -230,7 +245,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
     private fun setWindowEventsEnabled(enabled: Boolean) {
         val info = serviceInfo ?: return
-        info.eventTypes = if (enabled) {
+        // Upozornění aplikací pro volání chodí vždy: hovor z nich ohlásí dřív, než začne.
+        info.eventTypes = AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED or if (enabled) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         } else {
             0

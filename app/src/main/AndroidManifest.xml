@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Stahování modelu a přepis v telefonu běží na popředí. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -23,6 +26,22 @@
     <queries>
         <!-- Stav připojení k Android Auto. -->
         <provider android:authorities="androidx.car.app.connection" />
+        <!-- Ikony aplikací pro volání u hovorů z nich; seznam drží AppCalls.KNOWN. -->
+        <package android:name="com.microsoft.teams" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.telegram.messenger.web" />
+        <package android:name="org.thoughtcrime.securesms" />
+        <package android:name="com.google.android.apps.tachyon" />
+        <package android:name="us.zoom.videomeetings" />
+        <package android:name="com.skype.raider" />
+        <package android:name="com.viber.voip" />
+        <package android:name="com.discord" />
+        <package android:name="com.Slack" />
+        <package android:name="com.instagram.android" />
+        <package android:name="ch.threema.app" />
     </queries>
 
     <application
@@ -76,6 +95,18 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- ONNX Runtime si jinak při každém startu aplikace sám spouští telemetrii (údaje o telefonu pro Microsoft)
+             a načítá 36MB knihovnu, i když přepis v telefonu nikdo nepoužívá. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync|mediaProcessing"
+            tools:node="merge" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -158,6 +158,16 @@ class AzureSummarizerTest {
         assertTrue(text, "10:15\n\nUž splněné úkoly:\n- me: Poslat fotku\n- other: Poslat nabídku\n- unknown: Zjistit\n\nPřepis:\n0." in text)
     }
 
+    /** Přepis z telefonu mluvčí nerozliší; model je má odhadnout, ne věřit, že vše řekla druhá strana. */
+    @Test
+    fun unknownSpeakersAreNotNamed() {
+        respondWith(empty)
+        summarize(request.copy(speakersKnown = false))
+        val text = sentBody().message(1)
+        assertTrue(text, "odhadni z obsahu" in text)
+        assertTrue(text, "\n0. Prosím.\n1. Dobrý den." in text)
+    }
+
     @Test
     fun contentFilterIsExplained() {
         val message = "Azure obsah hovoru odmítl (filtr obsahu)"

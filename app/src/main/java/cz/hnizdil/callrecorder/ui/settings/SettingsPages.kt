@@ -92,10 +92,15 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val total = SetupItem.entries.size
 
     FormPage("Nastavení", onBack = null) {
-        val problems = settingsProblems(missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off)
-        if (problems.isEmpty()) AllWorks(workingParts(backup)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
+        val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
+        val localReady = remember(downloads, azure.localModel) { container.modelStore.isReady(azure.localModel) }
+        val problems = settingsProblems(
+            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off, localReady,
+            directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
+        )
+        if (problems.isEmpty()) AllWorks(workingParts(backup, azure)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
         SettingRow("Nahrávání", recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
-        SettingRow("Přepis a shrnutí", processingLine(azure), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
+        SettingRow("Přepis a shrnutí", processingLine(azure, localReady), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
         SettingRow(
             "Záloha", backupLine(backup, backup.lastBackupAt?.let { momentLabel(it, today) }),
             icon = AppIcons.CloudUpload, onClick = { onOpen(SettingsPage.BACKUP) },
@@ -152,10 +157,9 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     val store = container.azureStore
     val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
     fun choose(service: TranscriptService) = scope.launch { store.update { it.copy(transcriptService = service) } }
+    val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
+    val localReady = remember(downloads, settings.localModel) { container.modelStore.isReady(settings.localModel) }
     FormPage("Přepis a shrnutí", onBack) {
-        SwitchRow("Zpracovat hned po hovoru", "Přepis, shrnutí a úkoly se připraví samy.", settings.autoTranscribe) { on ->
-            scope.launch { store.update { it.copy(autoTranscribe = on) } }
-        }
         SectionTitle("Přepis dělá")
         Column(Modifier.selectableGroup()) {
             ServiceOption(
@@ -168,24 +172,51 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 selected = settings.activeService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
                 onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
             )
+            ServiceOption(
+                "V telefonu", "Zdarma a bez internetu, ale méně přesné. Nahrávky telefon neopustí.",
+                selected = settings.transcribesLocally, connected = localReady,
+                onSelect = { choose(TranscriptService.LOCAL) }, onConnect = { onOpen(SettingsPage.MODELS) },
+                connectedLabel = "Staženo", connectLabel = "Vybrat model",
+            )
+            ServiceOption(
+                "Nikdo, jen nahrávat", "Zdarma a bez připojení. U hovoru uvidíte, kdy se mluví, ale shrnutí ani úkoly se nepřipraví.",
+                selected = !settings.transcribes, onSelect = { choose(TranscriptService.NONE) },
+            )
         }
-        SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Přesnější, hlavně když mluvíte oba najednou, ale přepis stojí dvojnásobek.", settings.splitSides) { on ->
+        if (!settings.transcribes) return@FormPage
+        val auto = if (settings.transcribesLocally && !settings.isConfigured) "Přepis se připraví sám." else "Přepis, shrnutí a úkoly se připraví samy."
+        SwitchRow("Zpracovat hned po hovoru", auto, settings.autoTranscribe) { on ->
+            scope.launch { store.update { it.copy(autoTranscribe = on) } }
+        }
+        if (settings.transcribesLocally) SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
+        val sidesCost = if (settings.transcribesLocally) "trvá dvakrát déle" else "stojí dvojnásobek"
+        SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Pozná, kdo co řekl, hlavně když mluvíte oba najednou, ale přepis $sidesCost.", settings.splitSides) { on ->
             scope.launch { store.update { it.copy(splitSides = on) } }
         }
-        SettingRow("Shrnutí a úkoly", "Vždy Azure, ${settings.deployment}", onClick = { onOpen(SettingsPage.AZURE) })
+        val summary = when {
+            settings.isConfigured -> "Vždy Azure, ${settings.deployment}"
+            settings.transcribesLocally -> "Jen s připojeným Azure, teď se nepřipravují"
+            else -> "Vždy Azure, nepřipojeno"
+        }
+        SettingRow("Shrnutí a úkoly", summary, onClick = { onOpen(SettingsPage.AZURE) })
         OlderCalls(container)
     }
 }
 
+/** [onConnect] null = volba žádné připojení nepotřebuje. */
 @Composable
-private fun ServiceOption(name: String, text: String, selected: Boolean, connected: Boolean, onSelect: () -> Unit, onConnect: () -> Unit) = Panel(
-    Modifier.selectable(selected, role = Role.RadioButton, onClick = if (connected) onSelect else onConnect), selected,
+private fun ServiceOption(
+    name: String, text: String, selected: Boolean, onSelect: () -> Unit, connected: Boolean = true, onConnect: (() -> Unit)? = null,
+    connectedLabel: String = "Připojeno", connectLabel: String = "Připojit",
+) = Panel(
+    Modifier.selectable(selected, role = Role.RadioButton, onClick = if (connected || onConnect == null) onSelect else onConnect), selected,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, onClick = null)
         Text(name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
-        if (connected) Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Upravit připojení", role = Role.Button, onClick = onConnect)) { Badge("Připojeno") }
-        else ActionText("Připojit", onClick = onConnect)
+        if (onConnect == null) return@Row
+        if (connected) Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Upravit", role = Role.Button, onClick = onConnect)) { Badge(connectedLabel) }
+        else ActionText(connectLabel, onClick = onConnect)
     }
     Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -194,7 +225,8 @@ private fun ServiceOption(name: String, text: String, selected: Boolean, connect
 @Composable
 private fun OlderCalls(container: AppContainer) {
     val scope = rememberCoroutineScope()
-    val missing by remember { container.database.summaryDao().observeMissingCount() }.collectAsStateWithLifecycle(0)
+    val inPhone = container.azureStore.settings.collectAsStateWithLifecycle(null).value?.transcribesLocally == true
+    val missing by remember(inPhone) { container.database.summaryDao().observeMissingCount(inPhone) }.collectAsStateWithLifecycle(0)
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val state = message ?: if (missing == 0) "Všechny hovory jsou zpracované." else "${counted(missing, "hovor", "hovory", "hovorů")} bez přepisu nebo shrnutí"
@@ -203,7 +235,7 @@ private fun OlderCalls(container: AppContainer) {
             busy = true
             scope.launch {
                 message = when (val count = container.processMissing()) {
-                    null -> "Nejdřív připojte Azure."
+                    null -> if (container.azureStore.current().transcribesLocally) "Nejdřív stáhněte model." else "Nejdřív připojte Azure."
                     else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. Během několika minut budou hotové."
                 }
                 busy = false

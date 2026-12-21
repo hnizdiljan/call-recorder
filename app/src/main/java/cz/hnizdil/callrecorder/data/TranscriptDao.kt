@@ -33,18 +33,22 @@ interface TranscriptDao {
     @Query("UPDATE calls SET sendApproved = 1 WHERE id = :callId AND localOnly")
     suspend fun approve(callId: Long)
 
-    /** Zařadí hovor, který ještě přepis neměl; vrací 0, když už ho někdo zařadil. */
-    @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'NONE' AND NOT localOnly")
-    suspend fun claimForAuto(callId: Long): Int
+    /**
+     * Zařadí hovor, který ještě přepis neměl; vrací 0, když už ho někdo zařadil.
+     * Hovor, který nesmí z telefonu, jen když [inPhone] – přepis v telefonu ho nikam neposílá.
+     */
+    @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'NONE' AND (:inPhone OR NOT localOnly)")
+    suspend fun claimForAuto(callId: Long, inPhone: Boolean = false): Int
 
     @Query("SELECT id FROM calls WHERE transcriptStatus IN (:status)")
     suspend fun findCallIds(vararg status: StepStatus): List<Long>
 
     @Query(
         "SELECT id FROM calls WHERE transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
-            "AND audioPath IS NOT NULL AND NOT silentWarning AND NOT localOnly ORDER BY startedAt DESC",
+            "AND audioPath IS NOT NULL AND NOT silentWarning AND (:inPhone OR NOT localOnly) ORDER BY startedAt DESC",
     )
-    suspend fun findMissing(): List<Long>
+    /** [inPhone] = přepisuje se v telefonu, takže smějí i hovory, které telefon nesmí opustit. */
+    suspend fun findMissing(inPhone: Boolean = false): List<Long>
 
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'RUNNING'")

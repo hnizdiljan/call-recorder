@@ -13,6 +13,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -81,6 +82,16 @@ class SummaryProcessorTest {
 
     private suspend fun call(id: Long) = calls.getById(id)!!
     private suspend fun shown(id: Long) = transcripts.getPhrases(id).map { it.shownText }
+
+    @Test
+    fun turningTranscriptsOffStopsWaitingSummary() = runTest {
+        val id = insertCall()
+        processor.request(id)
+        azure.update { it.copy(transcriptService = TranscriptService.NONE) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+    }
 
     @Test
     fun savesSummaryAndAnnouncesIt() = runTest {
@@ -236,5 +247,15 @@ class SummaryProcessorTest {
         processor.request(id)
         processor.run(id)
         assertEquals("Petr Malý", sent!!.otherParty)
+    }
+
+    /** Přepis v telefonu jde i bez Azure; shrnutí se pak tiše nepřipraví, není to chyba. */
+    @Test
+    fun localTranscriptWithoutAzureHasNoSummaryAndNoFailure() = runTest {
+        val id = insertCall()
+        azure.update { AzureSettings(transcriptService = TranscriptService.LOCAL, localModel = "parakeet-ultra") }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        assertTrue(failures.isEmpty())
     }
 }

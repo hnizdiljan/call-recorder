@@ -28,6 +28,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +64,7 @@ import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
 import cz.hnizdil.callrecorder.ui.settings.DirectPage
 import cz.hnizdil.callrecorder.ui.settings.GeminiPage
 import cz.hnizdil.callrecorder.ui.settings.NoticesPage
+import cz.hnizdil.callrecorder.ui.settings.ModelsPage
 import cz.hnizdil.callrecorder.ui.settings.PrivacyPage
 import cz.hnizdil.callrecorder.ui.settings.ProcessingPage
 import cz.hnizdil.callrecorder.ui.settings.ProfilePage
@@ -73,6 +75,7 @@ import cz.hnizdil.callrecorder.ui.setup.SetupScreen
 import cz.hnizdil.callrecorder.ui.tasks.TasksScreen
 import cz.hnizdil.callrecorder.ui.tasks.TasksViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -171,6 +174,10 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
         if (TopLevel.entries.any { it.route == target }) nav.goTop(target) else nav.navigate(target) { launchSingleTop = true }
         pendingRoute.value = null
     }
+    // Když se jen nahrává, úkoly nevznikají; dřívější zůstanou po ruce.
+    val showTasks by remember {
+        combine(container.azureStore.settings, container.database.summaryDao().observeOpenTasks()) { settings, tasks -> settings.transcribes || tasks.isNotEmpty() }
+    }.collectAsStateWithLifecycle(true)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     fun open(page: SettingsPage) = nav.navigate(page.route) { launchSingleTop = true }
     // Druhé klepnutí během přechodu by zavřelo i obrazovku pod tím.
@@ -183,7 +190,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                 val scheme = MaterialTheme.colorScheme
                 HorizontalDivider(color = scheme.outlineVariant)
                 NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
-                    TopLevel.entries.forEach { item ->
+                    TopLevel.entries.filter { it != TopLevel.TASKS || showTasks }.forEach { item ->
                         NavigationBarItem(
                             selected = route == item.route, onClick = { nav.goTop(item.route) },
                             icon = { Icon(item.icon, null) }, label = { Text(item.label, style = MaterialTheme.typography.bodySmall) },
@@ -208,6 +215,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                         container.settingsStore, container.azureStore, container.backupStore, container.database.backupDao(),
                         container.appSettings, container.direct.state.map { container.direct.isSetUp },
                         container.transcription::request, container.summaries::request, container.finalizeScheduler,
+                        container.modelStore::isReady, container::levelsOf,
                     )
                 }
                 CallListScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onAsk = { nav.navigate("ask") }, onFix = ::open)
@@ -223,6 +231,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                         id, container.callDao, container.storage, container.finalizeScheduler,
                         container.database.transcriptDao(), container.database.summaryDao(),
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
+                        container.azureStore.settings,
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
@@ -231,7 +240,10 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
             composable("person/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
                 val vm = viewModel(key = "person-$id") {
-                    PersonViewModel(id, container.callDao, container.database.summaryDao(), container.database.transcriptDao(), container.contactRules)
+                    PersonViewModel(
+                        id, container.callDao, container.database.summaryDao(), container.database.transcriptDao(), container.contactRules,
+                        container::levelsOf,
+                    )
                 }
                 PersonScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onBack = ::back)
             }
@@ -261,6 +273,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
             }
             composable(SettingsPage.NOTICES.route) { NoticesPage(container.appSettings, container.reminders, ::back) }
             composable(SettingsPage.PRIVACY.route) { PrivacyPage(container, ::back) }
+            composable(SettingsPage.MODELS.route) { ModelsPage(container, ::back) }
             composable(SettingsPage.PROFILE.route) { ProfilePage(container.azureStore, ::back) }
             composable(SettingsPage.PHONE.route) { SetupScreen(::back) }
             composable(SettingsPage.ABOUT.route) { AboutPage(::back) }

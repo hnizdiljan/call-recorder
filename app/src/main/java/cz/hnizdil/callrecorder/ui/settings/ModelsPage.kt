@@ -1,0 +1,146 @@
+package cz.hnizdil.callrecorder.ui.settings
+
+import android.app.ActivityManager
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.hnizdil.callrecorder.AppContainer
+import cz.hnizdil.callrecorder.local.DownloadState
+import cz.hnizdil.callrecorder.local.LocalModel
+import cz.hnizdil.callrecorder.local.LocalModels
+import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.ui.components.ActionText
+import cz.hnizdil.callrecorder.ui.components.Badge
+import cz.hnizdil.callrecorder.ui.components.Explanation
+import cz.hnizdil.callrecorder.ui.components.FormPage
+import cz.hnizdil.callrecorder.ui.components.Panel
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+/** Velikost pro lidi: „668 MB“, „1,1 GB“. */
+fun sizeLabel(bytes: Long): String =
+    if (bytes < 1_000_000_000) "${(bytes + 500_000) / 1_000_000} MB"
+    else String.format(Locale.forLanguageTag("cs"), "%.1f GB", bytes / 1e9)
+
+/** Co se u modelu dá udělat; null = jde stáhnout. */
+fun modelProblem(model: LocalModel, freeBytes: Long, ramBytes: Long): String? = when {
+    // Rezerva na rozbalení a nahrávky.
+    freeBytes < model.bytes + 300_000_000 -> "V telefonu je málo místa (volných ${sizeLabel(freeBytes)})"
+    // Systém a ostatní aplikace potřebují aspoň stejně tolik.
+    ramBytes in 1 until model.ramBytes * 3 -> "Telefon má na tento model málo paměti"
+    else -> null
+}
+
+/** Stav stahování do jednoho řádku. */
+fun downloadLine(state: DownloadState): String = when {
+    state.error != null -> state.error
+    state.running -> "Stahuje se, ${state.percent} %"
+    state.done > 0 -> "Čeká na Wi-Fi, staženo ${state.percent} %"
+    else -> "Čeká na Wi-Fi"
+}
+
+/** Výběr a stažení modelu pro přepis přímo v telefonu. */
+@Composable
+fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val settings = container.azureStore.settings.collectAsStateWithLifecycle(null).value ?: return
+    val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
+    val context = LocalContext.current
+    val store = container.modelStore
+    // Stav souborů se mění s každým stahováním; čte se znovu, když se změní.
+    val ready = remember(downloads) { LocalModels.all.filter(store::isReady).map { it.id }.toSet() }
+    val free = remember(downloads) { store.freeBytes() }
+    val ram = remember { context.totalRam() }
+    val partial = remember(downloads) { LocalModels.all.associate { it.id to store.downloadedBytes(it) } }
+    FormPage("Přepis v telefonu", onBack) {
+        Explanation(
+            "Model se stáhne jednou a pak přepisuje zdarma a bez internetu. Nahrávky telefon neopustí. " +
+                "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech. Shrnutí a úkoly připraví jen připojený Azure.",
+        )
+        Explanation("Stahuje se jen přes Wi-Fi. Přepis hovoru trvá několik minut a víc vybíjí baterii.", Modifier.padding(top = 8.dp))
+        Column(Modifier.selectableGroup().padding(top = 8.dp)) {
+            LocalModels.all.forEachIndexed { i, model ->
+                val selected = settings.transcribesLocally && settings.localModel == model.id
+                ModelRow(
+                    model, recommended = i == 0, selected = selected, ready = model.id in ready,
+                    download = downloads[model.id] ?: partial.getValue(model.id).takeIf { it > 0 && model.id !in ready }
+                        ?.let { DownloadState(false, it, model.bytes, "Stahování přerušeno, staženo ${it * 100 / model.bytes} %") },
+                    problem = modelProblem(model, free, ram),
+                    onSelect = { scope.launch { container.azureStore.update { it.copy(transcriptService = TranscriptService.LOCAL, localModel = model.id) } } },
+                    onDownload = { container.modelDownloads.start(model) },
+                    onCancel = { container.modelDownloads.cancel(model) },
+                    onDelete = { container.modelDownloads.delete(model) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelRow(
+    model: LocalModel, recommended: Boolean, selected: Boolean, ready: Boolean, download: DownloadState?, problem: String?,
+    onSelect: () -> Unit, onDownload: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit,
+) = Panel(
+    if (ready) Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect) else Modifier, selected,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, onClick = null, enabled = ready)
+        Text(model.name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
+        if (recommended) Badge("Doporučený")
+    }
+    Text(model.note, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+    Text(
+        "${sizeLabel(model.bytes)} · licence ${model.license}", Modifier.padding(top = 2.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val active = download != null && download.error == null
+    if (active) LinearProgressIndicator({ download!!.percent / 100f }, Modifier.fillMaxWidth().padding(top = 10.dp))
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val line = when {
+            ready -> "Staženo"
+            download != null -> downloadLine(download)
+            else -> problem
+        }
+        Text(
+            line.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            color = if (download?.error != null || (!ready && download == null && problem != null)) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(12.dp))
+        when {
+            ready -> ActionText("Smazat", onClick = onDelete)
+            active -> ActionText("Zrušit", onClick = onCancel)
+            problem == null -> ActionText(
+                when {
+                    download?.error == null -> "Stáhnout"
+                    download.done > 0 -> "Pokračovat"
+                    else -> "Zkusit znovu"
+                },
+                onClick = onDownload,
+            )
+        }
+    }
+}
+
+private fun Context.totalRam(): Long =
+    ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem

@@ -35,8 +35,10 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
         } catch (e: SerializationException) {
             throw ServiceException.Temporary("Azure vrátil nečitelnou odpověď")
         }
-        return result.phrases.mapNotNull { p ->
-            p.text.trim().ifEmpty { null }?.let { TranscribedPhrase(p.speaker, p.offsetMilliseconds, p.durationMilliseconds, it) }
+        return result.phrases.flatMap { p ->
+            val text = p.text.trim().ifEmpty { return@flatMap emptyList() }
+            val phrase = TranscribedPhrase(p.speaker, p.offsetMilliseconds, p.durationMilliseconds, text)
+            LongPhrases.byWords(phrase, p.words.map { TimedWord(it.offsetMilliseconds, it.durationMilliseconds) }) ?: listOf(phrase)
         }
     }
 
@@ -55,7 +57,15 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
         val phraseList: PhraseList? = null,
     )
 
-    @Serializable private data class EnhancedMode(val enabled: Boolean = true, val model: String = "MAI-Transcribe-2.5")
+    @Serializable
+    private data class EnhancedMode(
+        val enabled: Boolean = true,
+        val model: String = "MAI-Transcribe-2.5",
+        // Časy slov: podle nich se dlouhé věty dělí na kratší s přesným začátkem.
+        val modelOptions: ModelOptions = ModelOptions(),
+    )
+    @Serializable private data class ModelOptions(val timestamps: String = "word")
+    @Serializable private data class ResultWord(val offsetMilliseconds: Long = 0, val durationMilliseconds: Long = 0)
     @Serializable private data class Diarization(val enabled: Boolean = true)
     @Serializable private data class PhraseList(val phrases: List<String>)
 
@@ -68,6 +78,7 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
         val offsetMilliseconds: Long,
         val durationMilliseconds: Long = 0,
         val text: String = "",
+        val words: List<ResultWord> = emptyList(),
     )
 
     private companion object {

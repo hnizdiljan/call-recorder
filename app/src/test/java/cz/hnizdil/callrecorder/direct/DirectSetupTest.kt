@@ -38,14 +38,16 @@ class DirectSetupTest {
     private inner class Phone(val code: String = "123456", val known: Boolean = true, val debugging: Boolean = true, val answer: String = "PORT 4321\n") : PhoneDebugging {
         var paired = false
         lateinit var command: String
+        var input: ByteArray? = null
         var window: Int? = 1111
         override suspend fun pairingPort(timeoutMs: Long) = window
         override suspend fun connectionPort() = if (debugging) 2222 else null
         override fun pair(port: Int, code: String) { assertEquals(window, port); if (code != this.code) throw WrongPairingCode(); paired = true }
-        override fun shell(port: Int, command: String, until: (String) -> Boolean): String {
+        override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String {
             assertEquals(2222, port)
             if (!known && !paired) throw NotPaired()
             this.command = command
+            this.input = input
             return answer
         }
     }
@@ -100,6 +102,37 @@ class DirectSetupTest {
         val setup = setup(Phone(), codeWaitMs = 50)
         setup.beginPairing()
         assertEquals("Kód jste nezadali, začněte znovu", setup.reach<DirectState.Failed>().message)
+    }
+
+    /** adbd zapisuje každý příkaz do systémového logu; klíč pomocníka proto jde na jeho vstup. */
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun keyGoesToInputNotToLoggedCommand() = runBlocking {
+        val phone = Phone()
+        val setup = setup(phone)
+        setup.start(); setup.reach<DirectState.Running>()
+        val key = store.load()!!.key.toHexString()
+        assertFalse(phone.command.contains(key))
+        assertEquals("$key\n", phone.input!!.decodeToString())
+        assertFalse(store.load()!!.exposed)
+        assertFalse("nový záznam klíče", DirectStore(file, cipher).load()!!.exposed)
+    }
+
+    /** Klíč ze starší verze mohl skončit v logu: pomocník se spustí znovu s novým, i když běží. */
+    @Test
+    fun exposedKeyIsReplaced() = runTest {
+        prepareAuto()
+        file.writeText(cipher.encrypt("4321:" + "ab".repeat(32)))
+        val old = DirectStore(file, cipher)
+        assertTrue(old.load()!!.exposed)
+        val setup = DirectSetup(
+            old, restarted(), notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch,
+            ping = { running && it.port == 4321 }, allow = { true },
+        )
+        setup.checkUp()
+        assertEquals(listOf(true, false), switch.changes)
+        assertFalse(old.load()!!.exposed)
+        assertFalse(old.load()!!.key.contentEquals(ByteArray(32) { 0xab.toByte() }))
     }
 
     @Test

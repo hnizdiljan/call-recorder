@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupProcessor
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DataStoreBackupSettingsStore
@@ -25,6 +26,14 @@ import cz.hnizdil.callrecorder.direct.DirectStore
 import cz.hnizdil.callrecorder.direct.DirectWorker
 import cz.hnizdil.callrecorder.direct.LocalDebugging
 import cz.hnizdil.callrecorder.direct.PhoneDebuggingSwitch
+import cz.hnizdil.callrecorder.local.AssetReader
+import cz.hnizdil.callrecorder.local.LocalTranscriber
+import cz.hnizdil.callrecorder.local.ModelDownloader
+import cz.hnizdil.callrecorder.local.ModelDownloads
+import cz.hnizdil.callrecorder.local.ModelFamily
+import cz.hnizdil.callrecorder.local.ModelStore
+import cz.hnizdil.callrecorder.local.ParakeetEngine
+import cz.hnizdil.callrecorder.local.WhisperEngine
 import cz.hnizdil.callrecorder.processing.AzureAssistant
 import cz.hnizdil.callrecorder.processing.AzureHttp
 import cz.hnizdil.callrecorder.processing.AzureSummarizer
@@ -33,6 +42,7 @@ import cz.hnizdil.callrecorder.processing.BackupWorker
 import cz.hnizdil.callrecorder.processing.CallArchive
 import cz.hnizdil.callrecorder.processing.CallStepWorker
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
+import cz.hnizdil.callrecorder.processing.LocalTranscribeWorker
 import cz.hnizdil.callrecorder.processing.RestoreWorker
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.processing.SummarizeWorker
@@ -73,6 +83,9 @@ class AppContainer(val context: Context) {
     }
     val callDao: CallDao get() = database.callDao()
     val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings")) }
+
+    /** Hlasitost stran k nahrávce [audioPath]; null, když uložená není. */
+    fun levelsOf(audioPath: String): ChannelLevels? = ChannelLevels.read(storage.levelsFor(File(audioPath)))
     val settingsStore: SettingsStore by lazy { DataStoreSettingsStore(context) }
     val appSettings: AppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
     val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao) }
@@ -81,7 +94,9 @@ class AppContainer(val context: Context) {
     val finalizer: RecordingFinalizer by lazy {
         RecordingFinalizer(
             callDao, storage, AacEncoder(), FlacEncoder(), AndroidCallInfoProvider(context), notifications, contactRules::ruleFor, contactRules::any,
-            sideEncoder = AacEncoder(32_000), splitSides = { azureStore.current().splitSides },
+            sideEncoder = AacEncoder(32_000),
+            // Bez přepisu slouží strany k poslechu jen jedné z nich.
+            splitSides = { azureStore.current().let { it.splitSides || !it.transcribes } },
         )
     }
     val azureStore: AzureSettingsStore by lazy { DataStoreAzureSettingsStore(context, KeystoreSecretCipher()) }
@@ -90,11 +105,27 @@ class AppContainer(val context: Context) {
     val transcriber: Transcriber by lazy { AzureTranscriber(azureHttp) }
     val gemini: Transcriber by lazy { GeminiTranscriber(http) }
     val summarizer: Summarizer by lazy { AzureSummarizer(azureHttp) }
+    val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models")) }
+    val modelDownloader by lazy { ModelDownloader(modelStore) }
+    val modelDownloads by lazy { ModelDownloads(context, modelStore) }
+    private val local by lazy {
+        // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        val assets = AssetReader { name -> context.assets.open("asr/$name").use { it.readBytes() } }
+        LocalTranscriber(modelStore, File(context.cacheDir, "prepis"), engine = { model ->
+            when (model.family) {
+                ModelFamily.PARAKEET -> ParakeetEngine(modelStore.dir(model), assets, threads)
+                ModelFamily.WHISPER -> WhisperEngine(modelStore.dir(model), assets, threads)
+            }
+        })
+    }
     val transcription: TranscriptionProcessor by lazy {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
             CallStepWorker.scheduler<TranscribeWorker>(context, "transcribe"),
             CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
+            local = local, localReady = modelStore::isReady,
+            localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, "transcribe-local", needsNetwork = false),
         )
     }
     val summaries: SummaryProcessor by lazy {
@@ -148,7 +179,13 @@ class AppContainer(val context: Context) {
 
     /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure. */
     suspend fun processMissing(): Int? = withContext(NonCancellable) {
-        if (azureStore.current().isConfigured) transcription.requestMissing() + summaries.requestMissing() else null
+        val settings = azureStore.current()
+        when {
+            settings.transcribesLocally && !modelStore.isReady(settings.localModel) -> null
+            settings.transcribesLocally -> transcription.requestMissing() + if (settings.isConfigured) summaries.requestMissing() else 0
+            settings.isConfigured -> transcription.requestMissing() + summaries.requestMissing()
+            else -> null
+        }
     }
 
     /** Převezme připojení k Azure přenesené z počítače, pokud nějaké čeká, a výsledek nechá skriptu v souboru. */

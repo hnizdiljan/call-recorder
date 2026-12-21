@@ -198,4 +198,19 @@ class SummaryDaoTest {
         assertEquals(transcripts.findMissing().size + dao.findMissing().size, dao.observeMissingCount().first())
         assertEquals(2, dao.observeMissingCount().first())
     }
+
+    /** Přepis v telefonu smí i k hovorům, které telefon nesmí opustit; shrnutí z Azure ne. */
+    @Test
+    fun privateCallsAreMissingOnlyForPhoneTranscription() = runTest {
+        val private = calls.insert(
+            CallEntity(
+                startedAt = 1, audioPath = "/a.m4a", status = CallStatus.RECORDED, localOnly = true,
+                audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
+            ),
+        )
+        assertEquals(emptyList<Long>(), transcripts.findMissing())
+        assertEquals(listOf(private), transcripts.findMissing(inPhone = true))
+        assertEquals(0, dao.observeMissingCount().first())
+        assertEquals(1, dao.observeMissingCount(inPhone = true).first())
+    }
 }

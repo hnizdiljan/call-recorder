@@ -52,6 +52,8 @@ class CallSessionController(
     private var speakerJob: Job? = null
 
     @Volatile private var headsetUsed = false
+    /** Upozornění na hovor z aplikace, které přišlo dřív než hovor (při vyzvánění). */
+    private var pendingApp: Pair<AppCall, Long>? = null
 
     /** Tenhle hovor se nahrávat nemá; čekající hovor ho nesmí znovu spustit. */
     private var declined = false
@@ -66,6 +68,7 @@ class CallSessionController(
                 STATE_OFFHOOK -> if (currentCallId == null && !declined) startRecording()
                 STATE_IDLE -> {
                     declined = false
+                    pendingApp = null
                     caller?.ended()
                     if (currentCallId != null) stopRecording()
                 }
@@ -87,6 +90,26 @@ class CallSessionController(
         // Řádek zůstal RECORDING/FINALIZING – finalizace zachrání, co se nahrálo.
         if (id != null) runCatching { finalizer.enqueue(id) }
         notifier.showFailure("Chyba při nahrávání: ${e.message}")
+    }
+
+    /**
+     * Upozornění aplikace na hovor (Teams, Messenger…). Přijde při vyzvánění, nebo až během hovoru;
+     * běžný hovor s číslem nepřepíše.
+     */
+    suspend fun onAppCall(call: AppCall) = mutex.withLock {
+        val id = currentCallId
+        if (id == null) {
+            pendingApp = call to clock()
+            return@withLock
+        }
+        dao.getById(id)?.let { row -> withApp(row, call)?.let { dao.update(it) } }
+    }
+
+    private fun withApp(row: CallEntity, call: AppCall): CallEntity? {
+        if (row.phoneNumber != null) return null
+        val name = call.name ?: row.contactName.takeIf { row.app == call.app }
+        if (row.app == call.app && row.contactName == name) return null
+        return row.copy(app = call.app, contactName = name)
     }
 
     suspend fun discardCurrent() = mutex.withLock {
@@ -123,6 +146,9 @@ class CallSessionController(
             status = CallStatus.RECORDING,
         )
         val id = dao.insert(row)
+        // Hovor z aplikace ohlásila už při vyzvánění; starší upozornění patří jinému hovoru.
+        pendingApp?.takeIf { (_, at) -> startedAt - at <= APP_CALL_MS }?.let { (call, _) -> withApp(row.copy(id = id), call)?.let { dao.update(it) } }
+        pendingApp = null
         notifier.showRecording(id)
         val usedMic = try {
             capture.start(wav)
@@ -131,14 +157,14 @@ class CallSessionController(
         } catch (e: Exception) {
             val message = (e as? CaptureException)?.message ?: "Nahrávání se nepodařilo spustit: ${e.message}"
             wav.delete()
-            dao.update(row.copy(id = id, wavPath = null, status = CallStatus.FAILED, errorMessage = message))
+            dao.update((dao.getById(id) ?: row.copy(id = id)).copy(wavPath = null, status = CallStatus.FAILED, errorMessage = message))
             notifier.hideRecording()
             notifier.showFailure(message)
             return
         }
         currentCallId = id
         // Přímý záznam se potvrdí až po hovoru; kdyby aplikace spadla, zůstane nahrávka z mikrofonu.
-        dao.update(row.copy(id = id, micMode = usedMic.takeUnless { it == MicMode.DIRECT } ?: MicMode.STEREO))
+        dao.getById(id)?.let { dao.update(it.copy(micMode = usedMic.takeUnless { mic -> mic == MicMode.DIRECT } ?: MicMode.STEREO)) }
         headsetUsed = false
         // Přímý záznam slyší druhou stranu všude stejně; hlasitost, sluchátka ani reproduktor nehrají roli.
         val direct = usedMic == MicMode.DIRECT
@@ -152,7 +178,8 @@ class CallSessionController(
         scope.launch {
             val who = runCatching { caller?.identify() }.getOrNull()?.takeIf { it.number != null } ?: return@launch
             mutex.withLock {
-                if (currentCallId == id) dao.getById(id)?.let { dao.update(it.copy(phoneNumber = who.number, contactName = who.name)) }
+                // Běžný hovor s číslem: upozornění jiné aplikace k němu nepatří.
+                if (currentCallId == id) dao.getById(id)?.let { dao.update(it.copy(phoneNumber = who.number, contactName = who.name, app = null)) }
             }
         }
         if (method != SpeakerMethod.OFF && !direct) {
@@ -195,5 +222,7 @@ class CallSessionController(
     companion object {
         const val STATE_IDLE = 0
         const val STATE_OFFHOOK = 2
+        /** Vyzvánění trvá nejvýš minutu, s rezervou. */
+        private const val APP_CALL_MS = 120_000L
     }
 }

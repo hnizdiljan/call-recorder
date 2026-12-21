@@ -31,19 +31,26 @@ class DirectStore(private val file: File, private val cipher: SecretCipher) {
     fun load(): DirectEndpoint? {
         cached?.let { return it }
         val text = try { cipher.decrypt(file.readText()) } catch (e: IOException) { null } ?: return null
-        val port = text.substringBefore(':').toIntOrNull() ?: return null
-        return DirectEndpoint(port, text.substringAfter(':').hexToByteArray()).also { cached = it }
+        val parts = text.split(':')
+        val port = parts[0].toIntOrNull() ?: return null
+        val key = parts.getOrNull(1)?.hexToByteArray() ?: return null
+        return DirectEndpoint(port, key, exposed = parts.getOrNull(2) != SAFE_KEY).also { cached = it }
     }
 
     @OptIn(ExperimentalStdlibApi::class)
     @Synchronized
     fun save(endpoint: DirectEndpoint) {
-        file.writeText(cipher.encrypt("${endpoint.port}:${endpoint.key.toHexString()}"))
+        file.writeText(cipher.encrypt("${endpoint.port}:${endpoint.key.toHexString()}" + if (endpoint.exposed) "" else ":$SAFE_KEY"))
         cached = endpoint
     }
 
     @Synchronized
     fun clear() { file.delete(); cached = null }
+
+    private companion object {
+        /** Klíč předaný na vstup pomocníka. Starší verze ho dávaly do příkazu a ten adbd zapisuje do systémového logu. */
+        const val SAFE_KEY = "stdin"
+    }
 }
 
 /** Co z ladění telefonu potřebuje zprovoznění pomocníka. */
@@ -52,7 +59,8 @@ interface PhoneDebugging {
     suspend fun pairingPort(timeoutMs: Long): Int?
     suspend fun connectionPort(): Int?
     fun pair(port: Int, code: String)
-    fun shell(port: Int, command: String, until: (String) -> Boolean): String
+    /** [input] jde na standardní vstup příkazu; do systémového logu se nezapisuje, na rozdíl od [command]. */
+    fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String
 }
 
 class LocalDebugging(private val ports: AdbPorts) : PhoneDebugging {
@@ -65,9 +73,9 @@ class LocalDebugging(private val ports: AdbPorts) : PhoneDebugging {
         Unit
     }
 
-    override fun shell(port: Int, command: String, until: (String) -> Boolean): String = AdbKey.connect(port).use { socket ->
+    override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String = AdbKey.connect(port).use { socket ->
         AdbConnection.open(socket.inputStream, socket.outputStream) { AdbKey.tls(socket).let { it.inputStream to it.outputStream } }
-            .shell(command, until)
+            .shell(command, input, until)
     }
 
     private companion object {
@@ -125,6 +133,8 @@ class DirectSetup(
     /** Nabídnout po zprovoznění spouštění bez uživatele? Sám by si přepínače nemusel všimnout. */
     val askAutoStart: StateFlow<Boolean> = mutableAskAutoStart
     val isSetUp: Boolean get() = store.isSetUp
+    /** Klíč pomocníka spuštěného starší verzí mohl skončit v systémovém logu; nové spuštění ho vymění. */
+    val keyExposed: Boolean get() = store.load()?.exposed == true
     /** Telefon párování po týdnu zapomene; spuštění po restartu by pak chtělo nový kód. */
     val pairingExpires: Boolean get() = switch.pairingExpires
     fun checkPhone() = PhoneCheck(wifi = switch.network() != null, developer = switch.developerOn, usb = switch.usbOn, wireless = switch.isOn)
@@ -194,6 +204,8 @@ class DirectSetup(
         if (auto.leftOn && switch.allowed) switch.isOn = false
         auto.leftOn = false
         if (auto.isOn) scheduleCheckUp(true)
+        // Po aktualizaci ze starší verze, která klíč dávala do příkazu, se nečeká na pravidelnou kontrolu.
+        if (store.load()?.exposed == true) scope.launch(Dispatchers.IO) { checkUp() }
     }
 
     private val mayStartAlone get() = isSetUp && auto.isOn && switch.allowed
@@ -240,7 +252,9 @@ class DirectSetup(
         if (!mayStartAlone || !aloneLock.tryLock()) return
         try {
             refresh()
-            if (!busy && onKnownNetwork && state.value != DirectState.Running) startOnce()
+            // Klíč, který mohl skončit v systémovém logu, se vymění novým spuštěním pomocníka.
+            val stale = store.load()?.exposed == true
+            if (!busy && onKnownNetwork && (state.value != DirectState.Running || stale)) startOnce()
         } finally {
             aloneLock.unlock()
         }
@@ -270,9 +284,9 @@ class DirectSetup(
     }
 
     /** Spustí příkaz přes ladění a zapamatuje si, že tady to jde. */
-    private suspend fun connect(command: String, until: (String) -> Boolean = { false }): String {
+    private suspend fun connect(command: String, input: ByteArray? = null, until: (String) -> Boolean = { false }): String {
         val port = debugging.connectionPort() ?: throw IOException("Bezdrátové ladění není zapnuté")
-        return debugging.shell(port, command, until).also { auto.connected(switch.network()) }
+        return debugging.shell(port, command, input, until).also { auto.connected(switch.network()) }
     }
 
     fun cancel() {
@@ -296,10 +310,11 @@ class DirectSetup(
     private suspend fun startHelper(alone: Boolean = false) {
         mutableState.value = DirectState.Starting
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
-        // Bez trap by zavření spojení s laděním pomocníka ukončilo.
-        val command = "trap '' HUP; CLASSPATH='${apkPath()}' ${DirectHelper.KEY_VARIABLE}=${key.toHexString()} exec app_process /system/bin " +
-            "--nice-name=${DirectHelper.PROCESS} ${DirectHelper::class.java.name} </dev/null 2>/dev/null"
-        val output = connect(command) { READY.containsMatchIn(it) }
+        // Bez trap by zavření spojení s laděním pomocníka ukončilo. Klíč nesmí být v příkazu: adbd každý příkaz
+        // zapisuje do systémového logu, a odtud by ho mohl vyčíst kdokoli s přístupem k logu. Pomocník ho přečte ze vstupu.
+        val command = "trap '' HUP; CLASSPATH='${apkPath()}' exec app_process /system/bin " +
+            "--nice-name=${DirectHelper.PROCESS} ${DirectHelper::class.java.name} 2>/dev/null"
+        val output = connect(command, (key.toHexString() + "\n").toByteArray()) { READY.containsMatchIn(it) }
         val helperPort = READY.find(output)?.groupValues?.get(1)?.toInt() ?: throw IOException("Pomocník se v telefonu nespustil")
         val endpoint = DirectEndpoint(helperPort, key)
         if (!ping(endpoint)) throw IOException("Pomocník neodpovídá")
