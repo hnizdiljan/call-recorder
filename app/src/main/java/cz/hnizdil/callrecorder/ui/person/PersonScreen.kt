@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -71,7 +72,10 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
             }
             p.sections.forEach { section ->
                 item(key = "day-" + section.dayLabel) { SectionTitle(section.dayLabel) }
-                items(section.items, key = { it.id }) { call -> CallRow(call, viewModel::segments, onRetry = null) { onOpenCall(call.id) } }
+                items(section.items, key = { it.id }) { call ->
+                    if (call.id != section.items.first().id) HorizontalDivider(Modifier.padding(horizontal = EDGE))
+                    CallRow(call, viewModel::segments, onRetry = null, showInitials = false) { onOpenCall(call.id) }
+                }
             }
         }
         if (choosing) RuleDialog(p.who, p.rule, onDismiss = { choosing = false }) { choosing = false; viewModel.setRule(it) }

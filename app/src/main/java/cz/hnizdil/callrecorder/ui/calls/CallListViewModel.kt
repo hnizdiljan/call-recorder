@@ -2,9 +2,6 @@ package cz.hnizdil.callrecorder.ui.calls
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cz.hnizdil.callrecorder.settings.MicMode
-import cz.hnizdil.callrecorder.ui.detail.speechOf
-import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.data.BackupDao
 import cz.hnizdil.callrecorder.data.CallDao
@@ -15,14 +12,17 @@ import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.ui.dayLabel
-import cz.hnizdil.callrecorder.ui.friendlyDuration
+import cz.hnizdil.callrecorder.ui.detail.speechOf
+import cz.hnizdil.callrecorder.ui.formatDuration
 import cz.hnizdil.callrecorder.ui.qualityWarning
 import cz.hnizdil.callrecorder.ui.settings.Problem
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
@@ -65,6 +65,8 @@ data class CallListItem(
     val hasStrip: Boolean,
     /** Aplikace, přes kterou hovor šel (Teams…); null = běžný hovor. */
     val app: String? = null,
+    val levelsCsv: String?,
+    val contactName: String?,
 )
 
 data class CallDaySection(val dayLabel: String, val items: List<CallListItem>)
@@ -83,9 +85,11 @@ private fun CallEntity.failed(transcribes: Boolean) = status == CallStatus.FAILE
 
 private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: Int, transcribes: Boolean) = CallListItem(
     id = id,
+    levelsCsv = levelsCsv,
+    contactName = contactName,
     title = who,
     time = timeLabel(startedAt, zone),
-    duration = friendlyDuration(durationSec),
+    duration = formatDuration(durationSec),
     direction = direction,
     durationMs = (durationSec ?: 0) * 1000L,
     summaryTitle = summaryTitle,
@@ -117,7 +121,25 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
 )
 
 /** Co seznam ukazuje; [filtered] = část hovorů je schovaná hledáním nebo filtrem. */
-data class CallListState(val sections: List<CallDaySection>, val filtered: Boolean)
+data class CallListState(val sections: List<CallDaySection>, val filtered: Boolean, val taskCalls: Int)
+
+enum class CallFilter { ALL, TASKS }
+
+internal fun buildCallList(
+    calls: List<CallEntity>, titles: Map<Long, String>, open: Map<Long, Int>, found: Set<Long>?, selected: CallFilter, transcribes: Boolean = true,
+): CallListState {
+    val matching = calls.filter { found == null || it.id in found }
+    val effective = if (!transcribes && selected == CallFilter.TASKS) CallFilter.ALL else selected
+    val shown = when (effective) {
+        CallFilter.ALL -> matching
+        CallFilter.TASKS -> matching.filter { it.id in open }
+    }
+    return CallListState(
+        groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles, open, transcribes),
+        filtered = found != null || effective != CallFilter.ALL,
+        taskCalls = matching.count { it.id in open },
+    )
+}
 
 /** Tip na přímý záznam má smysl, až když je telefon nastavený a uživatel má s čím srovnávat. */
 fun showsDirectTip(settings: AppSettings, directUsed: Boolean, problem: Problem?, hasCalls: Boolean): Boolean =
@@ -143,7 +165,7 @@ class CallListViewModel(
 ) : ViewModel() {
     private val search = CallSearch(transcripts, summaries)
     val query = MutableStateFlow("")
-    val onlyWithTasks = MutableStateFlow(false)
+    val filter = MutableStateFlow(CallFilter.ALL)
 
     /** Jedno čtení archivu pro seznam i hledání. */
     private val calls = dao.observeAll().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
@@ -157,14 +179,8 @@ class CallListViewModel(
 
     /** null, dokud se hovory nenačtou. */
     val state: StateFlow<CallListState?> =
-        combine(calls, summaries.observeTitles(), summaries.observeOpenTaskCounts(), found, combine(onlyWithTasks, azure.settings, ::Pair)) { calls, titles, counts, found, (onlyTasks, azure) ->
-            val withTasks = onlyTasks && azure.transcribes
-            val open = counts.associate { it.callId to it.count }
-            val shown = calls.filter { (found == null || it.id in found) && (!withTasks || it.id in open) }
-            CallListState(
-                groupCalls(shown, LocalDate.now(), ZoneId.systemDefault(), titles.associate { it.callId to it.title }, open, azure.transcribes),
-                filtered = found != null || withTasks,
-            )
+        combine(calls, summaries.observeTitles(), summaries.observeOpenTaskCounts(), found, combine(filter, transcribes, ::Pair)) { calls, titles, counts, found, (selected, enabled) ->
+            buildCallList(calls, titles.associate { it.callId to it.title }, counts.associate { it.callId to it.count }, found, selected, enabled)
         }
             // Hledání i skládání seznamu roste s archivem, na hlavním vlákně by trhalo psaní.
             .flowOn(Dispatchers.Default)

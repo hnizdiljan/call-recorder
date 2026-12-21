@@ -8,6 +8,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class LevelMeterTest {
+    @Test
+    fun corruptLevelsDoNotCrashOrShiftTime() {
+        assertEquals(emptyList<Int>(), "-30,bad,-50".parseLevelsCsv())
+        assertEquals(emptyList<Int>(), "-30,,0".parseLevelsCsv())
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     @Test

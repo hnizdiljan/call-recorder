@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -28,7 +30,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.recording.LevelMeter
+import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.ui.otherVoice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Úsek proužku v podílech délky hovoru (0–1). */
 data class Band(val from: Float, val to: Float)
@@ -65,12 +70,42 @@ fun conversation(segments: List<SpeechSegment>, durationMs: Long, minBand: Float
 /** Hrubší podoba pro malý proužek: krátké věty by v něm byly jen tečky. */
 fun conversationOverview(segments: List<SpeechSegment>, durationMs: Long) = conversation(segments, durationMs, minBand = 0.025f, mergeGap = 0.025f)
 
+/** Čteme jen viditelné hovory. Null znamená, že se měření ještě zpracovává. */
+@Composable
+fun rememberLevels(csv: String?, bars: Int? = null): List<Int>? {
+    if (csv.isNullOrBlank()) return emptyList()
+    return key(csv, bars) {
+        produceState<List<Int>?>(null) {
+            value = withContext(Dispatchers.Default) {
+                val levels = csv.parseLevelsCsv()
+                if (bars == null) levels else peaks(levels, bars)
+            }
+        }.value
+    }
+}
+
+/** Každý sloupec zachová maximum svého úseku, i když je vzorků méně než sloupců. */
+internal fun peaks(levels: List<Int>, bars: Int): List<Int> {
+    if (levels.isEmpty()) return emptyList()
+    return List(bars) { i ->
+        val from = i * levels.size / bars
+        val to = (i + 1) * levels.size / bars
+        var peak = levels[from]
+        for (j in from + 1 until to) peak = maxOf(peak, levels[j])
+        peak
+    }
+}
+
 /** Malý proužek do seznamu: nahoře uživatel, dole druhá strana. Pro čtečku obrazovky nic nenese. */
 @Composable
-fun ConversationStrip(conversation: Conversation?, modifier: Modifier = Modifier) {
+fun ConversationStrip(conversation: Conversation?, levels: List<Int>, modifier: Modifier = Modifier) {
     val mine = MaterialTheme.colorScheme.primary
     val theirs = MaterialTheme.colorScheme.otherVoice
-    Canvas(modifier.fillMaxWidth().height(15.dp).clearAndSetSemantics {}) {
+    Canvas(modifier.fillMaxWidth().height(18.dp).clearAndSetSemantics {}) {
+        if (levels.isNotEmpty()) {
+            loudness(levels, 0f, mine, Color(0xFF686871))
+            return@Canvas
+        }
         if (conversation == null) return@Canvas
         val lane = 6.dp.toPx()
         bands(conversation.mine, 0f, lane, mine, mine, 1f)
@@ -95,10 +130,7 @@ private fun DrawScope.bands(bands: List<Band>, top: Float, height: Float, played
 /** Co posuvník potřebuje vědět o přehrávači. */
 class SeekState(val fraction: Float, val label: String, val onSeek: (Float) -> Unit)
 
-/**
- * Posuvník přehrávače v podobě proužku rozhovoru. Bez přepisu ukazuje hlasitost po sekundách,
- * ať je i tak vidět, kde se mluví.
- */
+/** Posuvník s hlasitostí. Bez měření zobrazuje časové úseky řeči podle přepisu. */
 @Composable
 fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: SeekState, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -106,7 +138,7 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
     val current by rememberUpdatedState(player)
     val position = if (dragging >= 0) dragging else player.fraction
     Canvas(
-        modifier.fillMaxWidth().height(48.dp)
+        modifier.fillMaxWidth().height(80.dp)
             .clearAndSetSemantics {
                 contentDescription = "Místo v nahrávce"
                 stateDescription = player.label
@@ -125,27 +157,26 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
         val lane = 8.dp.toPx()
         val gap = 4.dp.toPx()
         val middle = size.height / 2
-        if (conversation != null) {
+        if (levels.isEmpty() && conversation != null) {
             bands(conversation.mine, middle - gap / 2 - lane, lane, scheme.primary.copy(alpha = PLAYED), scheme.primary, position)
             bands(conversation.theirs, middle + gap / 2, lane, scheme.otherVoice.copy(alpha = PLAYED), scheme.otherVoice, position)
         } else {
-            loudness(levels, position, scheme.primary.copy(alpha = PLAYED), scheme.primary)
+            loudness(levels, position, scheme.primary, Color(0xFF777783))
         }
-        val x = (position * size.width - 1.5.dp.toPx()).coerceIn(0f, size.width - 3.dp.toPx())
-        drawRoundRect(scheme.onSurface, Offset(x, middle - 14.dp.toPx()), Size(3.dp.toPx(), 28.dp.toPx()), CornerRadius(2.dp.toPx()))
+        val radius = minOf(4.dp.toPx(), size.width / 2)
+        val x = (position * size.width).coerceIn(radius, size.width - radius)
+        drawLine(scheme.primary, Offset(x, radius), Offset(x, size.height), 2.dp.toPx())
+        drawCircle(scheme.primary, radius, Offset(x, radius))
     }
 }
 
 private fun DrawScope.loudness(levels: List<Int>, position: Float, played: Color, ahead: Color) {
-    val bars = (size.width / 5.dp.toPx()).toInt().coerceAtLeast(1)
+    val bars = levels.size.takeIf { it > 0 } ?: 80
     val floor = LevelMeter.FLOOR_DBFS.toFloat()
     for (i in 0 until bars) {
-        // Nejhlasitější sekunda úseku; bez naměřených hodnot jen tenká linka.
-        val from = i * levels.size / bars
-        val to = maxOf(from + 1, (i + 1) * levels.size / bars).coerceAtMost(levels.size)
-        val db = levels.subList(minOf(from, to), to).maxOrNull()?.toFloat() ?: floor
-        val height = (((db - floor) / -floor).coerceIn(0f, 1f) * 28.dp.toPx()).coerceAtLeast(3.dp.toPx())
+        val db = levels.getOrNull(i)?.toFloat() ?: floor
+        val height = (((db - floor) / -floor).coerceIn(0f, 1f) * size.height * 0.9f).coerceAtLeast(3.dp.toPx())
         val color = if ((i + 0.5f) / bars <= position) played else ahead
-        drawRoundRect(color, Offset(i * size.width / bars, (size.height - height) / 2), Size(3.dp.toPx(), height), CornerRadius(1.5.dp.toPx()))
+        drawRoundRect(color, Offset(i * size.width / bars, (size.height - height) / 2), Size(size.width / bars * 0.65f, height), CornerRadius(1.5.dp.toPx()))
     }
 }

@@ -5,8 +5,8 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.settings.AppSettings
-import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.ui.settings.Problem
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
@@ -42,6 +42,16 @@ class CallListViewModelTest {
         assertTrue("přepis s tím nesouvisí", showsDirectTip(settings, false, Problem("x", SettingsPage.AZURE), hasCalls = true))
         assertFalse("ještě nevolal", showsDirectTip(settings, false, null, hasCalls = false))
         assertFalse("nechce ho vidět", showsDirectTip(settings.copy(directTip = false), false, null, hasCalls = true))
+    }
+
+    @Test
+    fun filtersRespectSearchAndCountCallsWithOpenTasks() {
+        val base = call(at(today, 9))
+        val calls = listOf(base.copy(id = 1), base.copy(id = 2), base.copy(id = 3))
+        fun select(filter: CallFilter) = buildCallList(calls, emptyMap(), mapOf(2L to 3, 3L to 1), setOf(1L, 2L), filter)
+        assertEquals(1, select(CallFilter.ALL).taskCalls)
+        assertEquals(2L, select(CallFilter.TASKS).sections.single().items.single().id)
+        assertEquals(2, buildCallList(calls, emptyMap(), emptyMap(), setOf(1L, 2L), CallFilter.TASKS, false).sections.single().items.size)
     }
 
     @Test
@@ -87,7 +97,7 @@ class CallListViewModelTest {
             listOf(call(at(today, 10), duration = 3725), call(at(today, 9), duration = 65), call(at(today, 8), duration = null)),
             today, zone,
         ).single().items
-        assertEquals(listOf("1 h 2 min", "1 min", ""), items.map { it.duration })
+        assertEquals(listOf("1:02:05", "1:05", ""), items.map { it.duration })
     }
 
     @Test
