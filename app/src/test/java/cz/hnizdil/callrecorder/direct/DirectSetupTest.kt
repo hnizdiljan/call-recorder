@@ -35,7 +35,7 @@ class DirectSetupTest {
     private val events = mutableListOf<String>()
     private var running = true
 
-    private inner class Phone(val code: String = "123456", val known: Boolean = true, val debugging: Boolean = true, val answer: String = "PORT 4321\n") : PhoneDebugging {
+    private inner class Phone(val code: String = "123456", val known: Boolean = true, var debugging: Boolean = true, val answer: String = "PORT 4321\n") : PhoneDebugging {
         var paired = false
         lateinit var command: String
         var input: ByteArray? = null
@@ -53,9 +53,12 @@ class DirectSetupTest {
     }
 
     private var lastMessage = ""
+    private var offeredWifi = false
     private val notifier = object : DirectNotifier {
         override fun askForCode() { events += "kód" }
-        override fun showDirectResult(ok: Boolean, message: String) { events += if (ok) "běží" else "chyba"; lastMessage = message }
+        override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
+            events += if (ok) "běží" else "chyba"; lastMessage = message; offeredWifi = offerWifi
+        }
         override fun clearDirect() { events += "pryč" }
     }
 
@@ -79,7 +82,7 @@ class DirectSetupTest {
 
     private fun setup(phone: PhoneDebugging, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), codeWaitMs: Long = 60_000) = DirectSetup(
         store, phone, notifier, scope, { "/data/app/x/base.apk" }, auto, switch, ping = { running },
-        allow = { if (!oldHelper) switch.allowed = true; !oldHelper }, codeWaitMs = codeWaitMs,
+        allow = { if (!oldHelper) switch.allowed = true; !oldHelper }, codeWaitMs = codeWaitMs, wifiSettleMs = 0,
     )
 
     private suspend inline fun <reified S : DirectState> DirectSetup.reach(): S = withTimeout(5_000) { state.first { it is S } as S }
@@ -133,6 +136,60 @@ class DirectSetupTest {
         assertEquals(listOf(true, false), switch.changes)
         assertFalse(old.load()!!.exposed)
         assertFalse(old.load()!!.key.contentEquals(ByteArray(32) { 0xab.toByte() }))
+    }
+
+    /** Spuštění bez Wi-Fi počká, až se telefon připojí, a pomocníka pak spustí samo; upozornění nabídne Wi-Fi zapnout. */
+    @Test
+    fun startWithoutWifiContinuesOnceConnected() = runBlocking {
+        switch.networks.value = null
+        val phone = Phone(debugging = false)
+        val setup = setup(phone)
+        setup.start()
+        assertTrue(setup.reach<DirectState.Failed>().needsWifi)
+        assertTrue(offeredWifi)
+        phone.debugging = true
+        switch.networks.value = "kavárna"
+        setup.reach<DirectState.Running>()
+        assertEquals(listOf("chyba", "běží"), events)
+        assertFalse(offeredWifi)
+        assertEquals("Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit.", lastMessage)
+    }
+
+    /** S právem měnit nastavení zapne ruční spuštění ladění samo a po spuštění ho zase vypne. */
+    @Test
+    fun manualStartWithPermissionTogglesDebugging() = runBlocking {
+        switch.allowed = true
+        val setup = setup(Phone())
+        setup.start()
+        setup.reach<DirectState.Running>()
+        assertEquals(listOf(true, false), switch.changes)
+    }
+
+    /** Zrušené čekání na Wi-Fi pomocníka po připojení nespustí. */
+    @Test
+    fun cancelledWaitForWifiStartsNothing() = runBlocking {
+        switch.networks.value = null
+        val phone = Phone(debugging = false)
+        val setup = setup(phone)
+        setup.start()
+        setup.reach<DirectState.Failed>()
+        setup.cancel()
+        phone.debugging = true
+        switch.networks.value = "kavárna"
+        kotlinx.coroutines.delay(200)
+        assertEquals(DirectState.Off, setup.state.value)
+        assertFalse(store.isSetUp)
+    }
+
+    /** Bez Wi-Fi bezdrátové ladění neposlouchá, i když jeho přepínač svítí; hláška má říct, co chybí doopravdy. */
+    @Test
+    fun withoutWifiSaysToConnect() = runBlocking {
+        switch.networks.value = null
+        val setup = setup(Phone(debugging = false)); setup.start()
+        assertEquals(
+            DirectState.Failed("Telefon není připojený k Wi-Fi. Přímý záznam se spouští přes bezdrátové ladění a to bez Wi-Fi nefunguje.", needsWifi = true),
+            setup.reach<DirectState.Failed>(),
+        )
     }
 
     @Test

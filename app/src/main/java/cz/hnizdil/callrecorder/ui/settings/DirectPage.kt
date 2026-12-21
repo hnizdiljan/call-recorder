@@ -83,8 +83,10 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
             DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, direct::cancel)
             else -> if (!serviceRuns) {
                 ProblemCard("Nejdřív zapněte službu, která nahrává hovory", "Otevřít") { onOpen(SettingsPage.PHONE) }
+            } else if (failed?.needsWifi == true) {
+                WaitForWifi(context, direct::cancel)
             } else if (direct.isSetUp && failed?.needsPairing != true) {
-                StartAgain(context, autoStart, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
+                StartAgain(context, autoStart, phone.wifi, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
             } else {
                 DirectGuide(context, phone) { direct.beginPairing(); context.openWirelessDebugging() }
                 Explanation("Po restartu telefonu se přímý záznam může spouštět automaticky, zapnete to tady.")
@@ -178,14 +180,36 @@ private fun Pairing(context: Context, codeShown: Boolean, onCancel: () -> Unit) 
 }
 
 @Composable
-private fun StartAgain(context: Context, autoStart: AutoStart, onStart: () -> Unit, onPair: () -> Unit) {
+private fun StartAgain(context: Context, autoStart: AutoStart, wifi: Boolean, onStart: () -> Unit, onPair: () -> Unit) {
     SectionTitle("Přímý záznam neběží")
-    if (autoStart == AutoStart.ON) Explanation("Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, spusťte ho ručně.")
-    Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. Zatím se hovory nahrávají mikrofonem.")
-    OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
+    if (!wifi) {
+        // Bez Wi-Fi ladění neposlouchá. Spuštění na ni počká, takže stačí se připojit.
+        Explanation("Spouští se přes Wi-Fi. Připojte se k ní a přímý záznam se pak spustí sám. Potom se od Wi-Fi zase můžete odpojit.")
+        Button({ onStart(); context.openWifiPanel() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Připojit k Wi-Fi a spustit") }
+        TextButton(onPair, Modifier.padding(horizontal = 8.dp)) { Text("Spárovat znovu") }
+        return
+    }
+    if (autoStart == AutoStart.ON) {
+        // Aplikace má právo ladění zapnout sama.
+        Explanation("Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, klepněte na Spustit.")
+    } else {
+        Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. Zatím se hovory nahrávají mikrofonem.")
+        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
+    }
     Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit") }
     TextButton(onPair, Modifier.padding(horizontal = 8.dp)) { Text("Spárovat znovu") }
 }
+
+/** Spuštění čeká na Wi-Fi; po připojení proběhne samo. */
+@Composable
+private fun WaitForWifi(context: Context, onCancel: () -> Unit) {
+    Explanation("Jakmile se telefon připojí k Wi-Fi, přímý záznam se spustí sám. Potom se od ní zase můžete odpojit.")
+    Button({ context.openWifiPanel() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Připojit k Wi-Fi") }
+    TextButton(onCancel, Modifier.padding(horizontal = 8.dp)) { Text("Zrušit") }
+}
+
+/** Systémový panel Wi-Fi nad aplikací: zapnout a vybrat síť jde bez cesty přes nastavení. */
+internal fun Context.openWifiPanel() = openSettings(Settings.Panel.ACTION_WIFI)
 
 /**
  * Vývojářské možnosti se zvýrazněnou položkou. Jestli jsou zapnuté, se aplikace neptá: Android 17 jí na Pixelu

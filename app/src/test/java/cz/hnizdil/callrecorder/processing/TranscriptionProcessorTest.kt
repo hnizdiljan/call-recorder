@@ -530,6 +530,33 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(id, id), queuedLocally)
     }
 
+    /**
+     * Přepis v telefonu, který zůstal rozběhnutý, ukončil pád aplikace (knihovna modelu, nedostatek paměti).
+     * Sám se znovu nespustí, jinak by aplikace padala dokola; ručně to jde zkusit znovu.
+     */
+    @Test
+    fun localTranscriptionInterruptedByCrashIsNotRetriedAlone() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertTrue(sentLocally.isEmpty())
+        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
+        assertEquals("Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.", call(id).transcriptError)
+        processor.request(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentLocally)
+    }
+
+    /** Přepis přes Azure po pádu aplikace jen naváže, nahrávka se pošle znovu. */
+    @Test
+    fun azureTranscriptionInterruptedByCrashContinues() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(transcriptStatus = StepStatus.RUNNING))
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
+    }
+
     /** Soukromý hovor z telefonu neodejde, a proto ho jde přepsat v telefonu. */
     @Test
     fun privateCallIsTranscribedLocally() = runTest {

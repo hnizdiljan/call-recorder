@@ -16,6 +16,7 @@ val RELEASES = listOf(
             "Přepis po stranách se střídá jako skutečný rozhovor, už nejsou za sebou dlouhé bloky každé strany. Starší hovor opravíte v menu hovoru, Přepsat znovu.",
             "U hovorů z Teams, Messengeru, WhatsAppu a dalších aplikací je vidět ikona aplikace a místo „Skryté číslo“ jméno volajícího nebo název schůzky.",
             "Přímý záznam běží i na telefonech Samsung. Zprovozní ho průvodce po krocích a kód se opisuje na číselnici přímo nad nastavením. Po přepnutí USB (Android Auto přes kabel) se spustí znovu sám.",
+            "Přímý záznam se spouští přes Wi-Fi. Bez ní aplikace nabídne Wi-Fi zapnout a po připojení ho spustí sama, pak se od Wi-Fi můžete odpojit.",
             "Přímý záznam předává pomocníkovi klíč bezpečněji a po aktualizaci si ho sám vymění.",
             "V přímém záznamu má každá strana vlastní stopu a v režimu jen nahrávání jde poslouchat i samotnou.",
         ),

@@ -104,6 +104,11 @@ class TranscriptionProcessor(
             if (!canRun(settings)) {
                 return fail(callId, if (settings.transcribesLocally) "Model pro přepis v telefonu není stažený" else "Chybí připojení k Azure")
             }
+            // Rozběhnutý přepis v telefonu ukončil pád aplikace (knihovna modelu, nedostatek paměti). Úloha by
+            // spadla znovu a dokola; zrušení běhu systémem vrací přepis do fronty, ne sem.
+            if (settings.transcribesLocally && call.transcriptStatus == StepStatus.RUNNING) {
+                return fail(callId, "Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
+            }
             val audio = call.audioPath?.let(::File)?.takeIf { it.exists() } ?: return fail(callId, "Nahrávka chybí")
             transcripts.setStatus(callId, StepStatus.RUNNING, null)
             val heard = transcribe(call, audio, settings)
