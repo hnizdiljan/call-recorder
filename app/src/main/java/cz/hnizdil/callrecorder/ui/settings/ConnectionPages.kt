@@ -15,10 +15,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +49,8 @@ class CheckState(val ok: Boolean, val text: String)
 
 /** Připojení k Azure. [check] vrací popis problému, nebo null. */
 @Composable
-fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> String?, onBack: () -> Unit) {
+fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> String?, onBack: () -> Unit, onSecure: (Boolean) -> Unit = {}) {
+    SecureScreen(onSecure)
     val saved = store.settings.collectAsStateWithLifecycle(null).value ?: return
     var endpoint by rememberSaveable { mutableStateOf(saved.endpoint) }
     var model by rememberSaveable { mutableStateOf(saved.deployment) }
@@ -80,7 +83,8 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
 
 /** Klíč ke Gemini. Samotné uložení klíče nic neposílá, dokud se Gemini nevybere. */
 @Composable
-fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> String?, onBack: () -> Unit) {
+fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> String?, onBack: () -> Unit, onSecure: (Boolean) -> Unit = {}) {
+    SecureScreen(onSecure)
     val scope = rememberCoroutineScope()
     val saved = store.settings.collectAsStateWithLifecycle(null).value ?: return
     var key by remember { mutableStateOf("") }
@@ -102,6 +106,15 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
         if (saved.geminiKey.isNotEmpty()) TextButton(
             { scope.launch { store.update { it.copy(geminiKey = "", transcriptService = if (it.transcribes) TranscriptService.AZURE else it.transcriptService) } } }, Modifier.padding(horizontal = 8.dp),
         ) { Text("Odebrat klíč", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun SecureScreen(onSecure: (Boolean) -> Unit) {
+    val callback by rememberUpdatedState(onSecure)
+    DisposableEffect(Unit) {
+        callback(true)
+        onDispose { callback(false) }
     }
 }
 

@@ -12,6 +12,7 @@ param(
     [string]$Deployment = 'gpt-6.2-sol'
 )
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 # Bez neviditelné značky na začátku dat (BOM), kterou PowerShell jinak přidá.
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
 $package = 'cz.hnizdil.callrecorder'
@@ -26,20 +27,20 @@ if (-not $account) { throw "V $ResourceGroup není Azure prostředek. Spusťte n
 $key = az cognitiveservices account keys list -n $account -g $ResourceGroup --subscription $Subscription --query key1 -o tsv
 if (-not $key) { throw 'Klíč se nepodařilo načíst.' }
 
-@{ endpoint = "https://$account.cognitiveservices.azure.com"; key = $key; deployment = $Deployment } | ConvertTo-Json -Compress |
-    & $adb -s $Device shell "run-as $package sh -c 'umask 077; rm -f files/azure.result; cat > files/azure.json'"
-if ($LASTEXITCODE -ne 0) {
-    & $adb -s $Device shell "run-as $package rm -f files/azure.json"
-    throw 'Zápis do telefonu selhal.'
-}
-& $adb -s $Device shell am start -n "$package/.MainActivity" | Out-Null
+$result = ''
+try {
+    @{ endpoint = "https://$account.cognitiveservices.azure.com"; key = $key; deployment = $Deployment } | ConvertTo-Json -Compress |
+        & $adb -s $Device shell "run-as $package sh -c 'umask 077; rm -f files/azure.result; cat > files/azure.json'"
+    & $adb -s $Device shell am start -n "$package/.MainActivity" | Out-Null
 
-foreach ($i in 1..20) {
-    Start-Sleep -Milliseconds 500
-    $result = "$(& $adb -s $Device shell "run-as $package sh -c 'cat files/azure.result 2>/dev/null'")".Trim()
-    if ($result) { break }
+    foreach ($i in 1..20) {
+        Start-Sleep -Milliseconds 500
+        $result = "$(& $adb -s $Device shell "run-as $package sh -c 'cat files/azure.result 2>/dev/null || true'")".Trim()
+        if ($result) { break }
+    }
+} finally {
+    try { & $adb -s $Device shell "run-as $package rm -f files/azure.json files/azure.result" 2>$null | Out-Null } catch {}
 }
-& $adb -s $Device shell "run-as $package rm -f files/azure.json files/azure.result"
 switch ($result) {
     'ok' { Write-Host "Hotovo, aplikace uložila připojení k $account." }
     'chyba' { throw 'Aplikace připojení odmítla.' }

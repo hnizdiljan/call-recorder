@@ -256,4 +256,24 @@ class RestoreProcessorTest {
         new.restore.start(Missing(1, 0)); new.restore.networkChanged()
         assertEquals(listOf(BackupStart.RESTART, BackupStart.RESTART), enqueued)
     }
+
+    @Test
+    fun malformedTaskDatesAreIgnored() = runBlocking {
+        backedUpCall()
+        val data = drive.data().single()
+        val backup = CallBackup.parse(data.content.decodeToString())!!.copy(
+            tasks = listOf(
+                CallBackup.Task("Špatné datum", TaskOwner.ME, due = "zítra", time = "10:00"),
+                CallBackup.Task("Špatný čas", TaskOwner.ME, due = "2026-12-24", time = "25:99"),
+                CallBackup.Task("Platný", TaskOwner.ME, due = "2026-12-24", time = "10:00"),
+            ),
+        )
+        data.content = backup.toText().toByteArray()
+        new.restoreAll()
+        val back = new.calls().single()
+        assertEquals(
+            listOf("Špatné datum null null", "Špatný čas 2026-12-24 null", "Platný 2026-12-24 10:00"),
+            new.db.summaryDao().observeTasks(back.id).first().map { "${it.text} ${it.due} ${it.time}" },
+        )
+    }
 }
