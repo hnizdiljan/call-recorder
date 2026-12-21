@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import javax.crypto.KeyGenerator
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -148,5 +149,62 @@ class AzureSettingsTest {
         assertEquals("tajny-gemini" to TranscriptService.GEMINI, store.current().let { it.geminiKey to it.transcriptService })
         assertFalse(store.dataStore.data.first().asMap().values.any { "tajny-gemini" in it.toString() })
         assertFalse(AzureSettings(geminiKey = "tajny-gemini").toString().contains("tajny-gemini"))
+    }
+
+    @Test
+    fun unchangedKeysAreNotDecryptedRepeatedly() = runTest {
+        var decrypts = 0
+        val counting = object : SecretCipher {
+            override fun encrypt(plain: String) = cipher.encrypt(plain)
+            override fun decrypt(stored: String): String? {
+                decrypts++
+                return cipher.decrypt(stored)
+            }
+        }
+        val store = newStore(counting)
+        store.update { it.copy(endpoint = endpoint, key = "klic-1", geminiKey = "gemini-1") }
+        assertEquals("klic-1", store.current().key)
+        assertEquals("gemini-1", store.current().geminiKey)
+        assertEquals("klic-1", store.settings.first().key)
+        assertEquals(2, decrypts)
+
+        store.update { it.copy(userName = "Jan", autoTranscribe = false) }
+        assertEquals("Jan", store.current().userName)
+        assertEquals("klic-1", store.settings.first().key)
+        assertEquals("gemini-1", store.settings.first().geminiKey)
+        assertEquals(2, decrypts)
+
+        store.update { it.copy(key = "klic-2") }
+        assertEquals("klic-2", store.current().key)
+        assertEquals("gemini-1", store.current().geminiKey)
+        assertEquals(3, decrypts)
+
+        store.update { it.copy(key = "") }
+        assertEquals("", store.current().key)
+        assertEquals(3, decrypts)
+    }
+
+    @Test
+    fun keystoreCipherCachesKeyAndRetriesAfterInvalidation() {
+        var loads = 0
+        val cached = KeystoreSecretCipher { loads++; aesKey }
+        val encrypted = cached.encrypt("tajemstvi")
+        assertEquals("tajemstvi", cached.decrypt(encrypted))
+        assertEquals("tajemstvi", cached.decrypt(encrypted))
+        assertNull(cached.decrypt("poškozeno"))
+        assertEquals(1, loads)
+
+        val invalidKey = SecretKeySpec(ByteArray(3), "AES")
+        var encryptLoads = 0
+        val retryEncrypt = KeystoreSecretCipher { if (encryptLoads++ == 0) invalidKey else aesKey }
+        val retried = retryEncrypt.encrypt("tajemstvi")
+        assertEquals("tajemstvi", retryEncrypt.decrypt(retried))
+        assertEquals(2, encryptLoads)
+
+        var decryptLoads = 0
+        val retryDecrypt = KeystoreSecretCipher { if (decryptLoads++ == 0) invalidKey else aesKey }
+        assertEquals("tajemstvi", retryDecrypt.decrypt(encrypted))
+        assertEquals("tajemstvi", retryDecrypt.decrypt(encrypted))
+        assertEquals(2, decryptLoads)
     }
 }
