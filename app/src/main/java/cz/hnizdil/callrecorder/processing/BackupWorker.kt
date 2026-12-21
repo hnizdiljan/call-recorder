@@ -14,20 +14,22 @@ import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.backup.BackupScheduler
 import cz.hnizdil.callrecorder.backup.BackupStart
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Jediná úloha zálohy: projde celou frontu hovorů. */
 class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val backup = (applicationContext as CallRecorderApp).container.backup
-        return driveWork(backup::run, backup::giveUp)
+        driveWork(backup::run, backup::giveUp)
     }
 }
 
 /** Obnova hovorů z Disku; záloha na ni nečeká. */
 class RestoreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val restore = (applicationContext as CallRecorderApp).container.restore
-        return driveWork(restore::run, restore::giveUp)
+        driveWork(restore::run, restore::giveUp)
     }
 }
 

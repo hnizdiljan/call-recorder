@@ -9,8 +9,14 @@ import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 
 /** Co je na Disku a v telefonu ne: celé hovory, nebo jen nahrávky k hovorům, které tu jsou. */
@@ -35,6 +41,7 @@ class RestoreProcessor(
     private val keepAudioDays: suspend () -> Int?,
     private val seconds: (File) -> Int?,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val freeSpace: () -> Long = storage::freeSpace,
 ) {
     private class OnDrive(val data: Map<Long, DriveFile>, val audio: Map<Long, DriveFile>) {
         val calls get() = data.keys + audio.keys
@@ -98,45 +105,139 @@ class RestoreProcessor(
         }
     }
 
+    /** Omezí frekvenci zápisů `restoreLeft` do DataStore a zaručí přísně klesající hodnotu pod zámkem. */
+    private inner class ProgressThrottle(initialLeft: Int) {
+        private val gate = Mutex()
+        private var left = initialLeft
+        private var lastAt = 0L
+        private var sinceUpdate = 0
+
+        suspend fun itemDone() = gate.withLock {
+            left = (left - 1).coerceAtLeast(0)
+            val now = clock()
+            sinceUpdate++
+            if (left > 0 && sinceUpdate < PROGRESS_EVERY_ITEMS && now - lastAt < PROGRESS_INTERVAL_MS) return@withLock
+            lastAt = now
+            sinceUpdate = 0
+            store.update { it.copy(restoreLeft = left) }
+        }
+
+        suspend fun flush() = gate.withLock {
+            lastAt = clock()
+            sinceUpdate = 0
+            store.update { it.copy(restoreLeft = left) }
+        }
+    }
+
     private suspend fun restore(token: String, end: Long) {
-        var refused = 0
+        val refused = AtomicInteger(0)
         /** Soubor, který mezitím zmizel z Disku nebo se stáhl poškozený, nesmí zastavit ostatní. */
         suspend fun attempt(block: suspend () -> Boolean) {
-            if (!try { block() } catch (e: ServiceException.Rejected) { false }) refused++
+            if (!try { block() } catch (e: ServiceException.Rejected) { false }) refused.incrementAndGet()
         }
         val there = onDrive(token)
         if (store.current().restore == RestoreStep.CALLS) {
             val missing = (there.calls - backups.startTimes().toSet()).sortedDescending()
             val recordings = withoutAudio(there).size
-            missing.forEachIndexed { i, startedAt ->
-                if (!goOn(end, missing.size - i + recordings)) return
+            val progress = ProgressThrottle(missing.size + recordings)
+            val done = runBounded(missing, end, progress) { startedAt ->
                 attempt { restoreCall(token, startedAt, there); true }
             }
+            if (!done) return
             // Co od teď uživatel smaže, se při pokračování nesmí vrátit.
-            store.update { if (it.restore == null) it else it.copy(restore = RestoreStep.AUDIO) }
+            store.update { if (it.restore == null) it else it.copy(restore = RestoreStep.AUDIO, restoreLeft = recordings) }
         }
         val waiting = withoutAudio(there)
-        waiting.forEachIndexed { i, call ->
-            if (!goOn(end, waiting.size - i)) return
+        val audioProgress = ProgressThrottle(waiting.size)
+        val spaceLock = Mutex()
+        var reservedBytes = 0L
+        val done = runBounded(
+            items = waiting,
+            end = end,
+            progress = audioProgress,
+            reserve = { call ->
+                val size = there.audio.getValue(call.startedAt).size ?: 0L
+                spaceLock.withLock {
+                    if (freeSpace() - reservedBytes < size + RESERVE) {
+                        throw ServiceException.Rejected("V telefonu není dost místa, nahrávky se neobnovily všechny")
+                    }
+                    reservedBytes += size
+                }
+                size
+            },
+            release = { size ->
+                spaceLock.withLock { reservedBytes = (reservedBytes - size).coerceAtLeast(0L) }
+            },
+        ) { call ->
             val file = there.audio.getValue(call.startedAt)
-            if (storage.freeSpace() < (file.size ?: 0) + RESERVE) {
-                throw ServiceException.Rejected("V telefonu není dost místa, nahrávky se neobnovily všechny")
-            }
             attempt { restoreAudio(token, call, file) }
         }
-        store.update { it.copy(restore = null, restoreProblem = if (refused > 0) "Něco se z Disku nestáhlo, zkuste obnovu znovu" else null) }
+        if (!done) return
+        store.update {
+            it.copy(
+                restore = null,
+                restoreLeft = 0,
+                restoreProblem = if (refused.get() > 0) "Něco se z Disku nestáhlo, zkuste obnovu znovu" else null,
+            )
+        }
     }
 
-    /** false = uživatel obnovu zastavil, nebo dochází čas úlohy a pokračuje další. */
-    private suspend fun goOn(end: Long, left: Int): Boolean {
-        val settings = store.current()
-        if (settings.restore == null) return false
-        if (clock() >= end) {
-            scheduler.enqueue(BackupStart.APPEND, settings.wifiOnly)
+    /**
+     * Stahuje nejvýš [MAX_PARALLEL_DOWNLOADS] položek najednou, hlídá zastavení uživatelem,
+     * časový rozpočet úlohy i souhrnnou rezervaci volného místa na disku.
+     * Vrací false, když se obnova zastavila nebo odložila do další úlohy.
+     */
+    private suspend fun <T> runBounded(
+        items: List<T>,
+        end: Long,
+        progress: ProgressThrottle,
+        reserve: suspend (T) -> Long = { 0L },
+        release: suspend (Long) -> Unit = {},
+        block: suspend (T) -> Unit,
+    ): Boolean {
+        val semaphore = Semaphore(MAX_PARALLEL_DOWNLOADS)
+        val stopped = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
+        coroutineScope {
+            for (item in items) {
+                if (stopped.get()) break
+                if (store.current().restore == null) { stopped.set(true); break }
+                if (clock() >= end) { timedOut.set(true); stopped.set(true); break }
+                semaphore.acquire()
+                if (stopped.get() || store.current().restore == null) {
+                    stopped.set(true)
+                    semaphore.release()
+                    break
+                }
+                if (clock() >= end) {
+                    timedOut.set(true)
+                    stopped.set(true)
+                    semaphore.release()
+                    break
+                }
+                val reserved = try {
+                    reserve(item)
+                } catch (t: Throwable) {
+                    semaphore.release()
+                    throw t
+                }
+                launch {
+                    try {
+                        block(item)
+                        progress.itemDone()
+                    } finally {
+                        try { release(reserved) } finally { semaphore.release() }
+                    }
+                }
+            }
+        }
+        if (timedOut.get()) {
+            progress.flush()
+            val settings = store.current()
+            if (settings.restore != null) scheduler.enqueue(BackupStart.APPEND, settings.wifiOnly)
             return false
         }
-        store.update { it.copy(restoreLeft = left) }
-        return true
+        return !stopped.get()
     }
 
     private suspend fun restoreCall(token: String, startedAt: Long, there: OnDrive) {
@@ -153,8 +254,8 @@ class RestoreProcessor(
         try {
             // Stažený soubor mohl zůstat z pokusu, který systém zastavil těsně před zápisem.
             if (!target.exists() || file.md5Checksum != md5(target)) {
-                drive.download(token, file.id, part)
-                if (file.md5Checksum != null && file.md5Checksum != md5(part)) return false
+                val downloadedMd5 = drive.download(token, file.id, part)
+                if (file.md5Checksum != null && file.md5Checksum != downloadedMd5) return false
                 if (!part.renameTo(target)) return false
             }
             if (backups.setAudio(call.id, target.path, seconds(target)) == 0) target.delete()
@@ -164,11 +265,13 @@ class RestoreProcessor(
         }
     }
 
-    private suspend fun onDrive(token: String): OnDrive {
+    private suspend fun onDrive(token: String): OnDrive = coroutineScope {
         // Ze dvou kopií platí starší, tu záloha aktualizuje.
         suspend fun files(kind: String) = drive.list(token, kind).reversed()
             .mapNotNull { file -> file.appProperties["call"]?.toLongOrNull()?.let { it to file } }.toMap()
-        return OnDrive(files(BackupProcessor.DATA), files(BackupProcessor.AUDIO))
+        val data = async { files(BackupProcessor.DATA) }
+        val audio = async { files(BackupProcessor.AUDIO) }
+        OnDrive(data.await(), audio.await())
     }
 
     private suspend fun withoutAudio(there: OnDrive): List<CallEntity> {
@@ -191,6 +294,9 @@ class RestoreProcessor(
 
     private companion object {
         const val MAX_RUN_MS = 7 * 60_000L
+        const val MAX_PARALLEL_DOWNLOADS = 3
+        const val PROGRESS_EVERY_ITEMS = 10
+        const val PROGRESS_INTERVAL_MS = 1_000L
         /** Kolik místa má v telefonu zbýt na nové hovory. */
         const val RESERVE = 300L * 1024 * 1024
         val EXTENSIONS = mapOf("audio/mp4" to "m4a", "audio/flac" to "flac", "audio/wav" to "wav")

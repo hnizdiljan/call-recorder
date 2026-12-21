@@ -13,6 +13,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -50,7 +51,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         val url = url("drive/v3/files") {
             addQueryParameter("q", "$query and trashed = false")
             addQueryParameter("orderBy", "createdTime")
-            addQueryParameter("pageSize", "1")
+            addQueryParameter("pageSize", FIND_PAGE_SIZE.toString())
             addQueryParameter("fields", "nextPageToken,files(id,size,md5Checksum)")
         }
         // Stránka může být prázdná, i když další stránka soubor má.
@@ -81,9 +82,9 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
 
     suspend fun readText(token: String, id: String): String = send(token, content(id)).text
 
-    suspend fun download(token: String, id: String, file: File) {
-        check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file))
-    }
+    /** Stáhne obsah do [file] a vrátí za letu spočítaný MD5 (hex). */
+    suspend fun download(token: String, id: String, file: File): String =
+        check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file, computeMd5 = true)).md5!!
 
     private fun content(id: String) = url("drive/v3/files/$id") { addQueryParameter("alt", "media") }
 
@@ -110,22 +111,60 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         send(token, target, "PATCH", "{}".toRequestBody(JSON_TYPE), NOT_USABLE)
     }
 
-    /** Soubor se na Disku objeví až po nahrání celého obsahu. */
-    suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody) =
-        upload(token, "upload/drive/v3/files", "POST", metadata(name, mime, parent, tags), content)
+    /** Soubor se na Disku objeví až po nahrání celého obsahu. Vrací id souboru. */
+    suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody): String =
+        upload(token, "upload/drive/v3/files", "POST", metadata(name, mime, parent, tags), content, tags = tags)
 
     /** Přepíše obsah souboru; jméno i umístění, které mohl uživatel změnit, zůstanou. */
-    suspend fun replaceContent(token: String, id: String, content: RequestBody) =
-        upload(token, "upload/drive/v3/files/$id", "PATCH", "{}".toRequestBody(JSON_TYPE), content)
+    suspend fun replaceContent(token: String, id: String, content: RequestBody) {
+        upload(token, "upload/drive/v3/files/$id", "PATCH", "{}".toRequestBody(JSON_TYPE), content, existingId = id)
+    }
 
-    private suspend fun upload(token: String, path: String, method: String, metadata: RequestBody, content: RequestBody) {
+    private suspend fun upload(
+        token: String,
+        path: String,
+        method: String,
+        metadata: RequestBody,
+        content: RequestBody,
+        tags: Map<String, String>? = null,
+        existingId: String? = null,
+    ): String {
+        val len = runCatching { content.contentLength() }.getOrDefault(-1L)
+        if (len in 0..MULTIPART_LIMIT) {
+            val multipart = MultipartBody.Builder()
+                .setType(MULTIPART_RELATED)
+                .addPart(metadata)
+                .addPart(content)
+                .build()
+            val url = url(path) {
+                addQueryParameter("uploadType", "multipart")
+                addQueryParameter("fields", "id")
+            }
+            val answer = send(token, url, method, multipart)
+            return resolveUploadedId(token, answer, tags, existingId)
+        }
         val started = send(token, url(path) { addQueryParameter("uploadType", "resumable") }, method, metadata)
         val target = started.location?.toHttpUrlOrNull()
         if (target == null || target.host != base.host || target.scheme != base.scheme) {
             throw ServiceException.Temporary("Google Disk nepřijal začátek nahrávání")
         }
         // Adresa nahrávání je sama jednorázovým klíčem, token už nepotřebuje.
-        check(http.send(Service.DRIVE, Request.Builder().url(target).put(content).build()))
+        val done = check(http.send(Service.DRIVE, Request.Builder().url(target).put(content).build()))
+        return resolveUploadedId(token, done, tags, existingId)
+    }
+
+    /** Nikdy nevrací prázdné id do cache: při chybějícím id v odpovědi zkusí dohledání přes find(), jinak hlásí chybu. */
+    private suspend fun resolveUploadedId(
+        token: String,
+        answer: ServiceAnswer,
+        tags: Map<String, String>?,
+        existingId: String?,
+    ): String {
+        val parsed = runCatching { answer.read(DriveFile.serializer()).id }.getOrNull()?.takeIf(String::isNotBlank)
+        if (parsed != null) return parsed
+        if (existingId != null) return existingId
+        if (tags != null) find(token, tags)?.id?.takeIf(String::isNotBlank)?.let { return it }
+        throw ServiceException.Temporary("Google Disk vrátil nečitelnou odpověď")
     }
 
     private suspend fun send(token: String, url: HttpUrl, method: String = "GET", body: RequestBody? = null, refused: String? = null): ServiceAnswer =
@@ -169,8 +208,12 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
 
     companion object {
         const val FOLDER_TYPE = "application/vnd.google-apps.folder"
+        const val FIND_PAGE_SIZE = 20
+        /** Malé soubory (.json, .txt, krátké .m4a) jdou jedním požadavkem; větší přes resumable. */
+        const val MULTIPART_LIMIT = 512L * 1024
         private const val NOT_USABLE = "Do této složky nejde zálohovat, vyberte jinou na svém Disku"
         private val JSON = Json { ignoreUnknownKeys = true; explicitNulls = false }
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val MULTIPART_RELATED = "multipart/related".toMediaType()
     }
 }

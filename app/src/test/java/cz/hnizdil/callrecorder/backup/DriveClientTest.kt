@@ -34,8 +34,9 @@ class DriveClientTest {
     @Test
     fun foreignUploadAddressIsRefused() {
         drive.intercept = { MockResponse.Builder().addHeader("Location", "https://example.com/upload").build() }
+        val big = ByteArray(DriveClient.MULTIPART_LIMIT.toInt() + 1).toRequestBody()
         assertThrows(ServiceException::class.java) {
-            runBlocking { client.create("token", "a", "text/plain", null, mapOf("a" to "b"), "x".toRequestBody()) }
+            runBlocking { client.create("token", "a", "audio/mp4", null, mapOf("a" to "b"), big) }
         }
         assertEquals(1, server.requestCount)
     }
@@ -52,5 +53,41 @@ class DriveClientTest {
     fun unreadableAnswerIsTemporary() {
         drive.intercept = { MockResponse.Builder().body("<html>").build() }
         assertThrows(ServiceException.Temporary::class.java) { runBlocking { client.find("token", mapOf("a" to "b")) } }
+    }
+
+    /** Malé soubory jdou jedním multipart požadavkem, velké přes resumable; find() používá větší pageSize. */
+    @Test
+    fun smallUsesMultipartLargeUsesResumableAndFindUsesLargerPageSize() = runBlocking {
+        val types = mutableListOf<String?>()
+        var findPageSize: String? = null
+        drive.intercept = { req ->
+            if (req.url.encodedPath == "/drive/v3/files" && req.method == "GET") findPageSize = req.url.queryParameter("pageSize")
+            if (req.url.encodedPath.startsWith("/upload/")) types += req.url.queryParameter("uploadType")
+            null
+        }
+        client.find("token", mapOf("kind" to "root"))
+        assertEquals(DriveClient.FIND_PAGE_SIZE.toString(), findPageSize)
+
+        val smallId = client.create("token", "small.json", "application/json", null, mapOf("kind" to "data"), "{}".toRequestBody())
+        assertEquals(listOf("multipart"), types)
+        assertEquals("{}", drive.items.first { it.id == smallId }.content.decodeToString())
+
+        types.clear()
+        val bigPayload = ByteArray(DriveClient.MULTIPART_LIMIT.toInt() + 10) { 42 }
+        val bigId = client.create("token", "big.m4a", "audio/mp4", null, mapOf("kind" to "audio"), bigPayload.toRequestBody())
+        assertEquals(listOf("resumable"), types)
+        assertEquals(bigPayload.size, drive.items.first { it.id == bigId }.content.size)
+    }
+
+    /** L4: Resumable odpověď bez platného JSON id nesmí vrátit prázdné id; vyhodí Temporary chybu, když soubor nejde dohledat. */
+    @Test
+    fun resumableUploadWithoutValidIdDoesNotReturnEmptyString() {
+        drive.intercept = { req ->
+            if (req.method == "PUT") MockResponse.Builder().code(200).body("neplatny-json").build() else null
+        }
+        val bigPayload = ByteArray(DriveClient.MULTIPART_LIMIT.toInt() + 10) { 7 }
+        assertThrows(ServiceException.Temporary::class.java) {
+            runBlocking { client.create("token", "big.m4a", "audio/mp4", null, mapOf("kind" to "audio", "call" to "999"), bigPayload.toRequestBody()) }
+        }
     }
 }

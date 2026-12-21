@@ -1,9 +1,14 @@
 package cz.hnizdil.callrecorder.processing
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.cleanKey
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -23,6 +28,8 @@ sealed class ServiceException(message: String) : Exception(message) {
     class Rejected(message: String) : ServiceException(message)
     /** Přístup ke Google Disku vypršel nebo ho uživatel odvolal. */
     class SignedOut : ServiceException("Přihlaste se znovu ke Google Disku")
+    /** V telefonu došlo volné místo; opakování nepomůže. */
+    class NoSpace(message: String = "V telefonu není dost volného místa") : ServiceException(message)
 }
 
 /** Služba, se kterou aplikace mluví; tvary jména do hlášek. */
@@ -32,7 +39,7 @@ enum class Service(val label: String, val dative: String, val instrumental: Stri
     DRIVE("Google Disk", "ke Google Disku", "s Google Diskem", "odmítl"),
 }
 
-class ServiceAnswer(val code: Int, val text: String, val location: String?)
+class ServiceAnswer(val code: Int, val text: String, val location: String?, val md5: String? = null)
 
 /** Společné odesílání do služeb. Do chyb se nikdy nedostane klíč ani text odpovědi serveru. */
 class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
@@ -68,11 +75,21 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
     suspend fun send(service: Service, request: Request): ServiceAnswer =
         execute(service, request) { ServiceAnswer(it.code, it.body.string(), it.header("Location")) }
 
-    /** Úspěšnou odpověď uloží do [file] a vrátí bez textu. */
-    suspend fun download(service: Service, request: Request, file: File): ServiceAnswer = execute(service, request) { response ->
-        if (response.isSuccessful) file.outputStream().use { out -> response.body.byteStream().use { it.copyTo(out) } }
-        ServiceAnswer(response.code, if (response.isSuccessful) "" else response.body.string(), null)
-    }
+    /** Úspěšnou odpověď uloží do [file] (s 64KB bufferem) a volitelně za letu spočítá MD5. */
+    suspend fun download(service: Service, request: Request, file: File, computeMd5: Boolean = false): ServiceAnswer =
+        execute(service, request) { response ->
+            var digestHex: String? = null
+            if (response.isSuccessful) {
+                val digest = if (computeMd5) MessageDigest.getInstance("MD5") else null
+                val buffered = BufferedOutputStream(file.outputStream(), DOWNLOAD_BUFFER_SIZE)
+                val out = if (digest != null) DigestOutputStream(buffered, digest) else buffered
+                out.use { sink ->
+                    response.body.byteStream().use { input -> input.copyTo(sink, DOWNLOAD_BUFFER_SIZE) }
+                }
+                digestHex = digest?.digest()?.joinToString("") { "%02x".format(it) }
+            }
+            ServiceAnswer(response.code, if (response.isSuccessful) "" else response.body.string(), null, digestHex)
+        }
 
     private suspend fun execute(
         service: Service, request: Request, read: (Response) -> ServiceAnswer,
@@ -80,19 +97,43 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = fail()
+            override fun onFailure(call: Call, e: IOException) = fail(e)
             override fun onResponse(call: Call, response: Response) {
                 val answer = try {
                     response.use(read)
                 } catch (e: IOException) {
-                    return fail()
+                    return fail(e)
                 }
                 continuation.resume(answer)
             }
-            private fun fail() = continuation.resumeWith(
-                Result.failure(ServiceException.Temporary("Spojení ${service.instrumental} se přerušilo")),
+            private fun fail(e: IOException) = continuation.resumeWith(
+                Result.failure(
+                    if (isNoSpace(e)) ServiceException.NoSpace()
+                    else ServiceException.Temporary("Spojení ${service.instrumental} se přerušilo"),
+                ),
             )
         })
+    }
+
+    companion object {
+        private const val DOWNLOAD_BUFFER_SIZE = 64 * 1024
+
+        /** Rozpozná plné úložiště (ENOSPC), aby se neopakovalo jako síťový výpadek. */
+        internal fun isNoSpace(error: Throwable): Boolean {
+            var current: Throwable? = error
+            while (current != null) {
+                val isEnospc = try {
+                    current is ErrnoException && current.errno == OsConstants.ENOSPC
+                } catch (_: LinkageError) {
+                    false
+                }
+                if (isEnospc) return true
+                val msg = current.message?.lowercase().orEmpty()
+                if ("enospc" in msg || "no space left" in msg || "not enough space" in msg) return true
+                current = current.cause
+            }
+            return false
+        }
     }
 }
 

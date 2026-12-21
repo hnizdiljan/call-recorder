@@ -32,7 +32,14 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
     private fun respond(body: String = "{}", code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
 
     @Synchronized
-    override fun dispatch(request: RecordedRequest): MockResponse {
+    override fun dispatch(request: RecordedRequest): MockResponse = try {
+        dispatchInner(request)
+    } catch (e: Throwable) {
+        System.err.println("FakeDrive error: ${e.stackTraceToString()}")
+        respond("FakeDrive error: ${e.message}", 500)
+    }
+
+    private fun dispatchInner(request: RecordedRequest): MockResponse {
         requests += "${request.method} ${request.url.encodedPath}"
         intercept(request)?.let { return it }
         sessions[request.url.queryParameter("session")]?.let { (item, isNew) ->
@@ -47,10 +54,60 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
             path == "/drive/v3/files" && request.method == "GET" -> find(request.url.queryParameter("q")!!, request.url.queryParameter("pageSize")!!.toInt(), request.url.queryParameter("pageToken")?.toInt() ?: 0)
             path == "/drive/v3/files" -> respond("""{"id":"${item(request).also { items += it }.id}"}""")
             path.startsWith("/drive/v3/files/") -> item(path.substringAfterLast('/'), request)
-            path == "/upload/drive/v3/files" -> session(item(request), true)
-            path.startsWith("/upload/drive/v3/files/") -> session(items.first { it.id == path.substringAfterLast('/') }, false)
+            path == "/upload/drive/v3/files" -> upload(request, null)
+            path.startsWith("/upload/drive/v3/files/") -> upload(request, path.substringAfterLast('/'))
             else -> respond(code = 404)
         }
+    }
+
+    private fun upload(request: RecordedRequest, existingId: String?): MockResponse {
+        if (request.url.queryParameter("uploadType") == "multipart") {
+            val (metaJson, content) = parseMultipart(request)
+            val item = if (existingId == null) {
+                itemFromJson(metaJson).also { it.content = content; items += it }
+            } else {
+                items.first { it.id == existingId }.also { it.content = content }
+            }
+            return respond("""{"id":"${item.id}"}""")
+        }
+        val item = if (existingId == null) item(request) else items.first { it.id == existingId }
+        return session(item, existingId == null)
+    }
+
+    private fun parseMultipart(request: RecordedRequest): Pair<String, ByteArray> {
+        val contentType = request.headers["Content-Type"].orEmpty()
+        val boundary = contentType.substringAfter("boundary=").substringBefore(';').trim()
+        val raw = request.body!!.toByteArray()
+        val delim = "--$boundary".toByteArray(Charsets.US_ASCII)
+        val parts = mutableListOf<ByteArray>()
+        var pos = indexOf(raw, delim, 0)
+        while (pos >= 0) {
+            val start = pos + delim.size
+            if (start + 1 < raw.size && raw[start] == '-'.code.toByte() && raw[start + 1] == '-'.code.toByte()) break
+            val headerStart = if (start + 1 < raw.size && raw[start] == '\r'.code.toByte() && raw[start + 1] == '\n'.code.toByte()) start + 2 else start
+            val next = indexOf(raw, delim, headerStart)
+            if (next < 0) break
+            var end = next
+            if (end >= 2 && raw[end - 2] == '\r'.code.toByte() && raw[end - 1] == '\n'.code.toByte()) end -= 2
+            val sep = if (headerStart + 1 < end && raw[headerStart] == '\r'.code.toByte() && raw[headerStart + 1] == '\n'.code.toByte()) {
+                headerStart + 2
+            } else {
+                val found = indexOf(raw, "\r\n\r\n".toByteArray(Charsets.US_ASCII), headerStart)
+                if (found in headerStart until end) found + 4 else -1
+            }
+            if (sep in headerStart..end) parts += raw.copyOfRange(sep, end)
+            pos = next
+        }
+        check(parts.size == 2) { "multipart očekává 2 části, přišlo ${parts.size}" }
+        return parts[0].decodeToString() to parts[1]
+    }
+
+    private fun indexOf(haystack: ByteArray, needle: ByteArray, from: Int): Int {
+        outer@ for (i in from..haystack.size - needle.size) {
+            for (j in needle.indices) if (haystack[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
     }
 
     /** Složka založená uživatelem; aplikace ji vidí, až když ji vybere v okně Googlu. */
@@ -91,8 +148,10 @@ class FakeDrive(private val server: MockWebServer) : Dispatcher() {
         return respond("""{"files":[$found]$next}""")
     }
 
-    private fun item(request: RecordedRequest): Item {
-        val json = Json.parseToJsonElement(request.body!!.utf8()).jsonObject
+    private fun item(request: RecordedRequest): Item = itemFromJson(request.body!!.utf8())
+
+    private fun itemFromJson(text: String): Item {
+        val json = Json.parseToJsonElement(text).jsonObject
         return Item(
             "id${items.size}-${requests.size}", json.getValue("name").jsonPrimitive.content, json.getValue("mimeType").jsonPrimitive.content,
             json["parents"]?.jsonArray?.single()?.jsonPrimitive?.content,

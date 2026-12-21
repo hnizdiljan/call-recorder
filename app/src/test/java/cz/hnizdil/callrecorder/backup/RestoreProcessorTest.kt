@@ -16,12 +16,14 @@ import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.ftsQuery
 import cz.hnizdil.callrecorder.processing.Outcome
+import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.ui.settings.restoreText
 import java.io.File
+import java.io.IOException
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -255,5 +257,88 @@ class RestoreProcessorTest {
         assertTrue(enqueued.isEmpty())
         new.restore.start(Missing(1, 0)); new.restore.networkChanged()
         assertEquals(listOf(BackupStart.RESTART, BackupStart.RESTART), enqueued)
+    }
+
+    /** Hromadná obnova stahuje paralelně, kontroluje MD5 za letu a omezuje zápisy restoreLeft. */
+    @Test
+    fun batchRestoreThrottlesProgressUpdatesAndRestoresAll() = runBlocking {
+        drive.pageSize = 100
+        (88L..99L).forEach { backedUpCall(it) }
+        var updates = 0
+        val countingStore = object : BackupSettingsStore by store {
+            override suspend fun update(transform: (BackupSettings) -> BackupSettings) {
+                updates++
+                store.update(transform)
+            }
+        }
+        val phone = Phone("davka")
+        val restore = RestoreProcessor(
+            phone.db.backupDao(), CallStorage(phone.root), countingStore, auth, client,
+            { mode, _ -> enqueued += mode }, { problems += it }, { _, _ -> null }, { null }, { 7 }, { now },
+        )
+        restore.start(restore.check())
+        updates = 0
+        assertEquals(Outcome.DONE, restore.run())
+        assertEquals(12, phone.calls().size)
+        assertTrue(phone.calls().all { it.audioPath != null && File(it.audioPath!!).exists() })
+        // 12 hovorů + 12 nahrávek = 24 položek; s throttlingem (po 10) výrazně méně zápisů než 24.
+        assertTrue("zápisy restoreLeft jsou omezené, bylo $updates", updates <= 10)
+        phone.db.close()
+    }
+
+    /** Plné úložiště (ENOSPC) není přechodný výpadek sítě – obnova hned skončí s jasnou hláškou. */
+    @Test
+    fun enospcIsRecognizedAndNotRetriedAsNetworkError() = runBlocking {
+        assertTrue(ServiceHttp.isNoSpace(IOException("write failed: ENOSPC (No space left on device)")))
+        assertTrue(ServiceHttp.isNoSpace(IOException("outer", IOException("No space left on device"))))
+        assertFalse(ServiceHttp.isNoSpace(IOException("Connection reset by peer")))
+
+        val noSpaceAuth = object : DriveAuth {
+            override suspend fun token(account: String) = throw ServiceException.NoSpace()
+            override suspend fun clear(token: String) = Unit
+        }
+        val restore = RestoreProcessor(
+            new.db.backupDao(), CallStorage(new.root), store, noSpaceAuth, client,
+            { mode, _ -> enqueued += mode }, { problems += it }, { _, _ -> null }, { null }, { 7 }, { now },
+        )
+        restore.start(Missing(1, 0))
+        assertEquals(Outcome.DONE, restore.run())
+        assertNull(store.current().restore)
+        assertEquals("V telefonu není dost volného místa", store.current().restoreProblem)
+    }
+
+    /** M3 & L2: Souběžné stahování respektuje 300MB rezervu přes rezervované bajty a restoreLeft je přísně klesající. */
+    @Test
+    fun parallelDownloadsRespectFreeSpaceReserveAndKeepProgressMonotonic() = runBlocking {
+        drive.pageSize = 100
+        (95L..99L).forEach { backedUpCall(it) }
+        val leftHistory = mutableListOf<Int>()
+        val trackingStore = object : BackupSettingsStore by store {
+            override suspend fun update(transform: (BackupSettings) -> BackupSettings) {
+                val before = store.current().restoreLeft
+                store.update(transform)
+                val after = store.current().restoreLeft
+                if (after != before && store.current().restore == RestoreStep.AUDIO) leftHistory += after
+            }
+        }
+        // Nastavíme volné místo tak, aby se vešly nejvýš 2 nahrávky nad 300MB rezervu → 3. souběžný soubor musí narazit na limit.
+        val audioSize = drive.files().first { it.mime == "audio/mp4" }.content.size.toLong()
+        val reserve = 300L * 1024 * 1024
+        val phone = Phone("malo-mista")
+        val tightRestore = RestoreProcessor(
+            phone.db.backupDao(), CallStorage(phone.root), trackingStore, auth, client,
+            { mode, _ -> enqueued += mode }, { problems += it }, { _, _ -> null }, { null }, { 7 }, { now },
+            freeSpace = { reserve + audioSize * 2 - 1 },
+        )
+        tightRestore.start(tightRestore.check())
+        // Spomalíme stahování audia, aby běželo souběžně a ověřilo sdílené reservedBytes.
+        drive.intercept = { req ->
+            if (req.url.queryParameter("alt") == "media" && isAudio(req.url.encodedPath)) Thread.sleep(80)
+            null
+        }
+        assertEquals(Outcome.DONE, tightRestore.run())
+        assertEquals("V telefonu není dost místa, nahrávky se neobnovily všechny", store.current().restoreProblem)
+        assertTrue("restoreLeft nesmí skákat zpět nahoru: $leftHistory", leftHistory.zipWithNext().all { (a, b) -> b <= a })
+        phone.db.close()
     }
 }
