@@ -147,17 +147,17 @@ class BackupViewModel(
         restore.start(found)
     }
 
-    fun stopRestoring() = attempt { restore.stop() }
+    fun stopRestoring() = attempt(exclusive = false) { restore.stop() }
 
     private suspend fun moveTo(result: SignIn.Granted) =
         processor.chooseFolder(result.token, result.pickedId ?: throw ServiceException.Rejected("Složka se nevybrala, záloha zůstává, kde byla"))
 
-    fun setEnabled(on: Boolean) = attempt { processor.setEnabled(on) }
-    fun setWifiOnly(on: Boolean) = attempt {
+    fun setEnabled(on: Boolean) = attempt(exclusive = false) { processor.setEnabled(on) }
+    fun setWifiOnly(on: Boolean) = attempt(exclusive = false) {
         processor.setWifiOnly(on)
         restore.networkChanged()
     }
-    fun setIncludeText(on: Boolean) = attempt { processor.setIncludeText(on) }
+    fun setIncludeText(on: Boolean) = attempt(exclusive = false) { processor.setIncludeText(on) }
     fun retry() = attempt { processor.retry() }
     fun disconnect() = attempt {
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -168,10 +168,11 @@ class BackupViewModel(
         }
     }
 
-    private fun attempt(block: suspend () -> Unit): kotlinx.coroutines.Job? {
-        if (busy.value) return null
+    /** [exclusive]: přihlášení, kontrola a odpojení se nesmí potkat. Přepínače fungují i během nich, vypnutí nesmí nic zdržet. */
+    private fun attempt(exclusive: Boolean = true, block: suspend () -> Unit): kotlinx.coroutines.Job? {
+        if (exclusive && busy.value) return null
         return viewModelScope.launch {
-            busy.value = true
+            if (exclusive) busy.value = true
             error.value = null
             nothingMissing.value = false
             try {
@@ -184,7 +185,7 @@ class BackupViewModel(
             } catch (e: Exception) {
                 error.value = "Nepodařilo se to (${e.javaClass.simpleName})"
             } finally {
-                busy.value = false
+                if (exclusive) busy.value = false
             }
         }
     }

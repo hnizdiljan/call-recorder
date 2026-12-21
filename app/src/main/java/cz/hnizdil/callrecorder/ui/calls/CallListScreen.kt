@@ -104,7 +104,7 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
                         Icon(AppIcons.Microphone, if (recording) "Nahrávání zapnuté, nastavit" else "Nahrávání vypnuté, nastavit",
                             tint = if (recording) scheme.onSurfaceVariant else scheme.error)
                     }
-                    IconButton({ searching = true }, round) { Icon(AppIcons.Search, "Hledat v hovorech") }
+                    IconButton({ searching = true }, if (asks) round else Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Search, "Hledat v hovorech") }
                     if (asks) IconButton(onAsk, Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Spark, "Zeptat se na hovory", tint = scheme.primary) }
                 }
             }

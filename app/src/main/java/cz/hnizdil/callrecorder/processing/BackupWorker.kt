@@ -43,7 +43,7 @@ class RestoreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
 private const val MAX_ATTEMPTS = 8
 
-/** Wi-Fi bez internetu podmínku úlohy splní; kratší čekání by telefon budilo pořád dokola. */
+/** Síť vypadla uprostřed úlohy; kratší čekání by na nespolehlivé Wi-Fi telefon budilo pořád dokola. */
 private const val WIFI_RETRY_S = 600L
 
 /** Omezení platí i při změně výchozí sítě uvnitř jedné úlohy. */
@@ -95,6 +95,14 @@ private suspend fun CoroutineWorker.driveWork(
     return ListenableWorker.Result.success()
 }
 
+/** Neměřená Wi-Fi s ověřeným internetem, i když přes ni běží VPN (ta se jinak v požadavku na síť vynechává). */
+fun freeWifi(): NetworkRequest = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    .build()
+
 /** Plánuje úlohu, která pracuje s Diskem; pod jedním jménem [name] běží vždy jen jedna. */
 inline fun <reified W : CoroutineWorker> driveScheduler(context: Context, name: String, delaySeconds: Long = 0) = object : BackupScheduler {
     override fun cancel() {
@@ -104,10 +112,7 @@ inline fun <reified W : CoroutineWorker> driveScheduler(context: Context, name: 
     override fun enqueue(mode: BackupStart, wifiOnly: Boolean) {
         val constraints = Constraints.Builder().apply {
             if (wifiOnly) {
-                val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED).build()
-                setRequiredNetworkRequest(wifi, NetworkType.UNMETERED)
+                setRequiredNetworkRequest(freeWifi(), NetworkType.UNMETERED)
             } else setRequiredNetworkType(NetworkType.CONNECTED)
         }.build()
         val request = OneTimeWorkRequestBuilder<W>()

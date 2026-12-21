@@ -280,6 +280,17 @@ class BackupProcessorTest {
         assertFalse(store.current().wifiOnly)
     }
 
+    /** Zrušená úloha už frontu neuklidí; hovor by napořád „čekal na odeslání“ a rozběhnutý by blokoval úklid nahrávek. */
+    @Test
+    fun turningOffClearsWaitingCalls() = runBlocking {
+        val waiting = insertCall()
+        val interrupted = insertCall(minute = 27)
+        db.backupDao().queue(waiting); db.backupDao().queue(interrupted); db.backupDao().markRunning(interrupted)
+        processor.setEnabled(false)
+        assertEquals(StepStatus.NONE to null, status(waiting))
+        assertEquals(StepStatus.NONE to null, status(interrupted))
+    }
+
     @Test
     fun cancelledRunReturnsToQueue() = runBlocking {
         val id = insertCall()

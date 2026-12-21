@@ -147,6 +147,8 @@ class BackupProcessor(
             store.update { it.copy(dataSaved = true) }
         } else {
             scheduler.cancel()
+            // Zrušená úloha po sobě frontu neuklidí. Hovor, který se právě dokončil, se po zapnutí jen znovu ověří.
+            backups.clearQueue()
             notifier.showBackupProblem(null)
         }
     }
