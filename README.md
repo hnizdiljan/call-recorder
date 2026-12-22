@@ -1,5 +1,7 @@
 <div align="center">
 
+**Čeština** · [English](README.en.md) · [Polski](README.pl.md)
+
 <img src="docs/obrazky/ikona.svg" width="112" alt="Ikona Call Recorder">
 
 # Call Recorder
@@ -12,8 +14,6 @@
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-555)](LICENSE)
 
 [Stažení](#stažení) · [Co umí](#co-umí) · [Kolik to stojí](#kolik-to-stojí) · [Soukromí](#soukromí) · [Omezení](#omezení)
-
-*An Android app that records phone calls and turns them into transcripts, summaries and tasks. The app and its documentation are in Czech.*
 
 </div>
 
@@ -40,6 +40,7 @@ Novou verzi nainstalujete stejně a data zůstanou. Na Google Play aplikace nen�
 
 **Přepis a shrnutí**
 - Přepíše hovor, shrne ho a vypíše úkoly s termíny.
+- Jazyk hovoru pozná sám. Shrnutí a úkoly píše ve vašem jazyku, i když se v hovoru mluví jiným.
 - Zpracování zvolíte: vlastní účet Azure, Google Gemini či OpenAI, nebo [model přímo v telefonu](docs/modely-v-telefonu.md), zdarma a bez internetu.
 - Umí i jen nahrávat, bez přepisu a bez placených služeb.
 
@@ -49,6 +50,8 @@ Novou verzi nainstalujete stejně a data zůstanou. Na Google Play aplikace nen�
 - Ráno připomene domluvené úkoly a schůzky a pomůže je přidat do kalendáře.
 - U neznámého čísla zjistí z přepisu jméno, firmu a další údaje a navrhne nový kontakt.
 - Když vám někdo volá, připomene, o čem jste mluvili naposledy.
+
+Aplikace je v češtině, angličtině a polštině. Jazyk se řídí telefonem a změníte ho v **Nastavení → Jazyk**.
 
 ## Kolik to stojí
 
