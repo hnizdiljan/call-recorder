@@ -260,7 +260,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     }
     switching?.let { s ->
         ConfirmDialog(
-            "Přepnout na ${s.service}?", "Hned se tam pošlou i čekající hovory (${s.waiting}). ${s.price}", "Přepnout",
+            "Přepnout na ${s.service}?", "Pošlou se tam i čekající hovory (${s.waiting}). ${s.price}", "Přepnout",
             onDismiss = { switching = null }, danger = false,
         ) { switching = null; scope.launch { store.update(s.change) } }
     }
@@ -319,6 +319,7 @@ private fun OlderCalls(container: AppContainer) {
         scope.launch {
             message = when (val count = container.processMissing()) {
                 null -> if (container.azureStore.current().transcribesLocally) "Nejdřív stáhněte model." else "Nejdřív připojte Azure."
+                0 -> "Zbylé hovory čekají na připojení ke službě, která je přepíše."
                 else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. " + olderCallsWhen(container.azureStore.current())
             }
             busy = false

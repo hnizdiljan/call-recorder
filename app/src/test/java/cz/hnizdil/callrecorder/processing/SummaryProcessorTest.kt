@@ -178,6 +178,19 @@ class SummaryProcessorTest {
         assertEquals(Account.OPENAI, azure.current().rejectedKey)
     }
 
+    /** Bez kreditu by každý další hovor odešel zbytečně a ohlásil stejnou chybu; klíč ale platí. */
+    @Test
+    fun noAccessStopsTheQueueButNotTheKey() = runTest {
+        summarizeByOpenAi()
+        val id = insertCall(); val waiting = insertCall()
+        summaries.setStatus(waiting, StepStatus.QUEUED, null)
+        answer = { throw ServiceException.NoAccess("Na účtu OpenAI došel kredit") }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(StepStatus.FAILED to "Na účtu OpenAI došel kredit", call(waiting).let { it.summaryStatus to it.summaryError })
+        assertEquals(1, failures.size)
+        assertNull(azure.current().rejectedKey)
+    }
+
     @Test
     fun badKeyLeavesManualSummaryInPhoneAlone() = runTest {
         summarizeInPhone(); azure.update { it.copy(summaryService = SummaryService.AZURE) }

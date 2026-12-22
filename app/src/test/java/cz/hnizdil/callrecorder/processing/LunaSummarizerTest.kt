@@ -28,6 +28,7 @@ class LunaSummarizerTest {
     private val request = SummaryRequest(
         CallDirection.INCOMING, "Osobní Kontakt", "Jan H", ZonedDateTime.of(2026, 12, 21, 9, 0, 0, 0, ZoneId.of("Europe/Prague")),
         listOf(false to "Zavolám zítra.", true to "Dobře."), vocabulary = listOf("Acme"),
+        doneTasks = listOf(SummaryTask("Zavolat Osobnímu Kontaktu", TaskOwner.ME, null, null)),
     )
     private lateinit var sent: Request
 
@@ -65,7 +66,8 @@ class LunaSummarizerTest {
     @Test
     fun explainsWhatWentWrong() {
         assertEquals("Klíč k OpenAI neplatí", fails<ServiceException.BadKey>(401, "{}"))
-        assertEquals("Na účtu OpenAI došel kredit", fails<ServiceException.Rejected>(429, """{"error":{"code":"insufficient_quota"}}"""))
+        assertEquals("Na účtu OpenAI došel kredit", fails<ServiceException.NoAccess>(429, """{"error":{"code":"insufficient_quota"}}"""))
+        assertEquals("Účet OpenAI nemá přístup k modelu GPT-6 Luna", fails<ServiceException.NoAccess>(403, """{"error":{"code":"model_not_found"}}"""))
         assertEquals("OpenAI teď neodpovídá (429)", fails<ServiceException.Temporary>(429, "{}"))
         assertEquals("Hovor je na shrnutí příliš dlouhý", fails<ServiceException.Rejected>(400, """{"error":{"code":"context_length_exceeded"}}"""))
         assertEquals("Hovor je na shrnutí příliš dlouhý", fails<ServiceException.Rejected>(200, reply("{", "incomplete", ""","incomplete_details":{"reason":"max_output_tokens"}""")))

@@ -405,6 +405,22 @@ class DirectAudioTest {
         }
     }
 
+    /** Zbytek hovoru už se nenahraje, uživatel to má vědět hned, ne až zavěsí. */
+    @Test
+    fun cutIsReportedDuringTheCallButHangingUpIsNot() {
+        val cuts = Semaphore(0)
+        fun capture() = DirectCapture(onCut = { cuts.release() }) { endpoint }
+        helper(dies = true)
+        val cut = capture().apply { start(File(tmp.root, "cut")) }
+        assertTrue(cuts.tryAcquire(10, TimeUnit.SECONDS))
+        cut.stop()
+        helper()
+        val whole = capture().apply { start(File(tmp.root, "whole")) }
+        assertTrue(sent.tryAcquire(2, 10, TimeUnit.SECONDS))
+        whole.stop()
+        assertFalse(cuts.tryAcquire(200, TimeUnit.MILLISECONDS))
+    }
+
     /** Bez mikrofonu není čím nahradit záznam, který se na vytíženém telefonu jen pomalu zavírá. */
     @Test
     fun slowCloseKeepsTheOnlyRecording() {

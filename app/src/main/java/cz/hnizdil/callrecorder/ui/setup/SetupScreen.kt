@@ -71,7 +71,7 @@ fun SetupScreen(onBack: () -> Unit) {
     val directRuns by DirectCallService.running.collectAsStateWithLifecycle()
     LaunchedEffect(directRuns) { status = checker.check() }
     fun refresh() {
-        DirectCallService.ensureStarted(context.applicationContext as CallRecorderApp)
+        DirectCallService.recheck(context.applicationContext as CallRecorderApp)
         status = checker.check()
         CallRecorderAccessibilityService.instance?.refreshRegistration()
     }
@@ -124,7 +124,9 @@ fun SetupScreen(onBack: () -> Unit) {
         if (status.done.isNotEmpty()) SectionTitle("Hotovo")
         SetupItem.entries.filter { it in status.done }.forEach { item ->
             if (item == SetupItem.ACCESSIBILITY && status.directOnly) SettingRow(
-                "Přímý záznam hovoru", if (directRuns) "Nahrává hovory místo služby usnadnění." else "Zastupuje službu usnadnění, teď ale neběží.", icon = null,
+                "Přímý záznam hovoru", (if (directRuns) "Nahrává běžné hovory místo služby usnadnění." else "Zastupuje službu usnadnění, teď ale neběží.") +
+                    " Když ji zapnete, nahrají se i hovory z aplikací a mikrofon bude záložní.",
+                icon = null, onClick = { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 trailing = {
                     if (directRuns) Icon(AppIcons.Done, "Běží", tint = MaterialTheme.colorScheme.primary)
                     else Icon(AppIcons.Warning, "Neběží", tint = MaterialTheme.colorScheme.error)

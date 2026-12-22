@@ -38,6 +38,7 @@ import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.PhoneCheck
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
+import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.EDGE
@@ -67,6 +68,7 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
     val askAutoStart by direct.askAutoStart.collectAsStateWithLifecycle()
     // Služba usnadnění ukáže číselnici na kód a nahrává i mikrofonem; bez ní se kód píše do upozornění a záloha není.
     var hasBackup by remember { mutableStateOf(true) }
+    val recordsAlone by DirectCallService.running.collectAsStateWithLifecycle()
     var canEnterCode by remember { mutableStateOf(true) }
     var pairingExpires by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf(direct.checkPhone()) }
@@ -85,7 +87,7 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
         if (failed != null) Text(failed.message, Modifier.padding(horizontal = EDGE, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         when (state) {
             DirectState.Unknown -> Unit
-            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, hasBackup, direct::setAutoStart, direct::start, direct::turnOff)
+            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, hasBackup, recordsAlone, direct::setAutoStart, direct::start, direct::turnOff)
             DirectState.Starting -> Explanation("Spouštím…")
             DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, hasBackup, direct::cancel)
             else -> if (!canEnterCode && (!direct.isSetUp || failed?.needsPairing == true)) {
@@ -120,7 +122,7 @@ private fun AutoStartDialog(onTurnOn: () -> Unit, onDecline: () -> Unit) = Alert
 
 @Composable
 private fun Running(
-    context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean, hasBackup: Boolean,
+    context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean, hasBackup: Boolean, recordsAlone: Boolean,
     onAutoStart: (Boolean) -> Unit, onStart: () -> Unit, onTurnOff: () -> Unit,
 ) {
     Panel {
@@ -129,7 +131,11 @@ private fun Running(
             Column(Modifier.padding(start = 14.dp)) {
                 Text("Přímý záznam běží", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (hasBackup) "Mikrofon nahrává zároveň jako záloha." else "Čeká na hovor.",
+                    when {
+                        hasBackup -> "Mikrofon nahrává zároveň jako záloha."
+                        recordsAlone -> "Běžné hovory se nahrávají samy."
+                        else -> "Hovory se zatím nenahrávají. Zapněte nahrávání a v oprávněních povolte stav telefonu."
+                    },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

@@ -230,7 +230,8 @@ class AppContainer(val context: Context) {
         )
     }
     val callMonitor = CallMonitor()
-    val directAudio by lazy { DirectCapture(endpoint = directStore::load) }
+    val directAudio by lazy { directCapture() }
+    fun directCapture(onCut: () -> Unit = {}) = DirectCapture(onCut = onCut, endpoint = directStore::load)
 
     /** Zruší čekající i běžící práci na hovoru, který uživatel maže. */
     fun cancelWork(callId: Long) {
@@ -296,14 +297,13 @@ class AppContainer(val context: Context) {
         }
     }
 
-    /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure nebo bez modelu. */
+    /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null, když je nemá kdo přepsat ani shrnout. */
     suspend fun processMissing(): Int? = withContext(NonCancellable) {
         val settings = azureStore.current()
-        when {
-            settings.transcribesLocally && !modelStore.isReady(settings.localModel) -> null
-            !settings.transcribesLocally && !settings.isConfigured -> null
-            else -> transcription.requestMissing() + if (settings.canSummarize(modelStore::isReady)) summaries.requestMissing() else 0
-        }
+        val transcribes = if (settings.transcribesLocally) modelStore.isReady(settings.localModel) else settings.isConfigured
+        val summarizes = settings.canSummarize(modelStore::isReady)
+        if (!transcribes && !summarizes) null
+        else (if (transcribes) transcription.requestMissing() else 0) + if (summarizes) summaries.requestMissing() else 0
     }
 
     /** Převezme připojení k Azure přenesené z počítače, pokud nějaké čeká, a výsledek nechá skriptu v souboru. */

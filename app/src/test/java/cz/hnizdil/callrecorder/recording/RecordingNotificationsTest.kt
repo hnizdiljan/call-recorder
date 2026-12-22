@@ -28,7 +28,7 @@ class RecordingNotificationsTest {
         assertEquals(2, shown().size)
         notifications.clearDirectUnavailable()
         assertEquals("Opište párovací kód", shown().single().extras.getCharSequence(Notification.EXTRA_TITLE))
-        assertEquals(Notification.VISIBILITY_SECRET, notifications.monitor().visibility)
+        assertEquals(Notification.VISIBILITY_SECRET, notifications.monitor(DirectWatch.READY).visibility)
     }
 
     private fun shown() = manager.activeNotifications.map { it.notification }

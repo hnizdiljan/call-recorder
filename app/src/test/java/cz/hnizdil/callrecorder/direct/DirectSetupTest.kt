@@ -100,6 +100,17 @@ class DirectSetupTest {
         assertTrue(phone.command.contains(DirectHelper::class.java.name))
     }
 
+    /** Jedno zaváhání pomocníka nesmí zastavit nahrávání. */
+    @Test
+    fun oneMissedAnswerDoesNotStopTheHelper() = runBlocking {
+        store.save(DirectEndpoint(1, ByteArray(32)))
+        val answers = ArrayDeque(listOf(true, false, true, false, false))
+        val setup = DirectSetup(store, Phone(), notifier, CoroutineScope(Dispatchers.Default), { "" }, auto, switch, ping = { answers.removeFirst() }, settleMs = 0)
+        setup.refresh(); assertEquals(DirectState.Running, setup.state.value)
+        setup.refresh(); assertEquals(DirectState.Running, setup.state.value)
+        setup.refresh(); assertEquals(DirectState.Off, setup.state.value)
+    }
+
     /** Číselnice je nad všemi aplikacemi, opuštěné párování ji tam nesmí nechat. */
     @Test
     fun abandonedPairingEnds() = runBlocking {

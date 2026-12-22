@@ -56,6 +56,18 @@ class SummaryDaoTest {
         assertEquals(StepStatus.NONE, calls.getById(id)!!.summaryStatus)
     }
 
+    /** Před přepnutím na placenou službu se počítají i hovory, které na přepis teprve čekají. */
+    @Test
+    fun waitingCountsCallsStillBeingTranscribed() = runTest {
+        val queued = insertCall()
+        assertEquals(1, dao.countWaiting())
+        val transcribing = insertCall()
+        calls.update(calls.getById(transcribing)!!.copy(transcriptStatus = StepStatus.QUEUED, summaryStatus = StepStatus.NONE))
+        assertEquals(2, dao.countWaiting())
+        calls.update(calls.getById(queued)!!.copy(localOnly = true))
+        assertEquals(1, dao.countWaiting())
+    }
+
     @Test
     fun replaceSavesEverything() = runTest {
         val id = insertCall()

@@ -125,7 +125,9 @@ fun olderCallsCost(s: AzureSettings): String? {
     if (s.transcribesLocally) {
         return if (s.summarizesInCloud) "Přepis v telefonu je zdarma. Text přepisu se pošle do ${s.summaryService.label}. ${summaryCost(s)}" else null
     }
-    if (!s.isConfigured) return null
+    if (!s.isConfigured) {
+        return if (s.summarizesInCloud) "Bez připojení k Azure se doplní jen shrnutí hotových přepisů. Text se pošle do ${s.summaryService.label}. ${summaryCost(s)}" else null
+    }
     val summary = when {
         s.summaryService == SummaryService.OPENAI && s.summarizesInCloud -> "Text přepisu se pošle do OpenAI. ${summaryCost(s)}"
         s.summarizesInCloud -> summaryCost(s)

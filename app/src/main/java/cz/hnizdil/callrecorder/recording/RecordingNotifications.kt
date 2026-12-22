@@ -93,14 +93,30 @@ class RecordingNotifications(
     )
 
     /** Trvalé upozornění, bez kterého by Android sledování hovorů bez služby usnadnění ukončil. */
-    fun monitor(): Notification = Notification.Builder(context, CHANNEL_RECORDING)
-        .setSmallIcon(R.drawable.ic_stat_mic)
-        .setContentTitle("Přímý záznam hovorů je připravený")
-        .setContentText("Čeká na hovor, nic teď nenahrává.")
-        .setContentIntent(openPage(SettingsPage.DIRECT))
-        .setVisibility(Notification.VISIBILITY_SECRET)
-        .setOngoing(true)
-        .build()
+    fun monitor(watch: DirectWatch?): Notification {
+        val (title, text) = when (watch) {
+            DirectWatch.READY -> "Přímý záznam je zapnutý" to "Běžné hovory se nahrávají samy."
+            DirectWatch.PAIRING -> "Zprovozňuje se přímý záznam" to "Dokončete párování v nastavení telefonu."
+            else -> "Přímý záznam se spouští" to "Může čekat na Wi-Fi, kde už běžel. Do té doby se hovory nenahrávají."
+        }
+        return Notification.Builder(context, CHANNEL_RECORDING)
+            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openPage(SettingsPage.DIRECT))
+            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setOngoing(true)
+            .build()
+    }
+
+    fun update(watch: DirectWatch) = manager.notify(ID_MONITOR, monitor(watch))
+
+    fun showAccessibilityOff() = manager.notify(
+        ID_ACCESSIBILITY,
+        alert("Služba usnadnění je vypnutá", "Nahrávají se jen běžné hovory přímým záznamem. Hovory z aplikací a záloha mikrofonem čekají, až ji znovu zapnete.", openPage(SettingsPage.PHONE)),
+    )
+
+    fun clearAccessibilityOff() = manager.cancel(ID_ACCESSIBILITY)
 
     /** Bez služby usnadnění není čím přímý záznam zastoupit. */
     fun showDirectUnavailable() = manager.notify(
@@ -287,6 +303,7 @@ class RecordingNotifications(
         private const val ID_OVERVIEW = 6
         private const val ID_UNAVAILABLE = 7
         const val ID_MONITOR = 8
+        private const val ID_ACCESSIBILITY = 9
         private const val ID_SILENT_BASE = 1000
         private const val ID_TRANSCRIPT_BASE = 1_000_000
     }

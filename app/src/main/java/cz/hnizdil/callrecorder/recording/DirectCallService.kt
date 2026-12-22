@@ -18,8 +18,10 @@ import cz.hnizdil.callrecorder.direct.whileRunning
 import cz.hnizdil.callrecorder.local.AiClient
 import cz.hnizdil.callrecorder.logErrors
 import cz.hnizdil.callrecorder.ui.setup.accessibilityConfigured
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -29,10 +31,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Nahrává běžné telefonní hovory jen přímým záznamem, když je služba usnadnění vypnutá (třeba kvůli Pokročilé ochraně).
@@ -69,36 +75,42 @@ class DirectCallService : Service() {
             states.trySend(state)
         }
     }
-    private var starting = false
+    private var listens = false
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (runCatching { startForeground(RecordingNotifications.ID_MONITOR, container.notifications.monitor()) }.isFailure) {
+        if (runCatching { startForeground(RecordingNotifications.ID_MONITOR, container.notifications.monitor(watch.value)) }.isFailure) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!starting && instance !== this) {
-            starting = true
-            scope.launch(Dispatchers.Main) {
-                // Po obnovení systémem se o pomocníkovi ještě nic neví.
-                if (container.direct.state.value == DirectState.Unknown) runCatching { container.direct.refresh() }
-                val enabled = runCatching { container.settingsStore.current().enabled }.getOrDefault(false)
-                if (enabled && container.direct.state.value == DirectState.Running && eligible(this@DirectCallService)) listen() else stopSelf()
-                starting = false
+        if (instance === this) return START_STICKY
+        instance = this
+        scope.launch(Dispatchers.Main) {
+            // O ukončení rozhoduje [observe], počká totiž na konec hovoru.
+            watch.collect { now ->
+                if (now == null || now == DirectWatch.OFF) return@collect
+                container.notifications.update(now)
+                if (now != DirectWatch.PAIRING && !listens) listens = listen()
+                mutableRunning.value = listens && now == DirectWatch.READY
             }
         }
         return START_STICKY
     }
 
-    private fun listen() {
+    /** false, když sledovat hovory nejde. */
+    private fun listen(): Boolean {
         val notifications = container.notifications
         controller = CallSessionController(
             onRecording = { AiClient.callActive.value = it },
             settings = container.settingsStore,
             dao = container.callDao,
             storage = container.storage,
-            capture = DirectOnlyCapture(container.directAudio),
+            capture = DirectOnlyCapture(
+                container.directCapture {
+                    notifications.showFailure("Přímý záznam během hovoru skončil. Zbytek hovoru se nenahrává.", saved = true)
+                },
+            ),
             speaker = { false },
             notifier = notifications,
             finalizer = container.finalizeScheduler,
@@ -111,11 +123,8 @@ class DirectCallService : Service() {
             phone.registerTelephonyCallback(mainExecutor, callback)
         } catch (_: SecurityException) {
             unregisterReceiver(numbers)
-            return stopSelf()
+            return false
         }
-        instance = this
-        mutableRunning.value = true
-        notifications.clearDirectUnavailable()
         scope.launch {
             container.callMonitor.listen(states, controller::recoverOrphans) { state ->
                 controller.onCallState(state)
@@ -132,16 +141,19 @@ class DirectCallService : Service() {
         scope.launch {
             usbChanges(this@DirectCallService).whileRunning(container.direct.state).collect { runCatching { container.direct.refresh() } }
         }
+        return true
     }
 
     fun discardCurrent() {
-        scope.launch { controller.discardCurrent() }
+        if (listens) scope.launch { controller.discardCurrent() }
     }
 
     override fun onDestroy() {
         if (instance === this) {
             instance = null
             mutableRunning.value = false
+        }
+        if (listens) {
             phone.unregisterTelephonyCallback(callback)
             unregisterReceiver(numbers)
         }
@@ -155,48 +167,89 @@ class DirectCallService : Service() {
         private const val CHECK_MS = 15 * 60_000L
         /** Za tu dobu se pomocník na domácí Wi-Fi stihne po restartu spustit sám. */
         private const val ALONE_MS = 60_000L
+        private const val STOP_MS = 5_000L
 
         private val mutableRunning = MutableStateFlow(false)
+        /** Služba běží, zná stav telefonu a pomocník je připravený: další hovor se nahraje. */
         val running: StateFlow<Boolean> = mutableRunning
+        private val watch = MutableStateFlow<DirectWatch?>(null)
         @Volatile var instance: DirectCallService? = null
             private set
 
-        /** Se zapnutou službou usnadnění nahrává ona, i mikrofonem jako zálohou. */
-        private fun eligible(context: Context) = CallRecorderAccessibilityService.instance == null && !context.accessibilityConfigured() &&
-            context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        /** Co se o telefonu zjišťuje jen na vyžádání; [attempt] vynutí nový pokus o spuštění služby. */
+        private data class Phone(val accessibility: Boolean, val allowed: Boolean, val attempt: Int = 0)
+        private val phoneState = MutableStateFlow<Phone?>(null)
 
-        /** Drží službu zapnutou, dokud pomocník běží a nahrávání je zapnuté; volá se jednou při startu procesu. */
+        /** Po změně služby usnadnění nebo oprávnění a při návratu do aplikace. */
+        fun recheck(app: CallRecorderApp) {
+            val accessibility = CallRecorderAccessibilityService.instance != null || app.accessibilityConfigured()
+            val allowed = app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+            phoneState.update {
+                val denied = watch.value.let { w -> w != null && w != DirectWatch.OFF } && instance == null
+                Phone(accessibility, allowed, (it?.attempt ?: 0) + if (denied) 1 else 0)
+            }
+        }
+
+        /** Drží službu zapnutou, dokud je k čemu; volá se jednou při startu procesu. */
         fun observe(app: CallRecorderApp) {
             val c = app.container
+            recheck(app)
             c.appScope.launch(Dispatchers.IO) {
-                combine(c.direct.state, c.settingsStore.settings.map { it.enabled }.distinctUntilChanged(), ::Pair).collectLatest { (state, enabled) ->
-                    if (enabled && state == DirectState.Running) return@collectLatest ensureStarted(app)
-                    if (enabled && state != DirectState.Off && state !is DirectState.Failed) return@collectLatest
-                    // Rozběhnutý hovor se dokončí; zaváhání pomocníka při kontrole ho nesmí useknout.
-                    AiClient.callActive.first { !it }
-                    app.stopService(Intent(app, DirectCallService::class.java))
-                    if (!enabled || !c.direct.isSetUp || !eligible(app)) return@collectLatest c.notifications.clearDirectUnavailable()
-                    if (state == DirectState.Off) c.appScope.launch(Dispatchers.IO) { runCatching { c.direct.startAlone() } }
-                    if (c.direct.autoStart.value == AutoStart.ON) delay(ALONE_MS)
+                var warned = false
+                combine(
+                    c.direct.state, c.settingsStore.settings.map { it.enabled }.distinctUntilChanged(), phoneState.filterNotNull(), c.direct.autoStart, c.direct.startsAlone,
+                ) { helper, enabled, phone, auto, starting ->
+                    DirectConditions(helper, enabled, phone.accessibility, phone.allowed, c.direct.isSetUp, auto == AutoStart.ON, starting) to phone.attempt
+                }.distinctUntilChanged().collectLatest { (now, _) ->
+                    val next = now.watch ?: return@collectLatest
+                    if (next == DirectWatch.OFF) {
+                        // Rozběhnutý hovor se dokončí.
+                        AiClient.callActive.first { !it }
+                        watch.value = next
+                        // Až do konce: služba, která teprve končí, by se při rychlém návratu považovala za běžící.
+                        withContext(NonCancellable) {
+                            app.stopService(Intent(app, DirectCallService::class.java))
+                            withTimeoutOrNull(STOP_MS) { while (instance != null) delay(50) }
+                        }
+                    } else {
+                        watch.value = next
+                        if (instance == null && !start(app)) return@collectLatest c.notifications.showDirectUnavailable()
+                        // V [appScope]: změny stavu, které spouštění samo dělá, by ho jinak zrušily.
+                        if (next == DirectWatch.WAITING && now.helper == DirectState.Off) c.appScope.launch(Dispatchers.IO) { runCatching { c.direct.startAlone() } }
+                    }
+                    if (!now.recordsNothing) {
+                        if (next == DirectWatch.READY || next == DirectWatch.OFF) {
+                            warned = false
+                            c.notifications.clearDirectUnavailable()
+                        }
+                        return@collectLatest
+                    }
+                    if (warned) return@collectLatest
+                    if (next == DirectWatch.WAITING) delay(ALONE_MS)
+                    warned = true
                     c.notifications.showDirectUnavailable()
                 }
             }
             c.appScope.launch(Dispatchers.IO) {
-                if (!c.direct.isSetUp || app.accessibilityConfigured()) return@launch
+                if (!c.direct.isSetUp || phoneState.value?.accessibility == true) return@launch
                 runCatching { c.direct.recover() }
                 runCatching { c.direct.refresh() }
             }
+            c.appScope.launch(Dispatchers.IO) { phoneState.filterNotNull().map { it.accessibility }.distinctUntilChanged().collect { warnAboutAccessibility(app, it) } }
         }
 
-        fun ensureStarted(app: CallRecorderApp) {
-            val c = app.container
-            c.appScope.launch(Dispatchers.IO) {
-                if (instance != null || !c.direct.isSetUp || c.direct.state.value != DirectState.Running || !eligible(app)) return@launch
-                if (!runCatching { c.settingsStore.current().enabled }.getOrDefault(false)) return@launch
-                // Na pozadí to Android dovolí jen aplikaci s baterií bez omezení.
-                runCatching { app.startForegroundService(Intent(app, DirectCallService::class.java)) }
-                    .onFailure { c.notifications.showDirectUnavailable() }
+        /** Když služba usnadnění zmizí (vypne ji třeba Pokročilá ochrana), přímý záznam ji zastoupí jen zčásti; řekne se to jednou. */
+        private fun warnAboutAccessibility(app: CallRecorderApp, on: Boolean) {
+            val seen = File(app.noBackupFilesDir, "accessibility")
+            if (on) {
+                runCatching { seen.createNewFile() }
+            } else if (seen.delete() && app.container.direct.isSetUp) {
+                app.container.notifications.clearDirect()
+                app.container.notifications.showAccessibilityOff()
             }
         }
+
+        /** Na pozadí to Android dovolí jen aplikaci s baterií bez omezení. */
+        private fun start(app: CallRecorderApp) = runCatching { app.startForegroundService(Intent(app, DirectCallService::class.java)) }.isSuccess
     }
 }

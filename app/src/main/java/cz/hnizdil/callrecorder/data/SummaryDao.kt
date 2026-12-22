@@ -128,8 +128,8 @@ interface SummaryDao {
     @Query("UPDATE calls SET summaryStatus = :status, summaryError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
 
-    /** Kolik čekajících hovorů by po přepnutí na placenou službu hned odešlo. */
-    @Query("SELECT COUNT(*) FROM calls WHERE summaryStatus = 'QUEUED' AND transcriptStatus = 'DONE' AND NOT localOnly")
+    /** Kolik čekajících hovorů by po přepnutí shrnula nová služba; i ty, které se teprve přepisují. */
+    @Query("SELECT COUNT(*) FROM calls WHERE NOT localOnly AND (transcriptStatus IN ('QUEUED', 'RUNNING') OR summaryStatus = 'QUEUED' AND transcriptStatus = 'DONE')")
     suspend fun countWaiting(): Int
 
     /** Služba odmítla klíč, další čekající hovor by dopadl stejně. Na shrnutí už záloha nečeká, přepis se doplní bez něj. */

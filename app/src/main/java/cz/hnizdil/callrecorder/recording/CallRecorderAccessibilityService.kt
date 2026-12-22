@@ -71,6 +71,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         // Hovor, který zrovna nahrává, dokončí; tahle služba na to počká a zbytek nahraje sama.
         stopService(Intent(this, DirectCallService::class.java))
         container.notifications.clearDirectUnavailable()
+        container.notifications.clearAccessibilityOff()
         notifications = RecordingNotifications(this, this, isAppLocked = container::isAppLocked)
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
@@ -109,6 +110,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         registerReceiver(numbers, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
         setWindowEventsEnabled(false)
         instance = this
+        DirectCallService.recheck(application as CallRecorderApp)
         scope.launch { container.callMonitor.listen(callStates, controller::recoverOrphans, controller::onCallState) }
         scope.launch {
             // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
@@ -280,7 +282,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         if (::notifications.isInitialized) runCatching { notifications.hideRecording() }
         // Rozdělanou nahrávku dokončí [CallMonitor] na pozadí; hlavní vlákno by na něj čekalo i sekundy.
         scope.cancel()
-        DirectCallService.ensureStarted(application as CallRecorderApp)
+        DirectCallService.recheck(application as CallRecorderApp)
         super.onDestroy()
     }
 

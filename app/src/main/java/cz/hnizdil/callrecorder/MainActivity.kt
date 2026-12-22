@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Z popředí Android spuštění služby dovolí vždy; z pozadí jen s baterií bez omezení.
-        DirectCallService.ensureStarted(application as CallRecorderApp)
+        DirectCallService.recheck(application as CallRecorderApp)
         // Přenos připojení z počítače (infra/pair-phone.ps1) jde jen do ladicí verze.
         if (!BuildConfig.DEBUG) return
         val container = (application as CallRecorderApp).container

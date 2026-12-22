@@ -30,8 +30,9 @@ class OpenAiChat(private val http: ServiceHttp, private val baseUrl: String = "h
         if (reply.code != 200) throw when {
             // Vyčerpaný kredit hlásí OpenAI stejně jako přetížení, čekání ale nepomůže.
             reply.code == 429 && ("insufficient_quota" in reply.text || "credit_balance_exhausted" in reply.text) ->
-                ServiceException.Rejected("Na účtu OpenAI došel kredit")
-            reply.code == 404 -> ServiceException.Rejected("Účet OpenAI nemá přístup k modelu GPT-6 Luna")
+                ServiceException.NoAccess("Na účtu OpenAI došel kredit")
+            // Klíč platí, jen nesmí k modelu; hláška o neplatném klíči by vedla k jeho zbytečné výměně.
+            reply.code == 403 || reply.code == 404 -> ServiceException.NoAccess("Účet OpenAI nemá přístup k modelu GPT-6 Luna")
             reply.code == 400 && "context_length_exceeded" in reply.text -> ServiceException.Rejected(errors.tooLong)
             else -> http.failure(Service.OPENAI, reply.code)
         }
@@ -75,7 +76,10 @@ class OpenAiChat(private val http: ServiceHttp, private val baseUrl: String = "h
     }
 }
 
-/** Shrnutí modelem GPT-6 Luna. Jméno ani číslo z kontaktů se k přepisu nepřidává, OpenAI je k práci nepotřebuje. */
+/**
+ * Shrnutí modelem GPT-6 Luna. Jméno ani číslo z kontaktů se k přepisu nepřidává, OpenAI je k práci nepotřebuje.
+ * Hotové úkoly taky ne: jméno do nich mohlo napsat dřívější shrnutí od Azure.
+ */
 class LunaSummarizer(http: ServiceHttp, baseUrl: String = "https://api.openai.com") : ChatSummarizer(
     OpenAiChat(http, baseUrl),
     ChatErrors(
@@ -84,7 +88,7 @@ class LunaSummarizer(http: ServiceHttp, baseUrl: String = "https://api.openai.co
     ),
 ) {
     override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary =
-        super.summarize(request.copy(otherParty = null), azure)
+        super.summarize(request.copy(otherParty = null, doneTasks = emptyList()), azure)
 
     /** Ověří klíč shrnutím jedné věty; vrací popis problému, nebo null. */
     suspend fun check(settings: AzureSettings): String? = try {

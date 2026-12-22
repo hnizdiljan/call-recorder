@@ -28,6 +28,8 @@ sealed class ServiceException(message: String) : Exception(message) {
     class Rejected(message: String) : ServiceException(message)
     /** Klíč neplatí; do opravy by stejně dopadl každý další hovor. */
     class BadKey(message: String) : ServiceException(message)
+    /** Klíč platí, účet ale službu teď nemůže použít (kredit, přístup k modelu); další hovor by dopadl stejně. */
+    class NoAccess(message: String) : ServiceException(message)
     /** Přístup ke Google Disku vypršel nebo ho uživatel odvolal. */
     class SignedOut(message: String = "Přihlaste se znovu ke Google Disku") : ServiceException(message)
     /** V telefonu došlo volné místo; opakování nepomůže. */

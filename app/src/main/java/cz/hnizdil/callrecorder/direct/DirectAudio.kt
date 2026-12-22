@@ -98,6 +98,8 @@ class DirectLink private constructor(private val connection: DirectConnection, v
 class DirectCapture(
     private val transport: DirectTransport = DirectLink.DEFAULT_TRANSPORT,
     private val openWriter: (File) -> WavWriter = { WavWriter(it, DirectProtocol.SAMPLE_RATE, channels = 2) },
+    /** Záznam skončil dřív než hovor; volá se hned. */
+    private val onCut: () -> Unit = {},
     private val endpoint: () -> DirectEndpoint?,
 ) : DirectAudio {
     private class Session(val link: DirectLink, val file: File) {
@@ -116,7 +118,10 @@ class DirectCapture(
         // Krátké zaváhání pomocníka nesmí ukončit záznam celého hovoru.
         link.setTimeout(READ_TIMEOUT_MS)
         val s = Session(link, file)
-        s.thread = thread(name = "call-direct") { receive(s) }
+        s.thread = thread(name = "call-direct") {
+            receive(s)
+            if (s.interrupted && !s.stopping) runCatching(onCut)
+        }
         session = s
         return true
     }
@@ -130,7 +135,8 @@ class DirectCapture(
         // Na vytíženém telefonu se soubor může zavírat déle. Zvuk v něm je; změří se až při zpracování.
         if (s.thread.isAlive) return DirectRecording(s.file, emptyList(), complete = false, cut = s.interrupted)
         val levels = s.meter.levels()
-        if (levels.isEmpty()) { s.file.delete(); return null }
+        // Hovor kratší než vteřina hlasitost nemá, zvuk ano.
+        if (s.file.length() <= WavWriter.HEADER_SIZE) { s.file.delete(); return null }
         return DirectRecording(s.file, levels, complete = !s.interrupted && s.loudest.all { it >= AUDIBLE }, cut = s.interrupted)
     }
 

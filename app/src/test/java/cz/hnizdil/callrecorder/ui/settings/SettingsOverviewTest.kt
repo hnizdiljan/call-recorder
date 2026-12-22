@@ -141,6 +141,8 @@ class SettingsOverviewTest {
         assertTrue("pošle do OpenAI" in inPhonePrivacy(phone, BackupSettings()))
         assertEquals("Přepis v telefonu je zdarma. Text přepisu se pošle do OpenAI. Shrnutí stojí méně než 0,01 USD za hodinu hovoru.", olderCallsCost(phone))
         assertTrue("do OpenAI" in olderCallsCost(luna)!! && "0,05" !in olderCallsCost(luna)!!)
+        val alone = AzureSettings(openAiKey = "k", summaryService = SummaryService.OPENAI)
+        assertTrue("i bez Azure se před placením ptá", "jen shrnutí" in olderCallsCost(alone)!!)
         assertEquals("text se sám nepřesměruje do Azure", SummaryService.NONE, luna.withoutOpenAi().summaryService)
         assertEquals(SummaryService.AZURE, luna.copy(summaryService = SummaryService.AZURE).withoutOpenAi().summaryService)
     }

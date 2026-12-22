@@ -145,6 +145,9 @@ class DirectSetup(
     val state: StateFlow<DirectState> = mutableState
     private var job: Job? = null
     private val aloneLock = Mutex()
+    private val mutableStartsAlone = MutableStateFlow(false)
+    /** Právě se spouští bez uživatele, nebo na to čeká. */
+    val startsAlone: StateFlow<Boolean> = mutableStartsAlone
     /** Serializuje přepínání bezdrátového ladění, recover() i turnOff(), aby si vzájemně nezhasly ladění. */
     private val debuggingLock = Mutex()
     private val recovered = AtomicBoolean(false)
@@ -166,7 +169,9 @@ class DirectSetup(
     /** Zjistí, jestli pomocník běží; rozdělané párování nechá být. */
     suspend fun refresh() {
         if (busy) return
-        val running = withContext(Dispatchers.IO) { store.load()?.let(ping) ?: false }
+        suspend fun answers() = withContext(Dispatchers.IO) { answersNow() }
+        // Běžící pomocník může jednou zaváhat; prohlásit ho za vypnutého by zastavilo nahrávání.
+        val running = answers() || state.value == DirectState.Running && store.isSetUp && run { delay(settleMs); answers() }
         if (!busy && (running || state.value !is DirectState.Failed)) mutableState.value = if (running) DirectState.Running else DirectState.Off
     }
 
@@ -259,11 +264,13 @@ class DirectSetup(
     suspend fun startAlone() {
         if (!mayStartAlone || !aloneLock.tryLock()) return
         try {
+            mutableStartsAlone.value = true
             val waits = ArrayDeque(RETRY_MS)
             // Pomocníka mezitím mohl na nové Wi-Fi spustit uživatel, pak už není na co čekat.
             combine(switch.networks.distinctUntilChanged(), state.map { it == DirectState.Running }.distinctUntilChanged()) { network, runs -> network to runs }
                 .first { (network, runs) -> runs || network != null && auto.knows(network) && tryHere(waits) }
         } finally {
+            mutableStartsAlone.value = false
             aloneLock.unlock()
         }
     }

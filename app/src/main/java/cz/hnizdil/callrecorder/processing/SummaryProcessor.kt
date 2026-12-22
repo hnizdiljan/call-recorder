@@ -241,7 +241,8 @@ class SummaryProcessor(
         } catch (e: ServiceException.Temporary) {
             summaries.setStatus(callId, StepStatus.QUEUED, e.message)
             Outcome.RETRY
-        } catch (e: ServiceException.BadKey) {
+        } catch (e: ServiceException) {
+            if (e !is ServiceException.BadKey && e !is ServiceException.NoAccess) return fail(callId, e.message!!)
             // Odmítnutý byl ještě starý klíč nebo služba, uživatel je mezitím vyměnil; čekající hovory za to nemohou.
             val now = azure.current()
             val service = used?.summaryService ?: now.summaryService
@@ -252,11 +253,9 @@ class SummaryProcessor(
             // Souběžný hovor už stejnou chybu ohlásil. Nejdřív všechny, ať je záloha spuštěná za tímto hovorem vezme taky.
             val first = calls.getById(callId)?.summaryStatus != StepStatus.FAILED
             summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { if (!isTrial(it)) summaries.failWaiting(it, e.message!!) }
-            azure.update { it.copy(rejectedKey = service.account) }
+            if (e is ServiceException.BadKey) azure.update { it.copy(rejectedKey = service.account) }
             if (first) fail(callId, e.message!!)
             Outcome.FAILED
-        } catch (e: ServiceException) {
-            fail(callId, e.message!!)
         } catch (e: Exception) {
             // Podrobnosti výjimky by mohly obsahovat části hovoru, stačí její druh.
             fail(callId, "Shrnutí selhalo (${e.javaClass.simpleName})")
