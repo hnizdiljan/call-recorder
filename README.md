@@ -1,137 +1,104 @@
+<div align="center">
+
+<img src="docs/obrazky/ikona.svg" width="112" alt="Ikona Call Recorder">
+
 # Call Recorder
 
-Aplikace pro Android, která nahraje telefonní hovor a připraví z něj přepis, shrnutí a úkoly. Nahrávky
-zůstávají v telefonu a posílají se jen službám, které si sami připojíte.
+**Nahraje telefonní hovor a udělá z něj přepis, shrnutí a úkoly.**
+
+[![Nejnovější verze](https://img.shields.io/github/v/release/hnizdiljan/call-recorder?label=verze&color=B0400F)](https://github.com/hnizdiljan/call-recorder/releases/latest)
+[![Kontrola](https://img.shields.io/github/actions/workflow/status/hnizdiljan/call-recorder/ci.yml?branch=main&label=testy)](https://github.com/hnizdiljan/call-recorder/actions/workflows/ci.yml)
+![Android 14 a novější](https://img.shields.io/badge/Android-14%2B-3DDC84)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-555)](LICENSE)
+
+[Stažení](#stažení) · [Co umí](#co-umí) · [Kolik to stojí](#kolik-to-stojí) · [Soukromí](#soukromí) · [Omezení](#omezení)
 
 *An Android app that records phone calls and turns them into transcripts, summaries and tasks. The app and its documentation are in Czech.*
 
+</div>
+
+| Hovory | Přepis a shrnutí | Nový kontakt z hovoru | Úkoly |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/obrazky/hovory.png" width="210" alt="Seznam hovorů se shrnutím a počtem úkolů u každého z nich"> | <img src="docs/obrazky/hovor.png" width="210" alt="Hovor s přehrávačem, shrnutím a přepisem"> | <img src="docs/obrazky/kontakt.png" width="210" alt="Karta s údaji volajícího, které aplikace našla v přepisu"> | <img src="docs/obrazky/ukoly.png" width="210" alt="Úkoly a termíny domluvené v hovorech"> |
+
+<sub>Lidé, čísla i hovory na snímcích jsou vymyšlené.</sub>
+
 ## Stažení
 
-1. V telefonu s Androidem 14 nebo novějším otevřete **[call-recorder.apk](https://github.com/hnizdiljan/call-recorder/releases/latest/download/call-recorder.apk)**.
-2. Stažený soubor otevřete a povolte prohlížeči instalovat aplikace.
-3. Aplikace vás pak v **Nastavení → Oprávnění telefonu** provede vším, co je potřeba povolit.
+> [!NOTE]
+> První verze ke stažení se připravuje. Než vyjde, můžete si aplikaci [sestavit](docs/vyvoj.md).
 
-Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releases](https://github.com/hnizdiljan/call-recorder/releases).
+1. V telefonu s Androidem 14 nebo novějším otevřete **[call-recorder.apk](https://github.com/hnizdiljan/call-recorder/releases/latest/download/call-recorder.apk)**. Odkaz vždy stáhne nejnovější verzi.
+2. Stažený soubor otevřete a povolte prohlížeči instalovat aplikace.
+3. V aplikaci otevřete **Nastavení → Oprávnění telefonu**. Provede vás vším, co je potřeba povolit.
+
+Novou verzi nainstalujete stejně a data zůstanou. Na Google Play aplikace není.
 
 ## Co umí
 
-- Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
-- Nahraje i hovory z aplikací jako Teams, Messenger, WhatsApp nebo Telegram. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Spolehlivě to funguje s povoleným přístupem k upozorněním (Nastavení, Oprávnění telefonu); Telegram hovor telefonu nehlásí, takže se bez něj nenahraje vůbec. Upozornění, která nejsou o hovoru, aplikace hned zahodí.
-- Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
-- Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet, Whisper, CzechSpeech a další, 0,5–1,1 GB). Je méně přesný než Azure. Na zkoušku jde v telefonu přepsat i jednotlivý hovor, když jinak přepisuje jiná služba.
-- Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
-- Připraví shrnutí, hlavní body a úkoly: přes model v Azure, přes OpenAI (GPT-6 Luna) s vlastním klíčem, nebo přímo v telefonu modelem Gemma 4 (2,5 nebo 3,5 GB), zdarma a i pro soukromé hovory.
-- Při přehrávání zvýrazní větu, která právě zní, a posouvá přepis s ní.
-- Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
-- Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
-- Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
-- Když volá číslo, které nemáte v kontaktech, zjistí z přepisu jméno, firmu a další údaje a navrhne nový kontakt. Uložíte ho až vy a návrhy jdou vypnout.
-- Hovory se soukromými kontakty nenahrává, nebo je nechá jen v telefonu.
-- Umí se zamykat otiskem a mazat staré nahrávky; přepisy zůstanou.
-- Důležité hovory si označíte záložkou a najdete je pod štítkem Oblíbené.
-- Když to zapnete, zálohuje nahrávky a přepisy na Google Disk nebo osobní OneDrive a na novém telefonu je obnoví.
+**Nahrávání**
+- Nahraje každý hovor sama, bez klepnutí a bez rootu.
+- Nahraje i hovory z aplikací, například Teams, Messenger, WhatsApp nebo Telegram, a ukáže u nich jméno volajícího.
+- [Přímý záznam](docs/primy-zaznam.md) zachytí obě strany přímo z hovoru, každou ve vlastní stopě.
+
+**Přepis a shrnutí**
+- Přepíše hovor, shrne ho a vypíše úkoly s termíny.
+- Zpracování zvolíte: vlastní účet Azure, Google Gemini či OpenAI, nebo [model přímo v telefonu](docs/modely-v-telefonu.md), zdarma a bez internetu.
+- Umí i jen nahrávat, bez přepisu a bez placených služeb.
+
+**Práce s hovory**
+- Při přehrávání zvýrazní větu, která právě zní.
+- Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes Azure).
+- Ráno připomene domluvené úkoly a schůzky a pomůže je přidat do kalendáře.
+- U neznámého čísla zjistí z přepisu jméno, firmu a další údaje a navrhne nový kontakt.
+- Když vám někdo volá, připomene, o čem jste mluvili naposledy.
+
+## Kolik to stojí
+
+Aplikace je zdarma. Platí se jen služby, které si sami připojíte, a to přímo jejich provozovateli.
+
+| Kde | Přepis | Shrnutí a úkoly |
+|---|---|---|
+| V telefonu | zdarma | zdarma |
+| Azure | asi 0,10 USD za hodinu hovoru | asi 0,05–0,10 USD za hodinu hovoru |
+| Google Gemini | asi 0,19 USD za hodinu hovoru | – |
+| OpenAI | – | méně než 0,01 USD za hodinu hovoru |
+
+Když se v přímém záznamu přepisuje každá strana zvlášť, stojí přepis dvojnásobek. Modely v telefonu jsou méně přesné než Azure. Gemini potřebuje i připojený Azure, který přepisuje hovory od 15 minut.
+
+## Soukromí
+
+- Nahrávky i přepisy zůstávají v telefonu. Posílají se jen službám, které si připojíte.
+- Hovory se soukromými kontakty aplikace nenahrává, nebo je nechá jen v telefonu.
+- Klíče ke službám jsou v telefonu zašifrované a aplikaci zamknete otiskem prstu.
+- Staré nahrávky se na přání mažou samy, přepisy zůstanou.
+- Zálohu na Google Disk nebo osobní OneDrive zapínáte sami.
+
+> [!IMPORTANT]
+> Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy. Pravidla se v jednotlivých zemích liší a často je potřeba druhou stranu informovat nebo mít její souhlas.
 
 ## Omezení
 
-- Android běžné aplikaci nedovolí nahrávat hovor přímo. Aplikace proto nahrává mikrofonem a používá k tomu službu usnadnění. Běžné hovory umí nahrát i bez ní, přímým záznamem (níže).
-- V autě a ve sluchátkách přes Bluetooth zachytí mikrofon jen váš hlas. Druhou stranu tam má nahrát přímý záznam (níže); v autě i se sluchátky ještě čeká na ostrou zkoušku.
-- Vyzkoušená je na telefonu Pixel 8 Pro. Na Google Play není.
-
-## Přímý záznam hovoru
-
-Volitelně umí aplikace nahrát obě strany přímo z hovoru, každou zvlášť. Zapíná se v **Nastavení → Nahrávání →
-Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani další aplikaci:
-
-- Aplikace se jednou spáruje s bezdrátovým laděním vašeho telefonu a spustí přes něj malého pomocníka, který smí hovor nahrávat.
-- Pomocník poslouchá jen uvnitř telefonu, zvuk vydá jen této aplikaci (obě strany se prokazují tajným klíčem) a sám nic neukládá.
-- Každá strana se přepisuje zvlášť. Je to přesnější, ale přepis stojí dvojnásobek; vypnout to jde v **Nastavení → Přepis a shrnutí**.
-- Po spuštění bezdrátové ladění zase vypněte. Ladění přes USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
-- Po restartu telefonu a po přepnutí režimu USB (Android Auto přes kabel, spacedesk) se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Záložní nahrávání mikrofonem funguje jen se zapnutou službou usnadnění.
-
-### Přímý záznam bez služby usnadnění
-
-Hodí se, když službu usnadnění zapnout nejde, třeba kvůli Pokročilé ochraně. Párovací kód se pak píše do upozornění
-aplikace a po spuštění pomocníka zůstává v telefonu trvalé upozornění, že přímý záznam čeká na hovor.
-
-- Nahrávají se jen běžné hovory, ne hovory z aplikací jako WhatsApp.
-- Mikrofon přímý záznam nezastoupí: když pomocník neběží, hovory se nenahrají a aplikace na to upozorní.
-
-## Než začnete nahrávat
-
-Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy. Pravidla se v jednotlivých zemích liší a často je
-potřeba druhou stranu informovat nebo mít její souhlas.
-
-## Sestavení
-
-Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefon ARM64 s Androidem 14 nebo novějším. Gradle si při prvním sestavení
-stáhne NDK 28.2, CMake a zdrojové kódy whisper.cpp (s kontrolou SHA-256).
-
-```
-./gradlew assembleDebug
-```
-
-Hotová aplikace je v `app/build/outputs/apk/debug/app-debug.apk`. Má jiný podpis než verze ke stažení, proto ji přes
-tu staženou nainstalovat nejde.
-
-Testy a kontrola kódu:
-
-```
-./gradlew testDebugUnitTest lintDebug
-```
-
-## Zpracování v telefonu
-
-V **Nastavení → Přepis a shrnutí** zvolíte zvlášť, kdo hovory přepisuje a kdo je shrnuje. U volby **V telefonu** vyberete
-a stáhnete model. Stahuje se z Hugging Face jen přes Wi-Fi, přerušené stahování naváže a každý soubor se před použitím
-ověří součtem SHA-256.
-
-- Modely běží v samostatném procesu, takže jejich pád nepřeruší nahrávání. Při dalším hovoru se výpočet zastaví a potom
-  naváže tam, kde skončil.
-- Velké knihovny pro modely v APK nejsou, stáhnou se s prvním modelem: ONNX Runtime z Maven Central (14 MB) pro Parakeet,
-  Orukeet a Whisper ONNX, LiteRT z Google Maven (8 MB) pro Gemmu. Aplikace vezme z oficiálního archivu jen přesně daný úsek
-  a součet SHA-256 ověří před rozbalením, po něm i před každým načtením. S posledním modelem se smažou. Kdo měl model
-  stažený dřív, tomu se knihovna doplní sama přes Wi-Fi.
-- Aplikace hlídá volnou paměť, vždy pracuje jen jeden model a podle nastavení čeká na nabíječku.
-- Když model chybí, hovor počká. Do služby se místo toho sám nikdy neodešle.
-- Shrnutí v telefonu je slabší než od Azure: může vynechat úkol nebo zaměnit údaje. Úkol uloží, jen když v hovoru zazněl
-  odpovídající slib. Částky a termíny si ověřte v nahrávce.
-- Soukromý hovor jde v telefonu přepsat i shrnout bez odeslání, i když jinak používáte služby.
-- [CzechSpeech](https://huggingface.co/moravianai/CzechSpeech) od Moravian AI je jen pro nekomerční použití (CC BY-NC 4.0).
-
-## Vydání nové verze
-
-Při změně verze ONNX Runtime nebo LiteRT-LM upravte i úseky, délky a součty v `NativeRuntime.kt`, hlídá to test.
-
-Podpisový klíč založí jednou `infra/release-key.ps1` a uloží ho do tajných hodnot repozitáře. Pak už stačí:
-
-1. Zvýšit `versionCode` a `versionName` v `app/build.gradle.kts`, popsat novinky v `ReleaseNotes.kt` a změny nahrát do `main`.
-2. Nahrát značku se stejným číslem, třeba `git tag v0.8.1` a `git push origin v0.8.1`.
-
-GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydání i s popisem novinek.
+- Bez přímého záznamu nahrává aplikace mikrofonem a potřebuje k tomu službu usnadnění. Android běžné aplikaci nahrát hovor přímo nedovolí.
+- V autě a ve sluchátkách přes Bluetooth zachytí mikrofon jen váš hlas. Přímý záznam tam na skutečném hovoru ještě vyzkoušený není.
+- Hovory z Telegramu se nahrají jen s povoleným přístupem k upozorněním.
+- Vyzkoušená je na telefonu Pixel 8 Pro.
 
 ## Připojení služeb
 
 | Služba | K čemu | Jak |
-|--------|--------|-----|
-| Azure | přepis, shrnutí a úkoly | prostředky založí `infra/provision.ps1`, adresu a klíč zadáte v nastavení aplikace |
-| OpenAI | shrnutí a úkoly místo Azure | klíč zadáte v nastavení aplikace |
-| Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
-| Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
-| Hugging Face | stažení modelu pro přepis v telefonu | nic, model si stáhnete v nastavení aplikace |
-| Microsoft OneDrive | záloha | [docs/onedrive.md](docs/onedrive.md) |
+|---|---|---|
+| Azure | přepis, shrnutí a úkoly | prostředky založí [`infra/provision.ps1`](infra/provision.ps1), adresu a klíč zadáte v nastavení aplikace |
+| OpenAI | shrnutí a úkoly | klíč zadáte v nastavení aplikace |
+| Google Gemini | přepis hovorů do 15 minut, vedle Azure | klíč zadáte v nastavení aplikace |
+| Google Disk | záloha | [návod](docs/google-disk.md) |
+| Microsoft OneDrive | záloha | [návod](docs/onedrive.md) |
 
-Klíče jsou v telefonu zašifrované a do repozitáře nepatří.
+## Další informace
 
-## Novinky
+- [Přímý záznam hovoru](docs/primy-zaznam.md)
+- [Přepis a shrnutí přímo v telefonu](docs/modely-v-telefonu.md)
+- [Sestavení, testy a vydání nové verze](docs/vyvoj.md)
+- Přehled verzí je v [Releases](https://github.com/hnizdiljan/call-recorder/releases) a v aplikaci v **Nastavení → O aplikaci**.
 
-Přehled verzí je v aplikaci v **Nastavení → O aplikaci**, jeho zdroj je
-[ReleaseNotes.kt](app/src/main/java/cz/hnizdil/callrecorder/ui/settings/ReleaseNotes.kt).
-
-## Autor a licence
-
-Autorem je [Jan Hnízdil](https://github.com/hnizdiljan). Kód je pod licencí [MIT](LICENSE).
-
-## Použité části
-
-Ikony jsou ze sady Tabler Icons. Přepis v telefonu používá ONNX Runtime a převod zvuku z projektu onnx-asr.
-Licence všech jsou v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); modely ke stažení mají vlastní licence, aplikace je ukazuje u výběru.
+Autorem je [Jan Hnízdil](https://github.com/hnizdiljan). Kód je pod licencí [MIT](LICENSE). Ikony jsou ze sady Tabler Icons; licence použitých částí jsou v [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) a modely ke stažení mají vlastní licence, které aplikace ukazuje u výběru.

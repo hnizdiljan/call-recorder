@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="144" height="144" role="img" aria-label="Call Recorder">
+<defs><linearGradient id="t" gradientUnits="userSpaceOnUse" x1="18" y1="18" x2="90" y2="90"><stop offset="0" stop-color="#C44B16"/><stop offset=".5" stop-color="#B0400F"/><stop offset="1" stop-color="#9A3409"/></linearGradient></defs>
+<rect x="18" y="18" width="72" height="72" rx="17" fill="url(#t)"/>
+<g transform="translate(1 1) translate(53 53) scale(.8) translate(-53 -53)">
+<path fill="#fff" d="M36,31L42,31C44,31 45.4,32 46.2,34L49.8,43C50.5,44.7 50.1,46.3 48.8,47.6L44.6,51.8C47,56.3 50.5,59.8 55,62.2L59.2,58C60.5,56.7 62.1,56.3 63.8,57L72.8,60.6C74.8,61.4 75.8,62.8 75.8,64.8L75.8,70.8C75.8,74.8 72.8,78 68.6,77.7C47.5,76.3 30.5,59.3 29.1,38.2C28.8,34 32,31 36,31Z"/>
+<path fill="none" stroke="#FFE0CF" stroke-width="5.2" stroke-linecap="round" d="M56.5,37V47M65.5,30.5V52M74.5,35.5V46.5"/>
+</g></svg>
