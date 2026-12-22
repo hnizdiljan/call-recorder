@@ -59,6 +59,8 @@ android {
     packaging {
         // Knihovny v APK komprimované: stahuje se o polovinu méně, systém je při instalaci rozbalí.
         jniLibs.useLegacyPackaging = true
+        // Stáhnou se s modelem, viz NativeRuntime. Bez modelu by v APK jen zabíraly místo.
+        jniLibs.excludes += listOf("libonnxruntime.so", "libLiteRt.so", "liblitertlm_jni.so", "liblitert_jni.so").map { "**/arm64-v8a/$it" }
         resources {
             excludes += setOf(
                 "DebugProbesKt.bin",

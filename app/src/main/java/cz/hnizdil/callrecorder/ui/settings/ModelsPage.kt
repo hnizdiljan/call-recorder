@@ -49,9 +49,10 @@ fun sizeLabel(bytes: Long): String =
     else String.format(Locale.forLanguageTag("cs"), "%.1f GB", bytes / 1e9)
 
 /** Co se u modelu dá udělat; null = jde stáhnout. */
-fun modelProblem(model: LocalModel, freeBytes: Long, ramBytes: Long): String? = when {
+/** [neededBytes] = kolik místa ještě zabere. */
+fun modelProblem(model: LocalModel, freeBytes: Long, ramBytes: Long, neededBytes: Long = model.bytes + model.cacheBytes): String? = when {
     // Rezerva na nahrávky.
-    freeBytes < model.bytes + model.cacheBytes + 300_000_000 -> "V telefonu je málo místa (volných ${sizeLabel(freeBytes)})"
+    freeBytes < neededBytes + 300_000_000 -> "V telefonu je málo místa (volných ${sizeLabel(freeBytes)})"
     // Systém a ostatní aplikace potřebují aspoň stejně tolik.
     ramBytes in 1 until model.ramBytes * 3 -> "Telefon má na tento model málo paměti"
     else -> null
@@ -102,8 +103,12 @@ fun ModelsPage(container: AppContainer, forSummary: Boolean = false, onBack: () 
                 ModelRow(
                     model, recommended = i == 0, selected = selected, ready = model.id in ready,
                     download = downloads[model.id] ?: partial.getValue(model.id).takeIf { it > 0 && model.id !in ready }
-                        ?.let { DownloadState(false, it, model.bytes, "Stahování přerušeno, staženo ${it * 100 / model.bytes} %") },
-                    problem = modelProblem(model, free, ram),
+                        ?.let {
+                            val total = store.totalBytes(model)
+                            val text = if (store.lacksRuntime(model.id)) "Chybí knihovna pro spuštění (${sizeLabel(total - it)})" else "Stahování přerušeno, staženo ${it * 100 / total} %"
+                            DownloadState(false, it, total, text)
+                        },
+                    problem = modelProblem(model, free, ram, (store.diskBytes(model) - partial.getValue(model.id)).coerceAtLeast(0)),
                     onSelect = {
                         scope.launch {
                             container.azureStore.update {

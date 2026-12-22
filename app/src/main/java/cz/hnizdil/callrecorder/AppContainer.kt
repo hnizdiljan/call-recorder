@@ -29,9 +29,11 @@ import cz.hnizdil.callrecorder.direct.DirectWorker
 import cz.hnizdil.callrecorder.direct.LocalDebugging
 import cz.hnizdil.callrecorder.direct.PhoneDebuggingSwitch
 import cz.hnizdil.callrecorder.local.AiClient
+import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.local.ModelDownloader
 import cz.hnizdil.callrecorder.local.ModelDownloads
 import cz.hnizdil.callrecorder.local.ModelStore
+import cz.hnizdil.callrecorder.local.NativeRuntime
 import cz.hnizdil.callrecorder.local.aiProgress
 import cz.hnizdil.callrecorder.local.encodesSides
 import cz.hnizdil.callrecorder.processing.AzureAssistant
@@ -127,7 +129,7 @@ class AppContainer(val context: Context) {
     val transcriber: Transcriber by lazy { AzureTranscriber(azureHttp) }
     val gemini: Transcriber by lazy { GeminiTranscriber(http) }
     val summarizer: Summarizer by lazy { AzureSummarizer(azureHttp) }
-    val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models")) }
+    val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models"), NativeRuntime::of) }
     val modelDownloader by lazy { ModelDownloader(modelStore) }
     val modelDownloads by lazy { ModelDownloads(context, modelStore) }
     private val ai by lazy { AiClient(context) }
@@ -223,8 +225,16 @@ class AppContainer(val context: Context) {
         recoverStep { if (database.summaryDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty()) summaries.recover() }
         recoverStep { if (backupStore.current().enabled) backup.recover() }
         recoverStep { if (backupStore.current().restore != null) restore.recover() }
+        recoverStep { completeRuntimes() }
         recoverStep { reminders.schedule() }
         recoverStep { cleaner.clean() }
+    }
+
+    /** Dřív byly knihovny pro modely v APK. Kdo model používá, tomu se po aktualizaci doplní samy, zase jen přes Wi-Fi. */
+    private suspend fun completeRuntimes() {
+        val settings = azureStore.current()
+        val used = listOfNotNull(settings.localModel.takeIf { settings.transcribesLocally }, settings.summaryModel.takeIf { settings.summarizesInPhone })
+        used.filter(modelStore::lacksRuntime).mapNotNull(LocalModels::byId).forEach { modelDownloads.start(it, restart = false) }
     }
 
     /** Potíž v jedné části nesmí zastavit ostatní. */

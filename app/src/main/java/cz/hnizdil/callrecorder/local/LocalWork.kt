@@ -53,13 +53,13 @@ data class DownloadState(val running: Boolean, val done: Long, val total: Long, 
 class ModelDownloads(private val context: Context, private val store: ModelStore) {
     private val work get() = WorkManager.getInstance(context)
 
-    fun start(model: LocalModel) {
+    fun start(model: LocalModel, restart: Boolean = true) {
         val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
             .setInputData(workDataOf(ModelDownloadWorker.KEY_MODEL to model.id))
             .setConstraints(Constraints(requiredNetworkType = NetworkType.UNMETERED, requiresStorageNotLow = true))
             .addTag(TAG).addTag("$TAG:${model.id}")
             .build()
-        work.enqueueUniqueWork("$TAG-${model.id}", ExistingWorkPolicy.REPLACE, request)
+        work.enqueueUniqueWork("$TAG-${model.id}", if (restart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
     fun cancel(model: LocalModel) {
@@ -79,10 +79,10 @@ class ModelDownloads(private val context: Context, private val store: ModelStore
             when (info.state) {
                 WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED -> id to DownloadState(
                     info.state == WorkInfo.State.RUNNING,
-                    info.progress.getLong(ModelDownloadWorker.KEY_DONE, store.downloadedBytes(model)), model.bytes, null,
+                    info.progress.getLong(ModelDownloadWorker.KEY_DONE, store.downloadedBytes(model)), store.totalBytes(model), null,
                 )
                 WorkInfo.State.FAILED -> id to DownloadState(
-                    false, store.downloadedBytes(model), model.bytes,
+                    false, store.downloadedBytes(model), store.totalBytes(model),
                     info.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "Stažení se nepovedlo",
                 )
                 else -> null

@@ -78,6 +78,10 @@ ověří součtem SHA-256.
 
 - Modely běží v samostatném procesu, takže jejich pád nepřeruší nahrávání. Při dalším hovoru se výpočet zastaví a potom
   naváže tam, kde skončil.
+- Velké knihovny pro modely v APK nejsou, stáhnou se s prvním modelem: ONNX Runtime z Maven Central (14 MB) pro Parakeet,
+  Orukeet a Whisper ONNX, LiteRT z Google Maven (8 MB) pro Gemmu. Aplikace vezme z oficiálního archivu jen přesně daný úsek
+  a součet SHA-256 ověří před rozbalením, po něm i před každým načtením. S posledním modelem se smažou. Kdo měl model
+  stažený dřív, tomu se knihovna doplní sama přes Wi-Fi.
 - Aplikace hlídá volnou paměť, vždy pracuje jen jeden model a podle nastavení čeká na nabíječku.
 - Když model chybí, hovor počká. Do služby se místo toho sám nikdy neodešle.
 - Shrnutí v telefonu je slabší než od Azure: může vynechat úkol nebo zaměnit údaje. Úkol uloží, jen když v hovoru zazněl
@@ -86,6 +90,8 @@ ověří součtem SHA-256.
 - [CzechSpeech](https://huggingface.co/moravianai/CzechSpeech) od Moravian AI je jen pro nekomerční použití (CC BY-NC 4.0).
 
 ## Vydání nové verze
+
+Při změně verze ONNX Runtime nebo LiteRT-LM upravte i úseky, délky a součty v `NativeRuntime.kt`, hlídá to test.
 
 Podpisový klíč založí jednou `infra/release-key.ps1` a uloží ho do tajných hodnot repozitáře. Pak už stačí:
 

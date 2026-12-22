@@ -92,8 +92,9 @@ class AiService : Service() {
     private suspend fun process(dir: File, reply: IAiReply) {
         val raw = File(dir, "input").readBytes()
         val input = Json.decodeFromString<AiInput>(raw.decodeToString())
-        val store = ModelStore(File(noBackupFilesDir, "models"))
+        val store = ModelStore(File(noBackupFilesDir, "models"), NativeRuntime::of)
         val model = LocalModels.byId(input.model)?.takeIf(store::isReady) ?: throw ServiceException.Rejected("Model není stažený")
+        store.loadRuntime(model)
         val progress = File(aiProgress(this), "${input.callId}")
         val output = if (input.audio != null) {
             val transcriber = LocalTranscriber(

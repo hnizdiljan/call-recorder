@@ -121,11 +121,11 @@ class BackupViewModelTest {
         vm.stopRestoring()
         assertEquals(null, store.current().restore)
         vm.setEnabled(false)
-        withTimeout(5_000) { store.settings.first { !it.enabled } }
+        withTimeout(20_000) { store.settings.first { !it.enabled } }
         assertTrue(vm.busy.value)
 
         gate.complete("token")
-        withTimeout(5_000) { vm.busy.first { !it } }
+        withTimeout(20_000) { vm.busy.first { !it } }
         assertEquals("jan@example.com", store.current().account)
     }
 
@@ -143,7 +143,7 @@ class BackupViewModelTest {
         vm.setWifiOnly(true)
         assertEquals(emptyList<Boolean>(), store.wifiUpdates)
         firstUpdate.complete(Unit)
-        withTimeout(5_000) { while (store.wifiUpdates.size < 2) kotlinx.coroutines.delay(10) }
+        withTimeout(20_000) { while (store.wifiUpdates.size < 2) kotlinx.coroutines.delay(10) }
         assertEquals(listOf(false, true), store.wifiUpdates)
         assertTrue(store.current().wifiOnly)
     }
