@@ -121,7 +121,8 @@ class OneDrive(private val http: ServiceHttp, baseUrl: String = "https://graph.m
 
     override suspend fun readText(token: String, id: String) = downloaded(http.send(ONEDRIVE, content(token, id))).text
 
-    override suspend fun download(token: String, id: String, file: File) {
+    override suspend fun download(token: String, id: String, file: File): String? {
         downloaded(http.download(ONEDRIVE, content(token, id), file))
+        return null
     }
 }

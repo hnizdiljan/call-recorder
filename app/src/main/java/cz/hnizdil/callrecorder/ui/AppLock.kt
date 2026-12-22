@@ -38,6 +38,13 @@ class AppLock(private val clock: () -> Long = SystemClock::elapsedRealtime) {
 
     fun unlock() { unlocked = true }
 
+    /** Okamžitě zamkne (např. při zhasnutí obrazovky ACTION_SCREEN_OFF). */
+    fun lockNow() {
+        unlocked = false
+        leftAt = null
+        graceMs = GRACE_MS
+    }
+
     /** Uživatel odchází vybrat něco jinam a výběr chce přinést zpátky. */
     fun expectReturn() { graceMs = ERRAND_MS }
 

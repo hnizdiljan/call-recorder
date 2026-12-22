@@ -155,10 +155,10 @@ class AzureSettingsTest {
     fun unchangedKeysAreNotDecryptedRepeatedly() = runTest {
         var decrypts = 0
         val counting = object : SecretCipher {
-            override fun encrypt(plain: String) = cipher.encrypt(plain)
-            override fun decrypt(stored: String): String? {
+            override fun encrypt(plain: String, aad: String) = cipher.encrypt(plain, aad)
+            override fun decrypt(stored: String, aad: String): String? {
                 decrypts++
-                return cipher.decrypt(stored)
+                return cipher.decrypt(stored, aad)
             }
         }
         val store = newStore(counting)
@@ -206,5 +206,16 @@ class AzureSettingsTest {
         assertEquals("tajemstvi", retryDecrypt.decrypt(encrypted))
         assertEquals("tajemstvi", retryDecrypt.decrypt(encrypted))
         assertEquals(2, decryptLoads)
+    }
+
+    /** AAD brání přenosu šifrovaného klíče mezi poli, ale starší klíče bez AAD se při aktualizaci stále dešifrují. */
+    @Test
+    fun cipherBindsAadAndDecryptsLegacyCiphertextWithoutAad() {
+        val encrypted = cipher.encrypt("tajny-klic", "azure:key")
+        assertEquals("tajny-klic", cipher.decrypt(encrypted, "azure:key"))
+        assertNull("přesun do jiného pole nesmí projít", cipher.decrypt(encrypted, "azure:gemini_key"))
+
+        val legacy = cipher.encrypt("stary-klic", aad = "")
+        assertEquals("stary-klic", cipher.decrypt(legacy, "azure:key"))
     }
 }

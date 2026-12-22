@@ -21,50 +21,20 @@ object SideMixer {
     /** Mezi větami může chodit úplné ticho; počítá se jako šum o této síle (−60 dB), jinak by se za šum vzala sama řeč. */
     private const val LEAST_NOISE = 1e-6f
 
-    /** Zesílení obou stran podle celé nahrávky; společná nahrávka i strany zvlášť ho mají stejné. */
-    class Analysis internal constructor(internal val gains: List<FloatArray>, internal val block: Int)
-
-    /**
-     * Změří strany hovoru. U hodinového hovoru to je čtení asi 230 MB a filtr na každý vzorek; kdo převádí víc
-     * výstupů z jedné nahrávky, změří ji jednou a předá výsledek dál.
-     */
-    fun analyze(wav: File): Analysis = WavSource(wav).use { source ->
-        require(source.channels == 2)
-        val block = source.sampleRate / SpeechAnalysis.BLOCKS_PER_SECOND
-        Analysis(blockPowers(source, block).map(::gain), block)
+    /** Předpočítané zesílení obou stran z jednoho měření WAV; sdílí se pro celkový mix i jednotlivé strany. */
+    internal class Prepared(val wav: File, val gains: List<FloatArray>, val block: Int) {
+        val all: () -> PcmSource = { Mixed(WavSource(wav), gains, block, 0..1) }
+        fun side(channel: Int): () -> PcmSource = { Mixed(WavSource(wav), gains, block, channel..channel) }
     }
 
     /** Jen jedna strana ([channel]), druhá v ní není slyšet. */
-    fun prepareSide(wav: File, channel: Int, analysis: Analysis): () -> PcmSource = prepare(wav, channel..channel, analysis)
+    fun prepareSide(wav: File, channel: Int): () -> PcmSource = prepare(wav, SpeechAnalysis.measureBlockPowers(wav)).side(channel)
 
-    fun prepare(wav: File, analysis: Analysis): () -> PcmSource = prepare(wav, 0..1, analysis)
+    fun prepare(wav: File): () -> PcmSource = prepare(wav, SpeechAnalysis.measureBlockPowers(wav)).all
 
-    private fun prepare(wav: File, sides: IntRange, analysis: Analysis): () -> PcmSource =
-        { Mixed(WavSource(wav), analysis.gains, analysis.block, sides) }
-
-    private fun blockPowers(source: PcmSource, block: Int): List<FloatArray> {
-        val filters = List(2) { SpeechAnalysis.HighPass(source.sampleRate) }
-        val powers = List(2) { SpeechAnalysis.FloatList() }
-        val sums = DoubleArray(2)
-        var inBlock = 0
-        fun endBlock() {
-            for (c in 0..1) { powers[c].add((sums[c] / inBlock).toFloat()); sums[c] = 0.0 }
-            inBlock = 0
-        }
-        val buf = ShortArray(4096)
-        while (true) {
-            val n = source.read(buf)
-            if (n <= 0) break
-            for (f in 0 until n / 2) {
-                for (c in 0..1) {
-                    val v = filters[c].next(buf[2 * f + c] / 32768.0)
-                    sums[c] += v * v
-                }
-                if (++inBlock == block) endBlock()
-            }
-        }
-        if (inBlock > 0) endBlock()
-        return powers.map { it.toArray() }
+    internal fun prepare(wav: File, analysis: WavBlockPowers): Prepared {
+        require(analysis.channels == 2)
+        return Prepared(wav, analysis.powers.map(::gain), analysis.block)
     }
 
     private fun gain(power: FloatArray): FloatArray {

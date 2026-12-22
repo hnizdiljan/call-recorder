@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 fun clockLabel(minute: Int): String = "%d:%02d".format(minute / 60, minute % 60)
 
 fun noticesLine(s: AppSettings): String = listOfNotNull(
-    "Přehled úkolů v ${clockLabel(s.reminderMinute)}".takeIf { s.reminders }, "kdo volá".takeIf { s.callerCard },
+    "Přehled úkolů v ${clockLabel(s.reminderMinute)}".takeIf { s.reminders }, "kdo volá".takeIf { s.callerCard && !s.locked },
 ).joinToString(", ").replaceFirstChar(Char::uppercase).ifEmpty { "Vypnuté" }
 
 /** Ranní přehled úkolů a připomínka při zvonění. */
@@ -45,9 +45,11 @@ fun NoticesPage(store: AppSettingsStore, reminders: Reminders, onBack: () -> Uni
         if (settings.reminders) SettingRow("Čas přehledu", clockLabel(settings.reminderMinute), onClick = { choosingTime = true })
         SectionTitle("Když někdo volá")
         SwitchRow(
-            "Připomenout poslední hovor", "Při zvonění ukáže, o čem jste mluvili naposledy a co jste si slíbili.", settings.callerCard,
+            "Připomenout poslední hovor",
+            if (settings.locked) "Se zapnutým zámkem aplikace se neukazuje." else "Při zvonění ukáže, o čem jste mluvili naposledy a co jste si slíbili.",
+            settings.callerCard,
         ) { on -> save { it.copy(callerCard = on) } }
-        if (settings.callerCard) SwitchRow(
+        if (settings.callerCard && !settings.locked) SwitchRow(
             "I na zamčeném telefonu", "Přečte si to každý, kdo zvonící telefon uvidí.", settings.callerCardWhenLocked,
         ) { on -> save { it.copy(callerCardWhenLocked = on) } }
     }

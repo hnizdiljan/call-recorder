@@ -66,12 +66,14 @@ class BackupProcessorTest {
     private var now = 5_000L
     private val problems = mutableListOf<String?>()
     private var tokens = ArrayDeque<String?>()
+    private var tokenCalls = 0
     private val cleared = mutableListOf<String>()
     private var authError: Exception? = null
 
     private val auth = object : DriveAuth {
         override suspend fun token(account: String): String? {
             assertEquals("jan@example.com", account)
+            tokenCalls++
             authError?.let { throw it }
             return if (tokens.isEmpty()) "token" else tokens.removeFirst()
         }
@@ -142,6 +144,10 @@ class BackupProcessorTest {
         assertEquals(listOf("audio/mp4"), drive.files().map { it.mime })
     }
 
+    private fun uploadCount() = drive.requests.count {
+        it.startsWith("PUT") || it.startsWith("POST /upload/") || it.startsWith("PATCH /upload/")
+    }
+
     /** Druhá záloha po shrnutí: nahrávka se neposílá znovu, změněný text se přepíše. */
     @Test
     fun repeatedBackupMakesNoCopies() = runBlocking {
@@ -151,9 +157,9 @@ class BackupProcessorTest {
         backUp(id)
         transcribe(id, "Druhá verze.")
         backUp(id)
-        val uploads = drive.requests.count { it.startsWith("PUT") }
+        val uploads = uploadCount()
         backUp(id)
-        assertEquals(uploads, drive.requests.count { it.startsWith("PUT") })
+        assertEquals(uploads, uploadCount())
         assertEquals("nahrávka, dvakrát text a třikrát data", 6, uploads)
         assertEquals(2, drive.files().size)
         assertTrue("Druhá verze." in drive.files()[1].content.decodeToString())
@@ -172,7 +178,7 @@ class BackupProcessorTest {
     @Test
     fun interruptedUploadIsRetriedWithoutCopies() = runBlocking {
         val id = insertCall()
-        drive.intercept = { if (it.method == "PUT") MockResponse.Builder().code(503).build() else null }
+        drive.intercept = { if (it.method == "PUT" || it.url.encodedPath.startsWith("/upload/")) MockResponse.Builder().code(503).build() else null }
         assertEquals(Outcome.RETRY, backUp(id))
         assertEquals(StepStatus.QUEUED to "Google Disk teď neodpovídá (503)", status(id))
         drive.intercept = { null }
@@ -371,7 +377,9 @@ class BackupProcessorTest {
         val id = insertCall()
         var once = true
         drive.intercept = {
-            if (it.method == "PUT" && once) { once = false; runBlocking { transcribe(id); processor.startAfter(id) } }
+            if ((it.method == "PUT" || it.url.encodedPath.startsWith("/upload/")) && once) {
+                once = false; runBlocking { transcribe(id); processor.startAfter(id) }
+            }
             null
         }
         backUp(id)
@@ -541,7 +549,7 @@ class BackupProcessorTest {
         drive.items.removeAll { it.tags["kind"] == "data" }
         processor.recover(); processor.run()
         assertEquals(1, drive.data().size)
-        assertEquals("jedna nahrávka a dvakrát data", 3, drive.requests.count { it.startsWith("PUT") })
+        assertEquals("jedna nahrávka a dvakrát data", 3, uploadCount())
         processor.recover()
         assertTrue(queued().isEmpty())
     }
@@ -559,5 +567,87 @@ class BackupProcessorTest {
         assertTrue(saved().tasks.single().done)
         assertEquals(StepStatus.DONE, status(id).first)
         assertEquals(1, audioPaths().size)
+    }
+
+    /** Větší dávka (>5 hovorů) vezme token jednou, načte seznam hromadně, drží složky v paměti a šetří zápisy do DataStore. */
+    @Test
+    fun largeBatchReusesTokenCachesFoldersPrefetchesAndThrottlesStoreWrites() = runBlocking {
+        var updates = 0
+        val countingStore = object : BackupSettingsStore by store {
+            override suspend fun update(transform: (BackupSettings) -> BackupSettings) {
+                updates++
+                store.update(transform)
+            }
+        }
+        val batchProcessor = BackupProcessor(
+            db.callDao(), db.transcriptDao(), db.summaryDao(), db.backupDao(), countingStore, auth,
+            DriveClient(ServiceHttp(), server.url("/").toString().trimEnd('/')),
+            { mode, wifiOnly -> enqueued += mode to wifiOnly }, { problems += it }, { zone }, { now },
+        )
+        val ids = (1..8).map { insertCall(minute = it) }
+        ids.forEach { batchProcessor.startAfter(it) }
+        drive.requests.clear(); tokenCalls = 0; updates = 0
+        assertEquals(Outcome.DONE, batchProcessor.run())
+        assertEquals("jeden token pro celou dávku", 1, tokenCalls)
+        assertEquals(8, drive.files().size)
+        assertEquals(8, drive.data().size)
+        // 3 prefetch list() + 3 folder find() (root, data-folder, month) — ne 8*3=24 find() + složky pro každý hovor.
+        val gets = drive.requests.count { it.startsWith("GET /drive/v3/files") }
+        assertTrue("čekalo se málo GET požadavků díky prefetch+cache, bylo $gets", gets <= 8)
+        // Zápis do DataStore jen pro založení root složky (folder="") + jeden finální lastBackupAt.
+        assertTrue("throttlovaný zápis lastBackupAt, bylo $updates zápisů", updates <= 3)
+        assertEquals(now, store.current().lastBackupAt)
+    }
+
+    /** Vypršení tokenu uprostřed dávky ho jednou obnoví a zbytek hovorů dokončí. */
+    @Test
+    fun midBatchTokenExpiryRefreshesOnce() = runBlocking {
+        val ids = (1..4).map { insertCall(minute = it) }
+        ids.forEach { processor.startAfter(it) }
+        drive.tokens += "prvni"
+        tokens = ArrayDeque(listOf("prvni", "token"))
+        var uploadsSeen = 0
+        drive.intercept = { req ->
+            if (req.url.encodedPath.startsWith("/upload/") && ++uploadsSeen == 3) {
+                drive.tokens.remove("prvni")
+            }
+            null
+        }
+        assertEquals(Outcome.DONE, processor.run())
+        assertEquals(listOf("prvni"), cleared)
+        assertEquals(4, drive.files().size)
+    }
+
+    /** M4: Změna účtu uprostřed dávky zahodí celý BatchState (token, složky i přednačtený seznam). */
+    @Test
+    fun accountSwitchMidBatchResetsCachedFoldersAndToken() = runBlocking {
+        val accountsSeen = mutableListOf<String>()
+        val switchAuth = object : DriveAuth {
+            override suspend fun token(account: String): String {
+                accountsSeen += account
+                return "token"
+            }
+            override suspend fun clear(token: String) = Unit
+        }
+        val switchProcessor = BackupProcessor(
+            db.callDao(), db.transcriptDao(), db.summaryDao(), db.backupDao(), store, switchAuth,
+            DriveClient(ServiceHttp(), server.url("/").toString().trimEnd('/')),
+            { mode, wifiOnly -> enqueued += mode to wifiOnly }, { problems += it }, { zone }, { now },
+        )
+        val ids = (1..3).map { insertCall(minute = it) }
+        ids.forEach { switchProcessor.startAfter(it) }
+        var switched = false
+        drive.intercept = { req ->
+            if (!switched && req.url.encodedPath.startsWith("/upload/")) {
+                switched = true
+                runBlocking { store.update { it.copy(account = "druhy@example.com") } }
+            }
+            null
+        }
+        assertEquals(Outcome.DONE, switchProcessor.run())
+        assertEquals(listOf("jan@example.com", "druhy@example.com"), accountsSeen)
+        // Po přepnutí účtu se musí složky dohledat znovu (root + month + data-folder pro oba účty).
+        val folderFinds = drive.requests.count { it == "GET /drive/v3/files" }
+        assertTrue("složky se dohledaly znovu pro druhý účet, GET=$folderFinds", folderFinds >= 6)
     }
 }

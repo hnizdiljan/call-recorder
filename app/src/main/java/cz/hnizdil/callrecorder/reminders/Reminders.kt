@@ -72,7 +72,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val reminders = (context.applicationContext as CallRecorderApp).container.reminders
         val pending = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
+        CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (intent.action == SHOW) runCatching { reminders.ring() }
                 runCatching { reminders.schedule() }

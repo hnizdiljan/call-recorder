@@ -104,10 +104,12 @@ class AppContainer(val context: Context) {
     /** Hlasitost stran k nahrávce [audioPath]; null, když uložená není. */
     fun levelsOf(audioPath: String): ChannelLevels? = ChannelLevels.read(storage.levelsFor(File(audioPath)))
     val settingsStore: SettingsStore by lazy { DataStoreSettingsStore(context) }
-    val appSettings: AppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
+    private val appSettingsStore: DataStoreAppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
+    val appSettings: AppSettingsStore get() = appSettingsStore
+    val isAppLocked: Boolean get() = appSettingsStore.isLockedFailClosed
     val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao) }
     val reminders by lazy { Reminders(context, appSettings, database.summaryDao(), notifications) }
-    val notifications: RecordingNotifications by lazy { RecordingNotifications(context) }
+    val notifications: RecordingNotifications by lazy { RecordingNotifications(context, isAppLocked = ::isAppLocked) }
     val finalizer: RecordingFinalizer by lazy {
         RecordingFinalizer(
             callDao, storage, AacEncoder(), FlacEncoder(), AndroidCallInfoProvider(context), notifications, contactRules::ruleFor, contactRules::any,
@@ -163,7 +165,9 @@ class AppContainer(val context: Context) {
     val summaries: SummaryProcessor by lazy {
         SummaryProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), azureStore, summarizer,
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, backUp = { backup.startAfter(it) },
+            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
+            backUp = { backup.startAfter(it) },
+            beforeNotify = { appSettings.current() },
         )
     }
 
@@ -199,12 +203,14 @@ class AppContainer(val context: Context) {
             scheduleCheckUp = { DirectWorker.schedule(context, it) },
         )
     }
-    val directAudio by lazy { DirectCapture(directStore::load) }
+    val directAudio by lazy { DirectCapture(endpoint = directStore::load) }
 
-    /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha. */
+    /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha, a uklidí přímý záznam po pádu. */
     suspend fun recoverProcessing() {
         val work = WorkManager.getInstance(context)
         database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { work.cancelUniqueWork("$LEGACY_IN_PHONE-$it") }
+        runCatching { appSettings.current() }
+        runCatching { direct.recover() }
         transcription.recover()
         summaries.recover()
         backup.recover()
@@ -230,9 +236,6 @@ class AppContainer(val context: Context) {
             ?.also { ok -> runCatching { File(context.filesDir, "azure.result").writeText(if (ok) "ok" else "chyba") } }
 
     val finalizeScheduler = FinalizeScheduler { callId ->
-        val request = OneTimeWorkRequestBuilder<FinalizeRecordingWorker>()
-            .setInputData(workDataOf(FinalizeRecordingWorker.KEY_CALL_ID to callId))
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork("finalize-$callId", ExistingWorkPolicy.KEEP, request)
+        FinalizeRecordingWorker.enqueue(context, callId)
     }
 }

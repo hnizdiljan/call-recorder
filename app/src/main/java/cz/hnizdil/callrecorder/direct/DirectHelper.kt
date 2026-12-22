@@ -15,71 +15,126 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 /**
  * Pomocník, který běží mimo aplikaci s oprávněním ladění (uživatel shell) a smí proto nahrávat obě strany hovoru
- * přímo. Spouští ho [DirectStarter] příkazem app_process; mimo hovor jen čeká na spojení a nic nespotřebovává.
- * Zvuk posílá výhradně aplikaci, která zná klíč, a nikam ho neukládá.
+ * přímo. Spouští ho [DirectSetup] příkazem app_process; mimo hovor jen čeká na spojení a nic nespotřebovává.
+ * Poslouchá výhradně na loopback rozhraní 127.0.0.1 (SELinux na Androidu 14+ blokuje Unix socket mezi shell a aplikací),
+ * tajný klíč přijímá přes stdin a ověřuje každé spojení vzájemným HMAC handshake v konstantním čase.
  */
 object DirectHelper {
     const val PROCESS = "callrecorder-direct"
     const val READY = "PORT "
     private const val PACKAGE = "cz.hnizdil.callrecorder"
     private const val SHELL = "com.android.shell"
-    private const val CHECK_INTERVAL_MS = 3_600_000
+    private const val LOOPBACK_IPV4 = "127.0.0.1"
+    private const val CHECK_INTERVAL_MS = 3_600_000L
     private const val HANDSHAKE_TIMEOUT_MS = 3_000
     private const val GRANT_TIMEOUT_MS = 1_500L
     private const val KEY_TIMEOUT_MS = 10_000L
     private const val KEY_HEX_LENGTH = 64
+    private const val MAX_WORKERS = 4
+    private const val MAX_QUEUED_CONNECTIONS = 8
 
     @OptIn(ExperimentalStdlibApi::class)
     @JvmStatic
     fun main(args: Array<String>) {
         val key = readKey() ?: exitProcess(2)
-        stopOlderHelpers()
         val context = ShellContext(systemContext())
-        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        if (!installed(context)) exitProcess(0)
+        // Připoutat přísně na 127.0.0.1 (náhodný port); starší pomocníky ukončíme až po prvním ověřeném spojení.
+        val server = ServerSocket(0, 8, InetAddress.getByName(LOOPBACK_IPV4))
+        val workers = newWorkerPool()
+        val olderStopped = AtomicBoolean(false)
+        val watchdog = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "direct-watchdog").apply { isDaemon = true } }
+        // Po odinstalování aplikace nemá pomocník komu sloužit.
+        watchdog.scheduleWithFixedDelay(
+            { if (!installed(context)) exitProcess(0) },
+            CHECK_INTERVAL_MS, CHECK_INTERVAL_MS, TimeUnit.MILLISECONDS,
+        )
         println(READY + server.localPort)
+        System.out.flush()
         System.out.close()
-        server.soTimeout = CHECK_INTERVAL_MS
         while (true) {
-            val socket = try {
-                server.accept()
-            } catch (e: SocketTimeoutException) {
-                // Po odinstalování aplikace nemá pomocník komu sloužit.
-                if (!installed(context)) exitProcess(0)
-                continue
+            val socket = server.accept()
+            try {
+                workers.execute {
+                    runCatching {
+                        socket.use { s ->
+                            serveConnection(tcpConnection(s), key) { cmd, output ->
+                                if (olderStopped.compareAndSet(false, true)) stopOlderHelpers()
+                                handleCommand(cmd, output, context)
+                            }
+                        }
+                    }
+                }
+            } catch (_: RejectedExecutionException) {
+                runCatching { socket.close() }
             }
-            thread { runCatching { socket.use { serve(it, key, context) } } }
         }
     }
 
-    private fun serve(socket: Socket, key: ByteArray, context: Context) {
-        socket.soTimeout = HANDSHAKE_TIMEOUT_MS
-        val output = DataOutputStream(socket.getOutputStream())
-        when (DirectProtocol.receive(DataInputStream(socket.getInputStream()), output, key)) {
+    /**
+     * Omezený pool s [MAX_WORKERS] vlákny (s timeoutem při nečinnosti), aby běžící RECORD
+     * neblokoval řídicí příkazy PING/QUIT/REVOKE_DEBUGGING ve frontě.
+     */
+    internal fun newWorkerPool(): ExecutorService = ThreadPoolExecutor(
+        MAX_WORKERS, MAX_WORKERS, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(MAX_QUEUED_CONNECTIONS),
+    ).apply { allowCoreThreadTimeOut(true) }
+
+    private fun tcpConnection(socket: Socket): DirectConnection = object : DirectConnection {
+        override val inputStream: InputStream get() = socket.getInputStream()
+        override val outputStream: OutputStream get() = socket.getOutputStream()
+        override fun setTimeout(ms: Int) { socket.soTimeout = ms }
+        override fun close() = socket.close()
+    }
+
+    /** Ověří HMAC handshake v konstantním čase; cizí proces se odpojí bez odpovědi. */
+    internal fun serveConnection(
+        connection: DirectConnection,
+        key: ByteArray,
+        onCommand: (DirectProtocol.Command, DataOutputStream) -> Unit,
+    ): Boolean {
+        connection.setTimeout(HANDSHAKE_TIMEOUT_MS)
+        val output = DataOutputStream(connection.outputStream)
+        val command = DirectProtocol.receive(DataInputStream(connection.inputStream), output, key) ?: return false
+        onCommand(command, output)
+        return true
+    }
+
+    private fun handleCommand(command: DirectProtocol.Command, output: DataOutputStream, context: Context) {
+        when (command) {
             DirectProtocol.Command.PING -> DirectProtocol.accept(output)
             DirectProtocol.Command.RECORD -> record(output, context)
             DirectProtocol.Command.ALLOW_DEBUGGING ->
-                if (allowDebugging()) DirectProtocol.accept(output) else DirectProtocol.refuse(output, "Telefon oprávnění nedovolil")
+                if (setDebuggingPermission(grant = true)) DirectProtocol.accept(output) else DirectProtocol.refuse(output, "Telefon oprávnění nedovolil")
+            DirectProtocol.Command.REVOKE_DEBUGGING ->
+                if (setDebuggingPermission(grant = false)) DirectProtocol.accept(output) else DirectProtocol.refuse(output, "Oprávnění se nepodařilo odebrat")
             DirectProtocol.Command.QUIT -> { DirectProtocol.accept(output); exitProcess(0) }
-            null -> Unit
         }
     }
 
-    /** Dá aplikaci právo zapnout si po restartu telefonu bezdrátové ladění. Platí, dokud se aplikace neodinstaluje. */
-    private fun allowDebugging(): Boolean {
-        val grant = ProcessBuilder("cmd", "package", "grant", PACKAGE, Manifest.permission.WRITE_SECURE_SETTINGS).start()
-        return grant.waitFor(GRANT_TIMEOUT_MS, TimeUnit.MILLISECONDS) && grant.exitValue() == 0
+    /** Udělí nebo odebere aplikaci právo zapínat bezdrátové ladění. */
+    private fun setDebuggingPermission(grant: Boolean): Boolean {
+        val action = if (grant) "grant" else "revoke"
+        val proc = ProcessBuilder("cmd", "package", action, PACKAGE, Manifest.permission.WRITE_SECURE_SETTINGS).start()
+        return proc.waitFor(GRANT_TIMEOUT_MS, TimeUnit.MILLISECONDS) && proc.exitValue() == 0
     }
 
     /** Posílá prokládané 16bit vzorky (1. kanál uživatel, 2. druhá strana), dokud aplikace spojení nezavře. */
@@ -139,7 +194,7 @@ object DirectHelper {
         return record
     }
 
-    private fun installed(context: Context) = try {
+    private fun installed(context: Context): Boolean = try {
         context.packageManager.getPackageInfo(PACKAGE, 0) != null
     } catch (e: PackageManager.NameNotFoundException) {
         false

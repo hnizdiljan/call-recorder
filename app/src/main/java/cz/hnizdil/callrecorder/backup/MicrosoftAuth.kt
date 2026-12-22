@@ -18,6 +18,8 @@ class DeviceCode(val code: String, val url: String)
 
 class MicrosoftLogin(val account: String, val encryptedRefresh: String)
 
+private const val AAD = "onedrive:refresh"
+
 /** Veřejný klient pro osobní účty. Kód zadává uživatel u Microsoftu v prohlížeči. */
 class MicrosoftAuth(
     private val http: ServiceHttp,
@@ -63,7 +65,7 @@ class MicrosoftAuth(
             val result = answer.json()
             if (answer.code == 200) {
                 val account = drive.account(result.string("access_token"))
-                return MicrosoftLogin(account, cipher.encrypt(result.string("refresh_token")))
+                return MicrosoftLogin(account, cipher.encrypt(result.string("refresh_token"), AAD))
             }
             when (result.string("error")) {
                 "authorization_pending" -> continue
@@ -83,12 +85,12 @@ class MicrosoftAuth(
         val settings = store.current()
         if (!settings.oneDrive || settings.account != account) throw signedOut()
         if (owner == settings.encryptedRefresh && System.nanoTime() < expires) cached?.let { return it }
-        val refresh = cipher.decrypt(settings.encryptedRefresh) ?: throw signedOut()
+        val refresh = cipher.decrypt(settings.encryptedRefresh, AAD) ?: throw signedOut()
         val answer = post("token", "grant_type" to "refresh_token", "refresh_token" to refresh, "scope" to scope)
         if (answer.code != 200) throw signedOut()
         val result = answer.json()
         val access = result.string("access_token")
-        val updated = if ("refresh_token" in result) cipher.encrypt(result.string("refresh_token")) else settings.encryptedRefresh
+        val updated = if ("refresh_token" in result) cipher.encrypt(result.string("refresh_token"), AAD) else settings.encryptedRefresh
         withContext(NonCancellable) {
             store.update {
                 if (!it.oneDrive || it.account != account || it.encryptedRefresh != settings.encryptedRefresh) throw signedOut()

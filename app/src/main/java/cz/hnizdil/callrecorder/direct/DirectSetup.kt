@@ -1,9 +1,11 @@
 package cz.hnizdil.callrecorder.direct
 
 import cz.hnizdil.callrecorder.settings.SecretCipher
+import cz.hnizdil.callrecorder.ui.safeErrorDetail
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Spojení s posledním spuštěným pomocníkem, uložené šifrovaně. */
@@ -30,17 +33,17 @@ class DirectStore(private val file: File, private val cipher: SecretCipher) {
     @Synchronized
     fun load(): DirectEndpoint? {
         cached?.let { return it }
-        val text = try { cipher.decrypt(file.readText()) } catch (e: IOException) { null } ?: return null
+        val text = try { cipher.decrypt(file.readText(), AAD) } catch (e: IOException) { null } ?: return null
         val parts = text.split(':')
         val port = parts[0].toIntOrNull() ?: return null
-        val key = parts.getOrNull(1)?.hexToByteArray() ?: return null
+        val key = parts.getOrNull(1)?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return null
         return DirectEndpoint(port, key, exposed = parts.getOrNull(2) != SAFE_KEY).also { cached = it }
     }
 
     @OptIn(ExperimentalStdlibApi::class)
     @Synchronized
     fun save(endpoint: DirectEndpoint) {
-        file.writeText(cipher.encrypt("${endpoint.port}:${endpoint.key.toHexString()}" + if (endpoint.exposed) "" else ":$SAFE_KEY"))
+        file.writeText(cipher.encrypt("${endpoint.port}:${endpoint.key.toHexString()}" + if (endpoint.exposed) "" else ":$SAFE_KEY", AAD))
         cached = endpoint
     }
 
@@ -50,6 +53,7 @@ class DirectStore(private val file: File, private val cipher: SecretCipher) {
     private companion object {
         /** Klíč předaný na vstup pomocníka. Starší verze ho dávaly do příkazu a ten adbd zapisuje do systémového logu. */
         const val SAFE_KEY = "stdin"
+        const val AAD = "direct:endpoint"
     }
 }
 
@@ -110,6 +114,8 @@ interface DirectNotifier {
     fun askForCode()
     /** [offerWifi]: upozornění nabídne zapnout Wi-Fi, bez ní se přímý záznam nespustí. */
     fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean = false)
+    /** Záznam je vypnutý, ale právo měnit nastavení telefonu neměl kdo odebrat. */
+    fun showDirectPermissionKept()
     fun clearDirect()
 }
 
@@ -124,6 +130,8 @@ class DirectSetup(
     private val switch: DebuggingSwitch,
     private val ping: (DirectEndpoint) -> Boolean = ::answers,
     private val allow: (DirectEndpoint) -> Boolean = ::allowDebugging,
+    private val revoke: (DirectEndpoint) -> Boolean = ::revokeDebugging,
+    private val quit: (DirectEndpoint) -> Unit = ::quitHelper,
     /** Zapne nebo vypne pravidelnou kontrolu [checkUp]. */
     private val scheduleCheckUp: (Boolean) -> Unit = {},
     private val codeWaitMs: Long = 3 * 60_000L,
@@ -134,6 +142,9 @@ class DirectSetup(
     val state: StateFlow<DirectState> = mutableState
     private var job: Job? = null
     private val aloneLock = Mutex()
+    /** Serializuje přepínání bezdrátového ladění, recover() i turnOff(), aby si vzájemně nezhasly ladění. */
+    private val debuggingLock = Mutex()
+    private val recovered = AtomicBoolean(false)
 
     private val mutableAutoStart = MutableStateFlow(autoStartState())
     val autoStart: StateFlow<AutoStart> = mutableAutoStart
@@ -183,7 +194,10 @@ class DirectSetup(
      */
     fun start() = launch(waitForWifi = true) { if (switch.allowed) withDebugging { startHelper() } else startHelper() }
 
-    /** Zapne nebo vypne spouštění po restartu. Právo k tomu dá aplikaci běžící pomocník. */
+    /**
+     * Zapne nebo vypne spouštění po restartu. Právo k tomu dá aplikaci běžící pomocník; po vypnutí ho aplikace má dál,
+     * protože jím zapíná ladění i při ručním spuštění. Odebere se až s celým přímým záznamem.
+     */
     fun setAutoStart(on: Boolean) = scope.launch(Dispatchers.IO) {
         answerAutoStart(true)
         if (on) auto.turnOn() else auto.turnOff()
@@ -211,8 +225,9 @@ class DirectSetup(
         else -> AutoStart.NEEDS_RESTART
     }
 
-    /** Po startu aplikace: ladění, které při pádu zůstalo zapnuté, vypne. */
-    fun recover() {
+    /** Po startu aplikace: ladění, které při pádu zůstalo zapnuté, vypne. Proběhne jednou a pod zámkem [debuggingLock]. */
+    suspend fun recover() = debuggingLock.withLock {
+        if (!recovered.compareAndSet(false, true)) return@withLock
         if (auto.leftOn && switch.allowed) switch.isOn = false
         auto.leftOn = false
         if (auto.isOn) scheduleCheckUp(true)
@@ -283,12 +298,12 @@ class DirectSetup(
     private fun answersNow() = store.load()?.let(ping) ?: false
 
     /** Ladění, které si zapnul uživatel, nechá zapnuté. */
-    private suspend fun <T> withDebugging(block: suspend () -> T): T {
-        if (switch.isOn && !auto.leftOn) return block()
+    private suspend fun <T> withDebugging(block: suspend () -> T): T = debuggingLock.withLock {
+        if (switch.isOn && !auto.leftOn) return@withLock block()
         auto.leftOn = true
         try {
             switch.isOn = true
-            return block()
+            return@withLock block()
         } finally {
             switch.isOn = false
             auto.leftOn = false
@@ -307,15 +322,24 @@ class DirectSetup(
         mutableState.value = DirectState.Off
     }
 
-    /** Vypne pomocníka a přestane ho chtít. */
+    /**
+     * Odebere aplikaci právo měnit nastavení telefonu, vypne pomocníka a přestane ho chtít. Právo může odebrat jen
+     * běžící pomocník; když neběží nebo je ze starší verze, vypne se záznam i tak a uživatel se to dozví.
+     */
     fun turnOff() = launch {
-        store.load()?.let { runCatching { DirectLink.open(it, DirectProtocol.Command.QUIT).close() } }
-        store.clear()
-        auto.turnOff()
-        answerAutoStart(false)
-        scheduleCheckUp(false)
-        mutableAutoStart.value = autoStartState()
-        mutableState.value = DirectState.Off
+        debuggingLock.withLock {
+            val existing = store.load()
+            if (switch.allowed) existing?.let { runCatching { revoke(it) } }
+            val kept = switch.allowed
+            existing?.let { runCatching { quit(it) } }
+            store.clear()
+            auto.turnOff()
+            answerAutoStart(false)
+            scheduleCheckUp(false)
+            mutableAutoStart.value = autoStartState()
+            mutableState.value = DirectState.Off
+            if (kept) notifier.showDirectPermissionKept()
+        }
     }
 
     @OptIn(ExperimentalStdlibApi::class)
@@ -327,7 +351,7 @@ class DirectSetup(
         val command = "trap '' HUP; CLASSPATH='${apkPath()}' exec app_process /system/bin " +
             "--nice-name=${DirectHelper.PROCESS} ${DirectHelper::class.java.name} 2>/dev/null"
         val output = connect(command, (key.toHexString() + "\n").toByteArray()) { READY.containsMatchIn(it) }
-        val helperPort = READY.find(output)?.groupValues?.get(1)?.toInt() ?: throw IOException("Pomocník se v telefonu nespustil")
+        val helperPort = READY.find(output)?.groupValues?.get(1)?.toIntOrNull() ?: throw IOException("Pomocník se v telefonu nespustil")
         val endpoint = DirectEndpoint(helperPort, key)
         if (!ping(endpoint)) throw IOException("Pomocník neodpovídá")
         store.save(endpoint)
@@ -373,7 +397,7 @@ class DirectSetup(
             is WrongPairingCode -> "Kód nesouhlasí. Otevřete okno s kódem znovu a opište nový."
             is NotPaired -> "Telefon aplikaci nezná, spárujte ji znovu."
             is java.net.ConnectException -> "Ladění neodpovídá. Nechte okno s kódem otevřené, dokud kód neodešlete."
-            else -> e.message ?: "Nepodařilo se to (${e.javaClass.simpleName})"
+            else -> safeErrorDetail(e)
         }
         val needsPairing = e is WrongPairingCode || e is NotPaired
         val needsWifi = e is NoWifi
@@ -405,6 +429,18 @@ class DirectSetup(
             true
         } catch (e: IOException) {
             false
+        }
+
+        /** Odebere WRITE_SECURE_SETTINGS přes běžícího pomocníka. */
+        fun revokeDebugging(endpoint: DirectEndpoint): Boolean = try {
+            DirectLink.open(endpoint, DirectProtocol.Command.REVOKE_DEBUGGING).close()
+            true
+        } catch (e: IOException) {
+            false
+        }
+
+        fun quitHelper(endpoint: DirectEndpoint) {
+            DirectLink.open(endpoint, DirectProtocol.Command.QUIT).close()
         }
     }
 }

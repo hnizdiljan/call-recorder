@@ -59,6 +59,7 @@ class DirectSetupTest {
         override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
             events += if (ok) "běží" else "chyba"; lastMessage = message; offeredWifi = offerWifi
         }
+        override fun showDirectPermissionKept() { events += "právo zůstalo" }
         override fun clearDirect() { events += "pryč" }
     }
 
@@ -125,7 +126,8 @@ class DirectSetupTest {
     @Test
     fun exposedKeyIsReplaced() = runTest {
         prepareAuto()
-        file.writeText(cipher.encrypt("4321:" + "ab".repeat(32)))
+        // Starší verze text s polem nesvazovala.
+        file.writeText(cipher.encrypt("4321:" + "ab".repeat(32), aad = ""))
         val old = DirectStore(file, cipher)
         assertTrue(old.load()!!.exposed)
         val setup = DirectSetup(
@@ -430,7 +432,7 @@ class DirectSetupTest {
 
     /** Aplikace skončila dřív, než ladění vypnula. */
     @Test
-    fun debuggingLeftOnByCrashIsTurnedOff() {
+    fun debuggingLeftOnByCrashIsTurnedOff() = runTest {
         prepareAuto(); switch.isOn = true; switch.changes.clear()
         afterRestart(restarted()).recover()
         assertEquals("zapnul si ho uživatel", emptyList<Boolean>(), switch.changes)
@@ -475,5 +477,47 @@ class DirectSetupTest {
         setup.start().join()
         assertEquals(DirectState.Running, setup.state.value)
         assertEquals(listOf("chyba"), events)
+    }
+
+    /** Druhé volání téže instance (služba i aplikace) nesmí zhasnout ladění, které mezitím sama zapnula. */
+    @Test
+    fun recoveryRunsOnce() = runTest {
+        prepareAuto(); switch.isOn = true; switch.changes.clear()
+        val setup = afterRestart(restarted())
+        setup.recover()
+        auto.leftOn = true
+        setup.recover()
+        assertEquals(emptyList<Boolean>(), switch.changes)
+    }
+
+    private fun turningOff(revoke: (DirectEndpoint) -> Boolean) = DirectSetup(
+        store, Phone(), notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch,
+        ping = { true }, allow = { true }, revoke = revoke, quit = {},
+    )
+
+    /** Pomocník po restartu neběží a právo odebrat nemůže; vypnout přímý záznam musí jít i tak. */
+    @Test
+    fun turningOffWorksWithoutHelper() = runBlocking {
+        prepareAuto(); events.clear()
+        val setup = turningOff { false }
+        setup.turnOff().join()
+        assertFalse(store.isSetUp)
+        assertFalse(auto.isOn)
+        assertEquals(DirectState.Off, setup.state.value)
+        assertEquals("zůstalo právo, uživatel o tom ví", listOf("právo zůstalo"), events)
+    }
+
+    /** Vypnutí samostatného spouštění právo nechá, ruční spuštění jím zapíná ladění; odebere ho až vypnutí záznamu. */
+    @Test
+    fun permissionIsRevokedWithDirectRecordingOnly() = runBlocking {
+        var revoked = 0
+        prepareAuto(); events.clear()
+        val setup = turningOff { revoked++; switch.allowed = false; true }
+        setup.setAutoStart(false).join()
+        assertEquals(0, revoked)
+        setup.turnOff().join()
+        assertEquals(1, revoked)
+        assertEquals(DirectState.Off, setup.state.value)
+        assertTrue(events.isEmpty())
     }
 }

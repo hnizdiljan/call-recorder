@@ -9,6 +9,7 @@ import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.time.LocalDate
@@ -16,7 +17,9 @@ import java.time.ZoneId
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,5 +69,13 @@ class CallerCardTest {
         assertNull(last(Caller(null, null)))
         call(1_797_590_000_000, "Zdraví", local = true)
         assertNull(last())
+    }
+
+    @Test
+    fun callerCardIsHiddenWhenAppLockIsEnabled() {
+        assertTrue(shouldShowCallerCard(AppSettings(callerCard = true, locked = false), phoneLocked = false))
+        assertFalse(shouldShowCallerCard(AppSettings(callerCard = true, locked = true), phoneLocked = false))
+        assertFalse(shouldShowCallerCard(AppSettings(callerCard = true, callerCardWhenLocked = true, locked = true), phoneLocked = true))
+        assertFalse(shouldShowCallerCard(AppSettings(callerCard = true, callerCardWhenLocked = false, locked = false), phoneLocked = true))
     }
 }

@@ -5,6 +5,8 @@ import cz.hnizdil.callrecorder.processing.ServiceAnswer
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import java.io.File
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -13,6 +15,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -50,7 +53,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         val url = url("drive/v3/files") {
             addQueryParameter("q", "$query and trashed = false")
             addQueryParameter("orderBy", "createdTime")
-            addQueryParameter("pageSize", "1")
+            addQueryParameter("pageSize", FIND_PAGE_SIZE.toString())
             addQueryParameter("fields", "nextPageToken,files(id,size,md5Checksum)")
         }
         // Stránka může být prázdná, i když další stránka soubor má.
@@ -61,10 +64,14 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         return page.files.firstOrNull()
     }
 
-    override suspend fun inventory(token: String) = BackupInventory(list(token, BackupProcessor.DATA), list(token, BackupProcessor.AUDIO))
+    override suspend fun inventory(token: String) = coroutineScope {
+        val data = async { list(token, BackupProcessor.DATA) }
+        val audio = async { list(token, BackupProcessor.AUDIO) }
+        BackupInventory(data.await(), audio.await())
+    }
 
     /** Všechny soubory druhu [kind] mimo koš, nejstarší první. */
-    private suspend fun list(token: String, kind: String): List<DriveFile> {
+    suspend fun list(token: String, kind: String): List<DriveFile> {
         val url = url("drive/v3/files") {
             addQueryParameter("q", "appProperties has { key='kind' and value='${escape(kind)}' } and trashed = false")
             addQueryParameter("orderBy", "createdTime")
@@ -83,9 +90,9 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
 
     override suspend fun readText(token: String, id: String): String = send(token, content(id)).text
 
-    override suspend fun download(token: String, id: String, file: File) {
-        check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file))
-    }
+    /** Stáhne obsah do [file] a vrátí za letu spočítaný MD5 (hex). */
+    override suspend fun download(token: String, id: String, file: File): String =
+        check(http.download(Service.DRIVE, Request.Builder().url(content(id)).header("Authorization", "Bearer $token").build(), file, computeMd5 = true)).md5!!
 
     private fun content(id: String) = url("drive/v3/files", id) { addQueryParameter("alt", "media") }
 
@@ -112,26 +119,58 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         send(token, target, "PATCH", "{}".toRequestBody(JSON_TYPE), NOT_USABLE)
     }
 
-    /** Soubor se na Disku objeví až po nahrání celého obsahu. */
-    suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody, checkConsent: suspend () -> Unit = {}) =
-        upload(token, "upload/drive/v3/files", null, "POST", metadata(name, mime, parent, tags), content, checkConsent)
+    /** Soubor se na Disku objeví až po nahrání celého obsahu. Vrací id souboru. */
+    suspend fun create(token: String, name: String, mime: String, parent: String?, tags: Map<String, String>, content: RequestBody, checkConsent: suspend () -> Unit = {}): String =
+        upload(token, null, "POST", metadata(name, mime, parent, tags), content, checkConsent, tags)
 
     /** Přepíše obsah souboru; jméno i umístění, které mohl uživatel změnit, zůstanou. */
-    suspend fun replaceContent(token: String, id: String, content: RequestBody, checkConsent: suspend () -> Unit = {}) =
-        upload(token, "upload/drive/v3/files", id, "PATCH", "{}".toRequestBody(JSON_TYPE), content, checkConsent)
+    suspend fun replaceContent(token: String, id: String, content: RequestBody, checkConsent: suspend () -> Unit = {}) {
+        upload(token, id, "PATCH", "{}".toRequestBody(JSON_TYPE), content, checkConsent)
+    }
 
     private suspend fun upload(
-        token: String, path: String, id: String?, method: String, metadata: RequestBody, content: RequestBody, checkConsent: suspend () -> Unit,
-    ) {
+        token: String, id: String?, method: String, metadata: RequestBody, content: RequestBody,
+        checkConsent: suspend () -> Unit, tags: Map<String, String>? = null,
+    ): String {
+        val path = "upload/drive/v3/files"
         checkConsent()
+        val len = runCatching { content.contentLength() }.getOrDefault(-1L)
+        if (len in 0..MULTIPART_LIMIT) {
+            val multipart = MultipartBody.Builder()
+                .setType(MULTIPART_RELATED)
+                .addPart(metadata)
+                .addPart(content)
+                .build()
+            val url = url(path, id) {
+                addQueryParameter("uploadType", "multipart")
+                addQueryParameter("fields", "id")
+            }
+            val answer = send(token, url, method, multipart)
+            return resolveUploadedId(token, answer, tags, id)
+        }
         val started = send(token, url(path, id) { addQueryParameter("uploadType", "resumable") }, method, metadata)
         val target = started.location?.toHttpUrlOrNull()
         if (target == null || target.host != base.host || target.scheme != base.scheme || target.port != base.port) {
             throw ServiceException.Temporary("Google Disk nepřijal začátek nahrávání")
         }
-        // Adresa nahrávání je sama jednorázovým klíčem, token už nepotřebuje.
         checkConsent()
-        check(http.send(Service.DRIVE, Request.Builder().url(target).put(content).build()))
+        // Adresa nahrávání je sama jednorázovým klíčem, token už nepotřebuje.
+        val done = check(http.send(Service.DRIVE, Request.Builder().url(target).put(content).build()))
+        return resolveUploadedId(token, done, tags, id)
+    }
+
+    /** Nikdy nevrací prázdné id do cache: při chybějícím id v odpovědi zkusí dohledání přes find(), jinak hlásí chybu. */
+    private suspend fun resolveUploadedId(
+        token: String,
+        answer: ServiceAnswer,
+        tags: Map<String, String>?,
+        existingId: String?,
+    ): String {
+        val parsed = runCatching { answer.read(DriveFile.serializer()).id }.getOrNull()?.takeIf(String::isNotBlank)
+        if (parsed != null) return parsed
+        if (existingId != null) return existingId
+        if (tags != null) find(token, tags)?.id?.takeIf(String::isNotBlank)?.let { return it }
+        throw ServiceException.Temporary("Google Disk vrátil nečitelnou odpověď")
     }
 
     private suspend fun send(token: String, url: HttpUrl, method: String = "GET", body: RequestBody? = null, refused: String? = null): ServiceAnswer =
@@ -184,9 +223,13 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
 
     companion object {
         const val FOLDER_TYPE = "application/vnd.google-apps.folder"
+        const val FIND_PAGE_SIZE = 20
+        /** Malé soubory (.json, .txt, krátké .m4a) jdou jedním požadavkem; větší přes resumable. */
+        const val MULTIPART_LIMIT = 512L * 1024
         private const val NOT_USABLE = "Do této složky nejde zálohovat, vyberte jinou na svém Disku"
         private val FILE_ID = Regex("^[A-Za-z0-9_-]+$")
         private val JSON = Json { ignoreUnknownKeys = true; explicitNulls = false }
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val MULTIPART_RELATED = "multipart/related".toMediaType()
     }
 }

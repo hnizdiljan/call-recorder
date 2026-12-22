@@ -26,7 +26,7 @@ fun PcmSource.whileActive(job: Job): PcmSource = object : PcmSource by this {
 
 /** Zvuk z WAV souboru, který vytvořil [WavWriter]. */
 class WavSource(file: File) : PcmSource {
-    private val input: InputStream = file.inputStream().buffered()
+    private val input: InputStream = file.inputStream().buffered(BUFFER_SIZE)
     override val sampleRate: Int
     override val channels: Int
     private var bytes = ByteArray(0)
@@ -58,6 +58,10 @@ class WavSource(file: File) : PcmSource {
     }
 
     override fun close() = input.close()
+
+    companion object {
+        const val BUFFER_SIZE = 64 * 1024
+    }
 }
 
 /** Více kanálů smíchá průměrem do jednoho. */

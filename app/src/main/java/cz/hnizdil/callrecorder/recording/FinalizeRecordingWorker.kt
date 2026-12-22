@@ -2,22 +2,41 @@ package cz.hnizdil.callrecorder.recording
 
 import android.content.Context
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.local.foreground
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** Jednorázová finalizace nahrávky po hovoru. Chyby se zapisují k hovoru, ne do opakování. */
+/** WorkManager uchovává jedinečnou úlohu pro každý hovor i po restartu procesu.
+ * Převod zvuku běží v procesu vždy jen jeden, čekání na retry neblokuje další hovory. */
 class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        serially { processRecording() }
+    }
+
+    private suspend fun processRecording(): Result {
         val callId = inputData.getLong(KEY_CALL_ID, -1)
-        if (callId < 0) return Result.failure()
+        if (callId < 0) return Result.success()
         val container = (applicationContext as CallRecorderApp).container
         val finalizer = container.finalizer
         return try {
+            // Dlouhé zpracování převádíme na popředí; při omezení systému na pozadí bezpečně pokračuje normálně.
+            runCatching { setForeground(applicationContext.foreground(NOTIFICATION_ID, "Zpracovává se nahrávka hovoru", processing = true)) }
             finalizer.finalize(callId, again = runAttemptCount > 0)
             container.transcription.startAfterRecording(callId)
             container.backup.startAfter(callId)
             runCatching { container.cleaner.clean() }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (runAttemptCount < 3) {
                 Result.retry()
@@ -30,5 +49,16 @@ class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : Coroutin
 
     companion object {
         const val KEY_CALL_ID = "callId"
+        private const val NOTIFICATION_ID = 7_003
+        private val mutex = Mutex()
+
+        internal suspend fun <T> serially(block: suspend () -> T): T = mutex.withLock { block() }
+
+        fun enqueue(context: Context, callId: Long) {
+            val request = OneTimeWorkRequestBuilder<FinalizeRecordingWorker>()
+                .setInputData(workDataOf(KEY_CALL_ID to callId))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("finalize-$callId", ExistingWorkPolicy.KEEP, request)
+        }
     }
 }

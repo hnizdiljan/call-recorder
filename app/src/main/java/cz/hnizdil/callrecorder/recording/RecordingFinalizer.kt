@@ -10,6 +10,7 @@ import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.data.withAlsoCalled
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.ui.safeErrorMessage
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,7 +31,7 @@ class RecordingFinalizer(
     private val anyRules: suspend () -> Boolean = { false },
     private val sideEncoder: AudioEncoder = encoder,
     private val splitSides: suspend () -> Boolean = { false },
-    private val openEnhanced: (wav: File, direct: Boolean, sides: SideMixer.Analysis?) -> PcmSource = SpeechEnhancer::open,
+    private val openEnhanced: ((wav: File, direct: Boolean) -> PcmSource)? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Označí hovor jako nezpracovaný (např. po vyčerpání pokusů workeru); hotový hovor nemění. */
@@ -83,11 +84,14 @@ class RecordingFinalizer(
         }
         // Zůstane jen po pádu uprostřed hovoru; platí nahrávka z mikrofonu.
         storage.directFor(wav).delete()
-        val levels = call.levelsCsv?.parseLevelsCsv() ?: LevelMeter.measureWav(wav)
-        // Strany přímého záznamu se změří jednou pro společnou nahrávku i pro strany zvlášť.
-        val sides = if (call.micMode == MicMode.DIRECT) runCatching { SideMixer.analyze(wav) }.getOrNull() else null
-        try {
-            encodeForListening(wav, m4a!!, direct = call.micMode == MicMode.DIRECT, sides)
+        val direct = call.micMode == MicMode.DIRECT
+        val needLevels = call.levelsCsv == null
+        // Jeden průchod WAV změří výkon po 50 ms pro mix, strany, ChannelLevels i případný LevelMeter.
+        val analysis = runCatching { SpeechAnalysis.measureBlockPowers(wav, measureLevels = needLevels) }.getOrNull()
+        val levels = call.levelsCsv?.parseLevelsCsv() ?: analysis?.levels ?: LevelMeter.measureWav(wav)
+        val wantSides = direct && !again && runCatching { splitSides() }.getOrDefault(false)
+        val prepared = try {
+            encodeForListening(wav, m4a!!, direct, analysis, wantSides)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -99,9 +103,16 @@ class RecordingFinalizer(
             )
             return
         }
-        if (call.micMode == MicMode.DIRECT && !again) encodeSides(wav, sides)
+        if (wantSides) encodeSides(wav, prepared)
         // Jen pomůcka pro rozlišení mluvčích, nahrávku nesmí ohrozit.
-        runCatching { ChannelLevels.measure(wav).write(storage.levelsFor(wav)) }
+        runCatching {
+            val channelLevels = if (analysis != null && analysis.sampleRate % SpeechAnalysis.BLOCKS_PER_SECOND == 0) {
+                ChannelLevels.fromBlockPowers(analysis)
+            } else {
+                ChannelLevels.measure(wav)
+            }
+            channelLevels.write(storage.levelsFor(wav))
+        }
         val original = backUp(wav, flac!!)
         commit(callId, levels, endedAt, m4a, original, keptWarning, info)
         // WAV se maže až po zapsání výsledku – pád nebo opakování nikdy nepřijde o audio.
@@ -109,23 +120,52 @@ class RecordingFinalizer(
     }
 
     /** Převede upravený zvuk; když úprava selže, použije původní. */
-    private suspend fun encodeForListening(wav: File, m4a: File, direct: Boolean, sides: SideMixer.Analysis?) {
+    private suspend fun encodeForListening(
+        wav: File, m4a: File, direct: Boolean, analysis: WavBlockPowers?, withSides: Boolean,
+    ): SpeechEnhancer.Prepared? {
         val job = currentCoroutineContext().job
-        try {
-            openEnhanced(wav, direct, sides).use { encoder.encode(it.whileActive(job), m4a) }
+        fun encodePlain() = MonoSource(WavSource(wav)).use { encoder.encode(it.whileActive(job), m4a) }
+        val custom = openEnhanced
+        if (custom != null) {
+            try {
+                custom(wav, direct).use { encoder.encode(it.whileActive(job), m4a) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                encodePlain()
+            }
+            return null
+        }
+        val prepared = try {
+            analysis?.let { SpeechEnhancer.prepareAll(wav, it, direct, withSides) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            MonoSource(WavSource(wav)).use { encoder.encode(it.whileActive(job), m4a) }
+            null
         }
+        if (prepared != null) {
+            try {
+                prepared.openMain().use { encoder.encode(it.whileActive(job), m4a) }
+                return prepared
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Úprava selhala při čtení; zkusíme původní zvuk.
+            }
+        }
+        encodePlain()
+        return null
     }
 
     /** Strany zvlášť jen zpřesňují přepis; když se nepovedou obě, přepíše se společná nahrávka. */
-    private suspend fun encodeSides(wav: File, analysis: SideMixer.Analysis?) {
+    private suspend fun encodeSides(wav: File, prepared: SpeechEnhancer.Prepared?) {
         val sides = storage.sidesFor(wav)
         val job = currentCoroutineContext().job
         try {
-            if (splitSides()) sides.forEachIndexed { channel, file -> SpeechEnhancer.openSide(wav, channel, analysis).use { sideEncoder.encode(it.whileActive(job), file) } }
+            sides.forEachIndexed { channel, file ->
+                val source = prepared?.openSide?.invoke(channel) ?: SpeechEnhancer.openSide(wav, channel)
+                source.use { sideEncoder.encode(it.whileActive(job), file) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

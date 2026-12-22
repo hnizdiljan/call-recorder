@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,5 +40,16 @@ class AppSettingsTest {
     fun invalidRetentionMeansNever() = runTest {
         store.update { it.copy(keepAudioDays = -5) }
         assertEquals(null, store.current().keepAudioDays)
+    }
+
+    /** H3: Při studeném startu před prvním načtením DataStore musí zámek selhat bezpečně (fail-closed = redigovat). */
+    @Test
+    fun coldStartDefaultsFailClosedUntilSettingsAreLoaded() = runTest {
+        val fresh = DataStoreAppSettingsStore(ApplicationProvider.getApplicationContext<Context>(), "cold-" + UUID.randomUUID())
+        assertTrue("před načtením z DataStore musí být fail-closed", fresh.isLockedFailClosed)
+        assertFalse(fresh.current().locked)
+        assertFalse("po načtení výchozího locked=false se redakce vypne", fresh.isLockedFailClosed)
+        fresh.update { it.copy(locked = true) }
+        assertTrue(fresh.isLockedFailClosed)
     }
 }

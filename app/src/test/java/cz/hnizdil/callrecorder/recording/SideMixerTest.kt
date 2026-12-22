@@ -36,9 +36,9 @@ class SideMixerTest {
     @Test
     fun oneAnalysisServesMixAndSides() {
         val wav = call()
-        val analysis = SideMixer.analyze(wav)
-        assertArrayEquals(read(SideMixer.prepare(wav, SideMixer.analyze(wav))), read(SideMixer.prepare(wav, analysis)))
-        for (side in 0..1) assertArrayEquals(read(SideMixer.prepareSide(wav, side, SideMixer.analyze(wav))), read(SideMixer.prepareSide(wav, side, analysis)))
-        assertEquals(rate * 3, read(SideMixer.prepareSide(wav, 0, analysis)).size)
+        val prepared = SideMixer.prepare(wav, SpeechAnalysis.measureBlockPowers(wav))
+        assertArrayEquals(read(SideMixer.prepare(wav)), read(prepared.all))
+        for (side in 0..1) assertArrayEquals(read(SideMixer.prepareSide(wav, side)), read(prepared.side(side)))
+        assertEquals(rate * 3, read(prepared.side(0)).size)
     }
 }

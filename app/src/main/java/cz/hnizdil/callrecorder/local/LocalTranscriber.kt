@@ -38,7 +38,7 @@ class LocalTranscriber(
     val run: StateFlow<LocalRun?> = _run
 
     override suspend fun transcribe(audio: File, azure: AzureSettings, phrases: List<String>): List<TranscribedPhrase> =
-        withContext(Dispatchers.Default) {
+        withContext(Dispatchers.IO) {
             val model = LocalModels.byId(azure.localModel)?.takeIf(store::isReady)
                 ?: throw ServiceException.Rejected("Model pro přepis v telefonu není stažený")
             oneModel.withLock {

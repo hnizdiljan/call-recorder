@@ -87,7 +87,7 @@ class DataStoreAzureSettingsStore(
     private val geminiKeyCache = SecretCache()
 
     /** Klíče dešifruje Keystore, to na hlavní vlákno nepatří. */
-    override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.Default)
+    override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.IO)
 
     override suspend fun current(): AzureSettings = settings.first()
 
@@ -96,8 +96,8 @@ class DataStoreAzureSettingsStore(
             val old = prefs.toSettings()
             val next = transform(old)
             prefs[ENDPOINT] = next.endpoint
-            if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key)
-            if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey)
+            if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key, AAD_KEY)
+            if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey, AAD_GEMINI_KEY)
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
             prefs[AUTO] = next.autoTranscribe
@@ -113,8 +113,8 @@ class DataStoreAzureSettingsStore(
         val defaults = AzureSettings()
         return AzureSettings(
             endpoint = this[ENDPOINT] ?: defaults.endpoint,
-            key = keyCache.decrypt(this[KEY], cipher).ifEmpty { defaults.key },
-            geminiKey = geminiKeyCache.decrypt(this[GEMINI_KEY], cipher).ifEmpty { defaults.geminiKey },
+            key = keyCache.decrypt(this[KEY], cipher, AAD_KEY).ifEmpty { defaults.key },
+            geminiKey = geminiKeyCache.decrypt(this[GEMINI_KEY], cipher, AAD_GEMINI_KEY).ifEmpty { defaults.geminiKey },
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
             autoTranscribe = this[AUTO] ?: defaults.autoTranscribe,
@@ -130,7 +130,7 @@ class DataStoreAzureSettingsStore(
     private class SecretCache {
         @Volatile private var entry: Pair<String, String>? = null
 
-        fun decrypt(stored: String?, cipher: SecretCipher): String {
+        fun decrypt(stored: String?, cipher: SecretCipher, aad: String): String {
             if (stored.isNullOrEmpty()) {
                 if (entry != null) entry = null
                 return ""
@@ -138,7 +138,7 @@ class DataStoreAzureSettingsStore(
             entry?.let { (ciphertext, plain) -> if (ciphertext == stored) return plain }
             return synchronized(this) {
                 entry?.let { (ciphertext, plain) -> if (ciphertext == stored) return plain }
-                val plain = cipher.decrypt(stored) ?: run {
+                val plain = cipher.decrypt(stored, aad) ?: run {
                     entry = null
                     return ""
                 }
@@ -160,5 +160,7 @@ class DataStoreAzureSettingsStore(
         val IN_PHONE_WHEN_CHARGING = booleanPreferencesKey("in_phone_when_charging")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")
+        const val AAD_KEY = "azure:key"
+        const val AAD_GEMINI_KEY = "azure:gemini_key"
     }
 }

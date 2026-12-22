@@ -14,7 +14,11 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.local.foreground
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 enum class Outcome { DONE, RETRY, FAILED }
 
@@ -37,7 +41,12 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     /** Příprava před krokem, třeba přechod na popředí. */
     protected open suspend fun beforeStep() {}
 
-    override suspend fun doWork(): Result {
+    /** Kroky mluvící se službou se v jednom procesu omezují; null = hlídá si to krok sám. */
+    protected open val limit: Semaphore? get() = CLOUD_LIMIT
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) { limit?.withPermit { work() } ?: work() }
+
+    private suspend fun work(): Result {
         val callId = inputData.getLong(KEY_CALL_ID, -1)
         val step = step((applicationContext as CallRecorderApp).container)
         // Počítají se i pokusy, které systém zastavil (výpadek sítě, limit 10 minut na jeden běh).
@@ -61,6 +70,7 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     companion object {
         const val KEY_CALL_ID = "callId"
         private const val MAX_ATTEMPTS = 8
+        private val CLOUD_LIMIT = Semaphore(3)
 
         /** Krok z fronty [name] pro hovor ještě neskončil. */
         suspend fun isWaiting(context: Context, name: String, callId: Long, worker: Class<out CallStepWorker>? = null): Boolean =
@@ -95,6 +105,8 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(
 /** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. Služba podle nastavení. */
 open class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
     override fun step(container: AppContainer): CallStep = container.transcription
+    /** Že běží jen jeden, hlídá fronta přepisů; čekající úloha by držela telefon vzhůru. */
+    override val limit: Semaphore? get() = null
 
     override suspend fun beforeStep() {
         runCatching { setForeground(applicationContext.foreground(7_002, "Přepisuje se hovor v telefonu", processing = true)) }

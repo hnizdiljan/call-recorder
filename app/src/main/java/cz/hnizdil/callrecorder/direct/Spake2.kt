@@ -20,16 +20,19 @@ class Spake2(
 
     private val passwordHash = sha512(password)
     private val passwordScalar = clearCofactor(Ed25519.scalar(passwordHash))
-    private val privateKey = Ed25519.scalar(ByteArray(64).also(random::nextBytes)).shiftLeft(3)
+    private val privateKey = samplePrivateScalar(random).shiftLeft(3)
 
     /** Zpráva pro druhou stranu. */
     val message: ByteArray = (Ed25519.BASE * privateKey + mask(role) * passwordScalar).encode()
 
-    /** Společný klíč (64 bajtů); null, když zpráva není bod křivky. Jiný kód dá jiný klíč. */
+    /** Společný klíč (64 bajtů); null, když zpráva není kanonický bod křivky nebo vede na nulový bod. Jiný kód dá jiný klíč. */
     fun key(theirMessage: ByteArray): ByteArray? {
         val point = Ed25519.decode(theirMessage) ?: return null
         val other = if (role == Role.CLIENT) Role.SERVER else Role.CLIENT
-        val shared = ((point + -(mask(other) * passwordScalar)) * privateKey).encode()
+        val sharedPoint = (point + -(mask(other) * passwordScalar)) * privateKey
+        // Ochrana proti bodům malého řádu: výsledný bod nesmí být neutrální prvek (0, 1).
+        if (sharedPoint.isIdentity) return null
+        val shared = sharedPoint.encode()
         val client = role == Role.CLIENT
         val sha = MessageDigest.getInstance("SHA-512")
         listOf(
@@ -50,6 +53,14 @@ class Spake2(
         val N = Ed25519.decode("10e3df0ae37d8e7a99b5fe74b44672103dbddcbd06af680d71329a11693bc778".hexToByteArray())!!
 
         fun sha512(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-512").digest(data)
+
+        /** Nenulový kanonický skalár 1 <= s < ORDER. */
+        fun samplePrivateScalar(random: SecureRandom): BigInteger {
+            while (true) {
+                val s = Ed25519.scalar(ByteArray(64).also(random::nextBytes))
+                if (s.signum() > 0) return s
+            }
+        }
 
         /** Přičte násobky řádu, aby byl výsledek dělitelný osmi; stejně to dělá BoringSSL. */
         fun clearCofactor(scalar: BigInteger): BigInteger = (0..2).fold(scalar) { s, bit ->
@@ -87,6 +98,9 @@ internal object Ed25519 {
             return result
         }
 
+        /** Neutrální bod křivky (0, 1) v projektivních souřadnicích: X ≡ 0 a Y ≡ Z (mod P). */
+        val isIdentity: Boolean get() = x.mod(P).signum() == 0 && (y - z).mod(P).signum() == 0
+
         fun encode(): ByteArray {
             val inverse = z.modInverse(P)
             val out = littleEndian((y * inverse).mod(P))
@@ -97,15 +111,23 @@ internal object Ed25519 {
 
     fun decode(bytes: ByteArray): Point? {
         if (bytes.size != 32) return null
+        val sign = (bytes[31].toInt() and 0x80) != 0
         val y = number(bytes).clearBit(255)
+        // RFC 8032: y musí být kanonické (y < P).
+        if (y >= P) return null
         val square = (y * y).mod(P)
         val x2 = ((square - BigInteger.ONE) * (D * square + BigInteger.ONE).modInverse(P)).mod(P)
         var x = x2.modPow((P + BigInteger.valueOf(3)).shiftRight(3), P)
         if ((x * x - x2).mod(P).signum() != 0) x = (x * SQRT_M1).mod(P)
         if ((x * x - x2).mod(P).signum() != 0) return null
-        if (x.testBit(0) != (bytes[31].toInt() and 0x80 != 0)) x = x.negate().mod(P)
+        // RFC 8032: nulové x má vždy znaménkový bit 0.
+        if (x.signum() == 0 && sign) return null
+        if (x.testBit(0) != sign) x = x.negate().mod(P)
         return Point(x, y, BigInteger.ONE, (x * y).mod(P))
     }
+
+    /** Ověří, že 32bajtový skalár (little-endian) je kanonický (0 <= s < ORDER). */
+    fun isCanonicalScalar(bytes: ByteArray): Boolean = bytes.size == 32 && number(bytes) < ORDER
 
     /** 64 bajtů zmenšených na číslo menší než řád. */
     fun scalar(bytes: ByteArray): BigInteger = number(bytes).mod(ORDER)

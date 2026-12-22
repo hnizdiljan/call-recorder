@@ -98,4 +98,16 @@ class ChannelLevelsTest {
         assertEquals(expectedMean0, levels.meanDb(0, listOf(0L..1_000L))!!, 1e-12)
         assertEquals(expectedMean1, levels.meanDb(1, listOf(0L..1_000L))!!, 1e-12)
     }
+
+    @Test
+    fun fromBlockPowersMatchesDirectMeasure() {
+        val wav = stereoWav()
+        val direct = ChannelLevels.measure(wav)
+        val derived = ChannelLevels.fromBlockPowers(SpeechAnalysis.measureBlockPowers(wav))
+        assertEquals(direct.channels, derived.channels)
+        for (ch in 0..1) {
+            assertEquals(direct.meanDb(ch, listOf(0L..2_000L))!!, derived.meanDb(ch, listOf(0L..2_000L))!!, 0.01)
+            assertEquals(direct.loudest(ch, 5), derived.loudest(ch, 5))
+        }
+    }
 }

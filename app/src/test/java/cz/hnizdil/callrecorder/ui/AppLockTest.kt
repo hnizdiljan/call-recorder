@@ -68,4 +68,16 @@ class AppLockTest {
         assertTrue(cancelled.isEmpty())
         assertEquals(1, cleanedUp)
     }
+
+    @Test
+    fun lockNowImmediatelyLocksEvenWithinGraceOrErrand() {
+        lock.unlock()
+        lock.expectReturn()
+        lock.left()
+        now += 1_000L
+        lock.lockNow()
+        assertFalse(lock.unlocked)
+        lock.returned()
+        assertFalse(lock.unlocked)
+    }
 }

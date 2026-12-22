@@ -101,7 +101,7 @@ class ChannelMixerTest {
         val quiet = arrayOfNulls<Double>(8)
         val me = channel(1, *quiet).withTone(500, 1..1, -38.0).withTone(500, 4..4, -38.0)
         val other = channel(2, *quiet).withTone(900, 2..2, -18.0).withTone(900, 4..4, -18.0)
-        val out = mix(me, other, { wav -> SideMixer.prepare(wav, SideMixer.analyze(wav)) })
+        val out = mix(me, other, { wav -> SideMixer.prepare(wav) })
         assertEquals(me.size, out.size)
         assertEquals("srovnaná hlasitost", out.tone(1, 500), out.tone(2, 900), 2.0)
         assertEquals("současně oba", 0.0, out.tone(4, 500) - out.tone(4, 900), 2.0)
@@ -112,10 +112,10 @@ class ChannelMixerTest {
     fun noiseOfSilentSideIsTurnedDown() {
         val noisy = channel(1, -60.0, -60.0, -60.0, -60.0, -60.0, -60.0).withTone(700, 1..1, -30.0)
         val other = ShortArray(noisy.size).withTone(900, 3..4, -20.0)
-        val out = mix(noisy, other, { wav -> SideMixer.prepare(wav, SideMixer.analyze(wav)) })
+        val out = mix(noisy, other, { wav -> SideMixer.prepare(wav) })
         assertTrue("${out.tone(1, 700)}", out.tone(1, 700) > -26)
         assertTrue("${out.tone(3, 900)}", out.tone(3, 900) > -26)
         assertTrue("hluk při řeči druhé strany ${out.tone(3, 500)}", out.tone(3, 500) < -60)
-        assertTrue(mix(ShortArray(rate), ShortArray(rate), { wav -> SideMixer.prepare(wav, SideMixer.analyze(wav)) }).all { it.toInt() == 0 })
+        assertTrue(mix(ShortArray(rate), ShortArray(rate), { wav -> SideMixer.prepare(wav) }).all { it.toInt() == 0 })
     }
 }

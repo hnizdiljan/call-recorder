@@ -16,6 +16,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -188,25 +190,119 @@ class BackupProcessor(
         }
     }
 
+    /** Stav jedné dávky zálohy, svázaný s účtem a úložištěm; při jejich změně se celý vynuluje. */
+    private inner class BatchState {
+        private var boundTo: Pair<Boolean, String>? = null
+        private var token: String? = null
+        var rootFolderId: String? = null
+        var dataFolderId: String? = null
+        val monthFolderIds = HashMap<String, String>()
+        var prefetched = false
+        val remoteFiles = HashMap<String, MutableMap<Long, DriveFile>>()
+        var lastBackupSavedAt = 0L
+        var pendingBackupAt: Long? = null
+        var callsSinceSave = 0
+
+        fun bind(settings: BackupSettings) {
+            val target = settings.oneDrive to settings.account
+            if (boundTo == target) return
+            boundTo = target
+            token = null
+            rootFolderId = null
+            dataFolderId = null
+            monthFolderIds.clear()
+            prefetched = false
+            remoteFiles.clear()
+        }
+
+        /** Vypršelý token jednou obnoví; celé [block] jde bezpečně opakovat. */
+        suspend fun <T> withToken(settings: BackupSettings, block: suspend (String) -> T): T {
+            bind(settings)
+            val access = if (settings.oneDrive) requireNotNull(microsoft) else auth
+            val current = token ?: (access.token(settings.account) ?: throw ServiceException.SignedOut()).also { token = it }
+            return try {
+                block(current)
+            } catch (e: ServiceException.SignedOut) {
+                access.clear(current)
+                token = null
+                val fresh = access.token(settings.account) ?: throw e
+                token = fresh
+                block(fresh)
+            }
+        }
+
+        suspend fun prefetch(settings: BackupSettings) = withToken(settings) { tok ->
+            coroutineScope {
+                val audio = async { drive.list(tok, AUDIO) }
+                val data = async { drive.list(tok, DATA) }
+                val text = async { drive.list(tok, TEXT) }
+                fun index(list: List<DriveFile>): MutableMap<Long, DriveFile> =
+                    list.reversed().mapNotNull { f -> f.appProperties["call"]?.toLongOrNull()?.let { it to f } }.toMap(HashMap())
+                remoteFiles[AUDIO] = index(audio.await())
+                remoteFiles[DATA] = index(data.await())
+                remoteFiles[TEXT] = index(text.await())
+                prefetched = true
+            }
+        }
+
+        fun findCached(kind: String, startedAt: Long): DriveFile? = remoteFiles[kind]?.get(startedAt)
+
+        fun remember(kind: String, startedAt: Long, file: DriveFile) {
+            if (prefetched) remoteFiles.getOrPut(kind) { HashMap() }[startedAt] = file
+        }
+    }
+
+    private suspend fun flushLastBackup(batch: BatchState, force: Boolean = false) {
+        val pending = batch.pendingBackupAt ?: return
+        if (!force && batch.callsSinceSave < LAST_BACKUP_EVERY_CALLS && pending - batch.lastBackupSavedAt < LAST_BACKUP_THROTTLE_MS) return
+        batch.pendingBackupAt = null
+        batch.lastBackupSavedAt = pending
+        batch.callsSinceSave = 0
+        store.update { it.copy(lastBackupAt = pending) }
+    }
+
     private suspend fun processQueue(): Outcome {
         val end = clock() + MAX_RUN_MS
         val tried = mutableSetOf<Long>()
-        while (true) {
-            val settings = store.current()
-            if (!settings.enabled) {
-                backups.clearQueue()
-                return Outcome.DONE
+        val batch = BatchState()
+        try {
+            while (true) {
+                val settings = store.current()
+                if (!settings.enabled) {
+                    backups.clearQueue()
+                    return Outcome.DONE
+                }
+                batch.bind(settings)
+                val queued = backups.findCallIds(StepStatus.QUEUED)
+                if (queued.isEmpty()) return Outcome.DONE
+                if (!settings.oneDrive && !batch.prefetched && queued.size > PREFETCH_THRESHOLD) {
+                    try {
+                        batch.prefetch(settings)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ServiceException.Temporary) {
+                        return Outcome.RETRY
+                    } catch (e: ServiceException.SignedOut) {
+                        backups.failQueue(e.message!!)
+                        report(e.message!!, needsSignIn = true)
+                        return Outcome.DONE
+                    } catch (_: Exception) {
+                        // Při chybě přednačtení pokračujeme po jednom hovoru, aby se chyba zapsala ke konkrétnímu hovoru.
+                    }
+                }
+                val call = queued.firstNotNullOfOrNull { calls.getById(it) } ?: return Outcome.DONE
+                if (clock() >= end) {
+                    scheduler.enqueue(BackupStart.APPEND, settings.wifiOnly)
+                    return Outcome.DONE
+                }
+                tried += call.id
+                if (!backUp(call, settings, batch)) return Outcome.RETRY
+                // Když Disk zase funguje, zaslouží si další pokus i dřívější neúspěchy; v jednom průchodu jen jeden.
+                val failed = backups.findCallIds(StepStatus.FAILED)
+                if (call.id !in failed) failed.filter { it !in tried }.forEach { backups.queue(it) }
             }
-            val call = backups.findCallIds(StepStatus.QUEUED).firstNotNullOfOrNull { calls.getById(it) } ?: return Outcome.DONE
-            if (clock() >= end) {
-                scheduler.enqueue(BackupStart.APPEND, settings.wifiOnly)
-                return Outcome.DONE
-            }
-            tried += call.id
-            if (!backUp(call, settings)) return Outcome.RETRY
-            // Když Disk zase funguje, zaslouží si další pokus i dřívější neúspěchy; v jednom průchodu jen jeden.
-            val failed = backups.findCallIds(StepStatus.FAILED)
-            if (call.id !in failed) failed.filter { it !in tried }.forEach { backups.queue(it) }
+        } finally {
+            withContext(NonCancellable) { flushLastBackup(batch, force = true) }
         }
     }
 
@@ -219,7 +315,7 @@ class BackupProcessor(
     }
 
     /** Vrací false, když má smysl počkat a zkusit to později. Stav se zapíše, jen když hovor mezitím nikdo nezařadil znovu. */
-    private suspend fun backUp(call: CallEntity, settings: BackupSettings): Boolean {
+    private suspend fun backUp(call: CallEntity, settings: BackupSettings, batch: BatchState): Boolean {
         if (backups.markRunning(call.id) == 0) return true
         // Bez cesty nahrávku uklidil uživatel, jinak zmizela.
         val audio = call.audioPath?.let(::File)
@@ -232,7 +328,6 @@ class BackupProcessor(
             return true
         }
         try {
-            val access = if (settings.oneDrive) requireNotNull(microsoft) else auth
             suspend fun checkConsent() {
                 val current = store.current()
                 if (!current.enabled || current.account != settings.account || current.oneDrive != settings.oneDrive ||
@@ -242,14 +337,16 @@ class BackupProcessor(
                     throw ServiceException.Temporary("Změnilo se nastavení zálohy")
                 }
             }
-            access.withToken(settings.account) {
+            batch.withToken(settings) {
                 checkConsent()
-                upload(it, call, audio, settings, ::checkConsent)
+                upload(it, call, audio, settings, batch, ::checkConsent)
             }
             checkConsent()
             backups.finish(call.id, StepStatus.DONE, null)
             clearProblem()
-            store.update { it.copy(lastBackupAt = clock()) }
+            batch.pendingBackupAt = clock()
+            batch.callsSinceSave++
+            flushLastBackup(batch)
         } catch (e: CancellationException) {
             throw e
         } catch (e: UploadStopped) {
@@ -285,7 +382,7 @@ class BackupProcessor(
     private class UploadStopped : Exception()
 
     private suspend fun upload(
-        token: String, call: CallEntity, audio: File?, settings: BackupSettings, checkConsent: suspend () -> Unit,
+        token: String, call: CallEntity, audio: File?, settings: BackupSettings, batch: BatchState, checkConsent: suspend () -> Unit,
     ) {
         val zone = zone()
         val phrases = if (settings.includeText) transcripts.getPhrases(call.id) else emptyList()
@@ -302,41 +399,62 @@ class BackupProcessor(
         val name = backupName(call, zone)
         // Začátek hovoru zůstává stejný i po přeinstalaci, číslo řádku v databázi ne.
         fun tags(kind: String) = mapOf("kind" to kind, "call" to call.startedAt.toString())
+        suspend fun findFile(kind: String): DriveFile? =
+            if (batch.prefetched) batch.findCached(kind, call.startedAt) else drive.find(token, tags(kind))
         suspend fun save(kind: String, fileName: String, mime: String, text: String, folder: suspend () -> String) {
             val bytes = text.toByteArray()
+            val hash = md5(bytes)
             val body = bytes.toRequestBody("$mime; charset=utf-8".toMediaType())
-            val old = drive.find(token, tags(kind))
-            if (old == null) drive.create(token, fileName, mime, folder(), tags(kind), body, checkConsent)
-            else if (old.md5Checksum != md5(bytes)) drive.replaceContent(token, old.id, body, checkConsent)
+            val old = findFile(kind)
+            if (old == null) {
+                val id = drive.create(token, fileName, mime, folder(), tags(kind), body, checkConsent)
+                batch.remember(kind, call.startedAt, DriveFile(id, bytes.size.toLong(), hash))
+            } else if (old.md5Checksum != hash) {
+                drive.replaceContent(token, old.id, body, checkConsent)
+                batch.remember(kind, call.startedAt, old.copy(size = bytes.size.toLong(), md5Checksum = hash))
+            }
         }
         if (audio != null) {
             val content = audio.asRequestBody(audioMimeType(audio).toMediaType())
-            val found = drive.find(token, tags(AUDIO))
-            if (found == null) drive.create(token, "$name.${audio.extension}", audioMimeType(audio), monthFolder(token, month), tags(AUDIO), content, checkConsent)
-            else if (found.size != audio.length()) drive.replaceContent(token, found.id, content, checkConsent)
+            val found = findFile(AUDIO)
+            if (found == null) {
+                val id = drive.create(token, "$name.${audio.extension}", audioMimeType(audio), monthFolder(token, month, batch), tags(AUDIO), content, checkConsent)
+                batch.remember(AUDIO, call.startedAt, DriveFile(id, audio.length()))
+            } else if (found.size != audio.length()) {
+                drive.replaceContent(token, found.id, content, checkConsent)
+                batch.remember(AUDIO, call.startedAt, found.copy(size = audio.length()))
+            }
         }
         // Po vypnutí přepisů v záloze se dřív uložená data nesmí přepsat prázdnými.
-        if (phrases.isNotEmpty() || drive.find(token, tags(DATA)) == null) {
-            save(DATA, "$name.json", "application/json", CallBackup.of(call, phrases, summary, tasks).toText()) { dataFolder(token) }
+        if (phrases.isNotEmpty() || findFile(DATA) == null) {
+            save(DATA, "$name.json", "application/json", CallBackup.of(call, phrases, summary, tasks).toText()) { dataFolder(token, batch) }
         }
-        if (phrases.isNotEmpty()) save("text", "$name.txt", "text/plain", backupText(call, summary, tasks, phrases, zone)) { monthFolder(token, month) }
+        if (phrases.isNotEmpty()) save(TEXT, "$name.txt", "text/plain", backupText(call, summary, tasks, phrases, zone)) { monthFolder(token, month, batch) }
     }
 
-    private suspend fun dataFolder(token: String): String {
+    private suspend fun dataFolder(token: String, batch: BatchState? = null): String {
+        batch?.dataFolderId?.let { return it }
         val tags = mapOf("kind" to "data-folder")
-        return drive.find(token, tags)?.id ?: drive.createFolder(token, DATA_FOLDER_NAME, rootFolder(token), tags)
+        return (drive.find(token, tags)?.id ?: drive.createFolder(token, DATA_FOLDER_NAME, rootFolder(token, batch), tags))
+            .also { batch?.dataFolderId = it }
     }
 
-    private suspend fun monthFolder(token: String, month: String): String {
+    private suspend fun monthFolder(token: String, month: String, batch: BatchState? = null): String {
+        batch?.monthFolderIds?.get(month)?.let { return it }
         val tags = mapOf("kind" to "month", "month" to month)
-        return drive.find(token, tags)?.id ?: drive.createFolder(token, month, rootFolder(token), tags)
+        return (drive.find(token, tags)?.id ?: drive.createFolder(token, month, rootFolder(token, batch), tags))
+            .also { batch?.monthFolderIds?.put(month, it) }
     }
 
     /** Výběr složky může přijít uprostřed zálohy, složka se ale smí založit jen jednou. */
-    private suspend fun rootFolder(token: String): String = folderLock.withLock {
-        val tags = mapOf("kind" to "root")
-        drive.find(token, tags)?.id ?: drive.createFolder(token, FOLDER_NAME, null, tags).also {
-            store.update { it.copy(folder = "") }
+    private suspend fun rootFolder(token: String, batch: BatchState? = null): String {
+        batch?.rootFolderId?.let { return it }
+        return folderLock.withLock {
+            batch?.rootFolderId?.let { return@withLock it }
+            val tags = mapOf("kind" to "root")
+            (drive.find(token, tags)?.id ?: drive.createFolder(token, FOLDER_NAME, null, tags).also {
+                store.update { s -> s.copy(folder = "") }
+            }).also { batch?.rootFolderId = it }
         }
     }
 
@@ -347,6 +465,11 @@ class BackupProcessor(
         private const val DATA_FOLDER_NAME = "Data pro obnovu"
         const val AUDIO = "audio"
         const val DATA = "data"
+        const val TEXT = "text"
+        /** Nad tento počet hovorů ve frontě se seznam na Disku načte hromadně přes list(). */
+        const val PREFETCH_THRESHOLD = 5
+        private const val LAST_BACKUP_THROTTLE_MS = 5_000L
+        private const val LAST_BACKUP_EVERY_CALLS = 20
         /** Systém dá úloze 10 minut; rozdělaný hovor se musí stihnout dokončit. */
         private const val MAX_RUN_MS = 7 * 60_000L
         private val MONTH = DateTimeFormatter.ofPattern("yyyy-MM")

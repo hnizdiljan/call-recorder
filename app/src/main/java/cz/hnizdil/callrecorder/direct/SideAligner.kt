@@ -16,14 +16,45 @@ class SideAligner(private val rate: Int) {
         var starved = true
 
         fun add(samples: ShortArray, count: Int) {
-            for (i in 0 until count) {
-                if (size == data.size) drop(1)
-                data[(head + size++) % data.size] = samples[i]
+            if (count <= 0) return
+            if (count >= data.size) {
+                System.arraycopy(samples, count - data.size, data, 0, data.size)
+                head = 0
+                size = data.size
+                return
             }
+            val overflow = size + count - data.size
+            if (overflow > 0) drop(overflow)
+            val tail = (head + size) % data.size
+            val first = min(count, data.size - tail)
+            System.arraycopy(samples, 0, data, tail, first)
+            if (count > first) System.arraycopy(samples, first, data, 0, count - first)
+            size += count
         }
+
+        fun addSilence(count: Int) {
+            if (count <= 0) return
+            if (count >= data.size) {
+                data.fill(0)
+                head = 0
+                size = data.size
+                return
+            }
+            val overflow = size + count - data.size
+            if (overflow > 0) drop(overflow)
+            val tail = (head + size) % data.size
+            val first = min(count, data.size - tail)
+            data.fill(0, tail, tail + first)
+            if (count > first) data.fill(0, 0, count - first)
+            size += count
+        }
+
         fun take(): Short {
             if (size == 0) { starved = true; return 0 }
-            return data[head].also { drop(1) }
+            val v = data[head]
+            if (++head == data.size) head = 0
+            size--
+            return v
         }
         fun drop(count: Int) { head = (head + count) % data.size; size -= count }
     }
@@ -37,7 +68,7 @@ class SideAligner(private val rate: Int) {
         val queue = sides[side]
         if (queue.starved) {
             val silence = (elapsedFrames - count - written - queue.size).coerceIn(0, rate.toLong()).toInt()
-            queue.add(ShortArray(silence), silence)
+            queue.addSilence(silence)
             queue.starved = false
         }
         queue.add(samples, count)

@@ -6,23 +6,32 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 interface SecretCipher {
-    fun encrypt(plain: String): String
-    /** null, když text nejde dešifrovat (poškozený, nebo už klíč v telefonu není). */
-    fun decrypt(stored: String): String?
+    /** [aad] = pole, ke kterému text patří; přesunutý jinam se nedešifruje. */
+    fun encrypt(plain: String, aad: String = DEFAULT_AAD): String
+    /** null, když text nejde dešifrovat (poškozený, z jiného pole, nebo už klíč v telefonu není). */
+    fun decrypt(stored: String, aad: String = DEFAULT_AAD): String?
+
+    companion object {
+        const val DEFAULT_AAD = "cz.hnizdil.callrecorder.secret.v1"
+    }
 }
 
-/** AES-GCM; uložená podoba je Base64 z inicializačního vektoru a šifrovaného textu. */
+/**
+ * AES-GCM; uložená podoba je Base64 z inicializačního vektoru a šifrovaného textu. Texty ze starších verzí nejsou
+ * svázané s polem a přečtou se taky; starší verze ale nové texty nepřečte.
+ */
 open class AesGcmCipher(private val key: () -> SecretKey) : SecretCipher {
-    override fun encrypt(plain: String): String = encryptWith(key(), plain)
+    override fun encrypt(plain: String, aad: String): String = encryptWith(key(), plain, aad)
 
-    override fun decrypt(stored: String): String? = try {
-        decryptWith(key(), stored)
+    override fun decrypt(stored: String, aad: String): String? = try {
+        decryptWith(key(), stored, aad)
     } catch (e: GeneralSecurityException) {
         null
     } catch (e: ProviderException) {
@@ -31,15 +40,27 @@ open class AesGcmCipher(private val key: () -> SecretKey) : SecretCipher {
         null
     }
 
-    protected fun encryptWith(secretKey: SecretKey, plain: String): String {
+    protected fun encryptWith(secretKey: SecretKey, plain: String, aad: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, secretKey) }
+        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray())
         return Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(plain.toByteArray()))
     }
 
-    protected fun decryptWith(secretKey: SecretKey, stored: String): String {
+    protected fun decryptWith(secretKey: SecretKey, stored: String, aad: String): String {
         val bytes = Base64.getDecoder().decode(stored)
+        require(bytes.size > IV_SIZE)
+        return try {
+            open(secretKey, bytes, aad)
+        } catch (e: AEADBadTagException) {
+            if (aad.isEmpty()) throw e
+            open(secretKey, bytes, "")
+        }
+    }
+
+    private fun open(secretKey: SecretKey, bytes: ByteArray, aad: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, bytes, 0, IV_SIZE))
+        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray())
         return String(cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE))
     }
 
@@ -68,20 +89,20 @@ class KeystoreSecretCipher internal constructor(
         }
     }
 
-    override fun encrypt(plain: String): String {
+    override fun encrypt(plain: String, aad: String): String {
         val current = getKey()
         return try {
-            encryptWith(current, plain)
+            encryptWith(current, plain, aad)
         } catch (e: GeneralSecurityException) {
             invalidate(current)
-            encryptWith(getKey(), plain)
+            encryptWith(getKey(), plain, aad)
         } catch (e: ProviderException) {
             invalidate(current)
-            encryptWith(getKey(), plain)
+            encryptWith(getKey(), plain, aad)
         }
     }
 
-    override fun decrypt(stored: String): String? {
+    override fun decrypt(stored: String, aad: String): String? {
         val current = try {
             getKey()
         } catch (e: GeneralSecurityException) {
@@ -90,20 +111,20 @@ class KeystoreSecretCipher internal constructor(
             return null
         }
         return try {
-            decryptWith(current, stored)
+            decryptWith(current, stored, aad)
         } catch (e: GeneralSecurityException) {
-            retryDecrypt(current, stored)
+            retryDecrypt(current, stored, aad)
         } catch (e: ProviderException) {
-            retryDecrypt(current, stored)
+            retryDecrypt(current, stored, aad)
         } catch (e: IllegalArgumentException) {
             null
         }
     }
 
-    private fun retryDecrypt(failed: SecretKey, stored: String): String? {
+    private fun retryDecrypt(failed: SecretKey, stored: String, aad: String): String? {
         invalidate(failed)
         return try {
-            decryptWith(getKey(), stored)
+            decryptWith(getKey(), stored, aad)
         } catch (e: GeneralSecurityException) {
             null
         } catch (e: ProviderException) {

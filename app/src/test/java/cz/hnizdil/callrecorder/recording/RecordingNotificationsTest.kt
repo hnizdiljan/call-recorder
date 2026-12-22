@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.reminders.Overview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,5 +91,28 @@ class RecordingNotificationsTest {
         notifications.showHeadset()
         notifications.hideRecording()
         assertTrue(shown().isEmpty())
+    }
+
+    /** Při zapnutém zámku aplikace notifikace nesmí prozradit jméno, téma ani text úkolů. */
+    @Test
+    fun appLockRedactsSensitiveNotificationsAndSetsSecretVisibility() {
+        val locked = RecordingNotifications(context, isAppLocked = { true })
+        locked.showSummaryReady(7, "Tajný Kontakt", "Citlivá smlouva", 2)
+        locked.showOverview(Overview("2 úkoly na dnešek", listOf("Jan: Poslat tajnou smlouvu")))
+        locked.showRecording(7)
+        locked.showFailure("chyba")
+        val all = shown()
+        assertEquals(4, all.size)
+        assertTrue("všechna citlivá upozornění mají VISIBILITY_SECRET", all.all { it.visibility == Notification.VISIBILITY_SECRET })
+        val texts = all.flatMap { n ->
+            listOfNotNull(
+                n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+                n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+            )
+        }.joinToString("\n")
+        assertFalse(texts, "Tajný Kontakt" in texts)
+        assertFalse(texts, "Citlivá smlouva" in texts)
+        assertFalse(texts, "Poslat tajnou smlouvu" in texts)
     }
 }

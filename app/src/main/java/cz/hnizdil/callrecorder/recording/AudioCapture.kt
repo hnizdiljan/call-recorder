@@ -9,6 +9,7 @@ import android.os.Process
 import cz.hnizdil.callrecorder.data.MIC_INPUT_PREFIX
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.ui.safeErrorMessage
 import java.io.File
 import kotlin.math.max
 
@@ -71,7 +72,7 @@ class AudioRecordCapture(
             WavWriter(wav, sampleRate, channels)
         } catch (e: Exception) {
             rec.release()
-            throw CaptureException("Nahrávku nelze uložit: ${e.message}", e)
+            throw CaptureException(safeErrorMessage("Nahrávku nelze uložit", e), e)
         }
         try {
             rec.startRecording()
@@ -123,7 +124,7 @@ class AudioRecordCapture(
             }
         } catch (e: Throwable) {
             // Chyba zápisu (např. plné úložiště) nesmí shodit aplikaci uprostřed hovoru.
-            error = "zápis nahrávky selhal: ${e.message}"
+            error = safeErrorMessage("zápis nahrávky selhal", e)
         } finally {
             running = false
         }
@@ -136,7 +137,11 @@ class AudioRecordCapture(
         runCatching { rec.stop() }
         thread?.join(2_000)
         rec.release()
-        runCatching { writer?.close() }
+        try {
+            writer?.close()
+        } catch (e: Throwable) {
+            if (error == null) error = safeErrorMessage("zápis nahrávky selhal", e)
+        }
         val levels = meter?.levels().orEmpty()
         record = null; thread = null; writer = null; meter = null
         return CaptureResult(levels, error, micDetail)

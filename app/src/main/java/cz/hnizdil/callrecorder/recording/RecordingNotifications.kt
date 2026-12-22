@@ -23,7 +23,12 @@ import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 
 /** Notifikace nahrávání. showRecording/hideRecording potřebují [service] (popředí s mikrofonem). */
-class RecordingNotifications(private val context: Context, private val service: Service? = null) : RecordingNotifier, TranscriptNotifier, SummaryNotifier, BackupNotifier, DirectNotifier, OverviewNotifier {
+class RecordingNotifications(
+    private val context: Context,
+    private val service: Service? = null,
+    /** Se zapnutým zámkem aplikace se v upozorněních skrývají jména, názvy hovorů i texty úkolů. */
+    private val isAppLocked: () -> Boolean = { false },
+) : RecordingNotifier, TranscriptNotifier, SummaryNotifier, BackupNotifier, DirectNotifier, OverviewNotifier {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
@@ -54,6 +59,7 @@ class RecordingNotifications(private val context: Context, private val service: 
             .setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle("Opište párovací kód")
             .setContentText("Okno s kódem nechte otevřené.")
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .addAction(Notification.Action.Builder(null, "Napsat kód", reply).addRemoteInput(input).build())
             .build()
         manager.notify(ID_DIRECT, notification)
@@ -64,6 +70,15 @@ class RecordingNotifications(private val context: Context, private val service: 
         val icon = if (ok) R.drawable.ic_stat_mic else android.R.drawable.stat_sys_warning
         manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon, wifi = offerWifi))
     }
+
+    override fun showDirectPermissionKept() = manager.notify(
+        ID_DIRECT,
+        alert(
+            "Přímý záznam je vypnutý",
+            "Aplikaci zůstalo právo zapínat bezdrátové ladění. Odebere se, když přímý záznam znovu spustíte a vypnete, nebo odinstalováním aplikace.",
+            openPage(SettingsPage.DIRECT),
+        ),
+    )
 
     /** [startsAlone]: aplikace ho spustí, až bude telefon na známé Wi-Fi. [noWifi]: telefon na Wi-Fi není. */
     fun showDirectStopped(startsAlone: Boolean, noWifi: Boolean = false) = manager.notify(
@@ -101,6 +116,7 @@ class RecordingNotifications(private val context: Context, private val service: 
             .setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle(if (asksToDiscard) "Opravdu zahodit nahrávku?" else "Nahrávám hovor")
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setContentIntent(openApp(null))
         if (asksToDiscard) {
             // Ze zamčeného telefonu smí nahrávku zahodit jen ten, kdo ho odemkne.
@@ -159,11 +175,18 @@ class RecordingNotifications(private val context: Context, private val service: 
     }
 
     override fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int) {
+        val locked = isAppLocked()
         val tasks = if (myTasks > 0) counted(myTasks, "úkol", "úkoly", "úkolů") + " pro vás" else null
+        val contentTitle = if (locked) "Shrnutí hovoru je připraveno" else "Shrnutí hovoru: $who"
+        val contentText = if (locked) {
+            if (myTasks > 0) "Otevřete aplikaci (${counted(myTasks, "úkol", "úkoly", "úkolů")})" else "Otevřete aplikaci pro zobrazení"
+        } else {
+            listOfNotNull(tasks, title).joinToString(" · ")
+        }
         val notification = Notification.Builder(context, CHANNEL_SUMMARIES)
             .setSmallIcon(R.drawable.ic_stat_mic)
-            .setContentTitle("Shrnutí hovoru: $who")
-            .setContentText(listOfNotNull(tasks, title).joinToString(" · "))
+            .setContentTitle(contentTitle)
+            .setContentText(contentText)
             .setContentIntent(openApp(callId))
             .setAutoCancel(true)
             // Jméno a obsah hovoru nepatří na zamčenou obrazovku.
@@ -187,16 +210,16 @@ class RecordingNotifications(private val context: Context, private val service: 
 
     override fun showOverview(overview: Overview) {
         manager.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Ranní přehled úkolů", NotificationManager.IMPORTANCE_DEFAULT))
-        val notification = Notification.Builder(context, CHANNEL_REMINDERS)
+        val locked = isAppLocked()
+        val builder = Notification.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_mic)
-            .setContentTitle(overview.title)
-            .setContentText(overview.lines.first())
-            .setStyle(Notification.BigTextStyle().bigText(overview.lines.joinToString("\n")))
+            .setContentTitle(if (locked) "Ranní přehled úkolů" else overview.title)
+            .setContentText(if (locked) "Otevřete aplikaci pro zobrazení úkolů" else overview.lines.first())
             .setContentIntent(open(REQUEST_TASKS, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TASKS, true)))
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
-            .build()
-        manager.notify(ID_OVERVIEW, notification)
+        if (!locked) builder.setStyle(Notification.BigTextStyle().bigText(overview.lines.joinToString("\n")))
+        manager.notify(ID_OVERVIEW, builder.build())
     }
 
     private fun openPage(page: SettingsPage): PendingIntent {
@@ -218,6 +241,7 @@ class RecordingNotifications(private val context: Context, private val service: 
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(intent)
             .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .apply { if (wifi) addAction(Notification.Action.Builder(null, "Připojit k Wi-Fi", open(REQUEST_WIFI, Intent(Settings.Panel.ACTION_WIFI))).build()) }
             .build()
 

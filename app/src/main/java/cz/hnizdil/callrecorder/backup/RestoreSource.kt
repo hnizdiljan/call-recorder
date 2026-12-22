@@ -7,5 +7,6 @@ class BackupInventory(val data: List<DriveFile>, val audio: List<DriveFile>)
 interface RestoreSource {
     suspend fun inventory(token: String): BackupInventory
     suspend fun readText(token: String, id: String): String
-    suspend fun download(token: String, id: String, file: File)
+    /** Vrací MD5 staženého obsahu, když ho má s čím porovnat; jinak null. */
+    suspend fun download(token: String, id: String, file: File): String?
 }

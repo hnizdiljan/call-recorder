@@ -131,9 +131,10 @@ class TranscriptionProcessor(
         // pustí přeřazení po jeho stažení.
         if (settings.transcribes && !canRun(settings)) return
         val queue = queueFor(settings)
-        transcripts.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.forEach { id ->
+        transcripts.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.forEachIndexed { i, id ->
             // Chyba staré fronty („málo paměti, zkusím to znovu“) už neplatí; rozběhnutý hovor zůstane, jak je.
-            if (transcripts.clearQueuedError(id) == 1) queue.enqueue(id, restart = true)
+            // Úlohu ve staré frontě je třeba nahradit vždy, hovory bez úlohy pouští postupně ty dokončené.
+            if (transcripts.clearQueuedError(id) == 1 && (i < maxActive(settings) || hasWork(id))) queue.enqueue(id, restart = true)
         }
     }
 
@@ -141,8 +142,22 @@ class TranscriptionProcessor(
     fun route(settings: AzureSettings): Pair<Any, Boolean> = queueFor(settings) to canRun(settings)
 
     /** Doplní přepis všem hovorům, které ho nemají; tiché nahrávky vynechá. Vrací jejich počet. */
-    suspend fun requestMissing(): Int =
-        transcripts.findMissing(inPhone = azure.current().transcribesLocally).onEach { request(it) }.size
+    suspend fun requestMissing(): Int = withContext(NonCancellable) {
+        val settings = azure.current()
+        val queue = queueFor(settings)
+        var left = maxActive(settings)
+        transcripts.findMissing(inPhone = settings.transcribesLocally).onEach { id ->
+            val call = calls.getById(id) ?: return@onEach
+            if (settings.transcribes && forbidden(call, settings)) return@onEach
+            // Naplánuje se jen pár hovorů, další pouští ty dokončené; stovky úloh najednou by zahltily síť i paměť.
+            if (transcripts.setStatus(id, StepStatus.QUEUED, null) == 1 && left > 0) {
+                queue.enqueue(id, restart = true)
+                left--
+            }
+        }.size
+    }
+
+    private fun maxActive(settings: AzureSettings) = if (settings.transcribesLocally) MAX_ACTIVE_LOCAL else MAX_ACTIVE_CLOUD
 
     /** Po startu služby nebo aplikace naváže na přepisy, kterým se ztratila naplánovaná úloha. */
     suspend fun recover() {
@@ -151,7 +166,8 @@ class TranscriptionProcessor(
         if (settings.transcribesLocally && !canRun(settings)) return
         val queue = queueFor(settings)
         // Co svou úlohu má, se neztratilo; pokusný přepis by odtud odešel i do zvolené služby.
-        transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).filterNot { hasWork(it) }.forEach { queue.enqueue(it, restart = false) }
+        val lost = transcripts.findCallIds(StepStatus.RUNNING) + transcripts.findCallIds(StepStatus.QUEUED).take(maxActive(settings))
+        lost.filterNot { hasWork(it) }.forEach { queue.enqueue(it, restart = false) }
     }
 
     override suspend fun run(callId: Long): Outcome = run(callId, inPhone = false)
@@ -172,7 +188,7 @@ class TranscriptionProcessor(
             return if (calls.getById(callId) == null) Outcome.DONE else fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
         }
         val settings = effective(chosen, inPhone)
-        if (!settings.transcribesLocally) return attempt(callId, settings, chosen)
+        if (!settings.transcribesLocally) return attempt(callId, settings, chosen).also { if (it != Outcome.RETRY) startNext() }
         // V telefonu se přepisuje jeden hovor po druhém. Úloha dalšího hovoru nečeká (držela by telefon vzhůru a každé
         // odpojení nabíječky by jí ubralo pokus): skončí, hovor zůstane ve frontě a pustí ho ten dokončený. Počká jen
         // ruční pokus a nový běh téhož hovoru, dokud zrušený běh nedopočítá rozpracovaný úsek a nevrátí stav.
@@ -193,12 +209,17 @@ class TranscriptionProcessor(
         return outcome
     }
 
-    /** Pustí další hovor čekající na přepis v telefonu. */
+    /** Pustí další čekající hovory: v telefonu jeden, do služby tolik, aby jich běželo nejvýš [MAX_ACTIVE_CLOUD]. */
     private suspend fun startNext() = withContext(NonCancellable) {
         runCatching {
             val settings = azure.current()
-            if (!settings.transcribesLocally || !canRun(settings)) return@runCatching
-            transcripts.findCallIds(StepStatus.QUEUED).firstOrNull { !isTrial(it) }?.let { queueFor(settings).enqueue(it, restart = true) }
+            val waiting = transcripts.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }
+            if (!settings.transcribesLocally) {
+                // Kdo už úlohu má (třeba čeká na další pokus), tomu zůstane a své místo zabírá dál.
+                waiting.take(MAX_ACTIVE_CLOUD).forEach { queueFor(settings).enqueue(it, restart = false) }
+            } else if (canRun(settings)) {
+                waiting.firstOrNull()?.let { queueFor(settings).enqueue(it, restart = true) }
+            }
         }
     }
 
@@ -379,5 +400,11 @@ class TranscriptionProcessor(
         finishedSides.remove(callId)
         if (transcripts.setStatus(callId, StepStatus.FAILED, message) == 1) notifier.showTranscriptFailed(callId, message)
         return Outcome.FAILED
+    }
+
+    companion object {
+        /** Kolik hovorů se přepisuje najednou; další pouští ty dokončené. */
+        const val MAX_ACTIVE_CLOUD = 3
+        const val MAX_ACTIVE_LOCAL = 1
     }
 }
