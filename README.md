@@ -25,9 +25,6 @@
 
 ## Stažení
 
-> [!NOTE]
-> První verze ke stažení se připravuje. Než vyjde, můžete si aplikaci [sestavit](docs/vyvoj.md).
-
 1. V telefonu s Androidem 14 nebo novějším otevřete **[call-recorder.apk](https://github.com/hnizdiljan/call-recorder/releases/latest/download/call-recorder.apk)**. Odkaz vždy stáhne nejnovější verzi.
 2. Stažený soubor otevřete a povolte prohlížeči instalovat aplikace.
 3. V aplikaci otevřete **Nastavení → Oprávnění telefonu**. Provede vás vším, co je potřeba povolit.
