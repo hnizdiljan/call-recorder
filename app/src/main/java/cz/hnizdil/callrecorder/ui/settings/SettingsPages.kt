@@ -1,26 +1,18 @@
 package cz.hnizdil.callrecorder.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,11 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -58,7 +46,6 @@ import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
-import cz.hnizdil.callrecorder.ui.components.Badge
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
@@ -169,56 +156,36 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     fun save(change: (AzureSettings) -> AzureSettings) {
         scope.launch { withContext(NonCancellable) { store.update(change) } }
     }
-    fun choose(service: TranscriptService) = save { it.copy(transcriptService = service) }
     FormPage("Přepis a shrnutí", onBack) {
-        Explanation("Každý krok můžete spustit v detailu hovoru nebo zapnout automatické zpracování.")
+        ProcessingCard(true, settings, transcriptReady) { onOpen(SettingsPage.TRANSCRIPT_PICKER) }
+        ProcessingCard(false, settings, summaryReady) { onOpen(SettingsPage.SUMMARY_PICKER) }
+        Explanation(settings.processingPrivacy())
+        if (settings.summaryMode != StepMode.OFF && settings.transcriptMode == StepMode.OFF) {
+            Explanation("Shrnutí je dostupné jen u hovorů s hotovým přepisem.")
+        }
+        if (settings.transcribes || settings.summaryMode != StepMode.OFF) SectionTitle("Automatické zpracování")
         for (transcript in listOf(true, false)) {
             val mode = if (transcript) settings.transcriptMode else settings.summaryMode
-            val model = if (transcript) settings.transcriptModel else settings.summaryModel
-            val label = if (transcript) "Přepis" else "Shrnutí a úkoly"
-            val service = if (transcript && settings.transcriptService == TranscriptService.GEMINI) "Gemini" else "Azure"
             val ready = if (transcript) transcriptReady else summaryReady
             val configured = if (transcript) settings.canTranscribe else settings.canSummarize
-            val description = when (mode) {
-                StepMode.OFF -> "Krok se nespustí ani automaticky."
-                StepMode.LOCAL -> if (ready) model.title else "Chybí model · ${model.title}"
-                StepMode.CLOUD -> when {
-                    !configured -> "Chybí připojení · $service"
-                    transcript -> "Nahrávku zpracuje $service."
-                    else -> "Přepis se odešle do Azure."
-                }
-            }
-            StepChoice(label, description, mode) { new ->
-                save {
-                    if (transcript) it.copy(transcriptMode = new, autoTranscribe = false)
-                    else it.copy(summaryMode = new, autoSummary = false)
-                }
-            }
-            if (mode == StepMode.LOCAL && !ready) {
-                ActionText("Vybrat a stáhnout model", Modifier.padding(horizontal = EDGE)) { onOpen(SettingsPage.MODELS) }
-            }
             val automatic = if (transcript) settings.autoTranscribe else settings.autoSummary
             if (mode != StepMode.OFF && ((ready && configured) || automatic)) {
                 SwitchRow(if (transcript) "Přepsat po hovoru" else "Shrnout po přepisu",
                     when {
                         !ready || !configured -> "Pozastaveno do dokončení nastavení"
                         !automatic -> "Ručně v detailu hovoru"
-                        !transcript && !settings.localSummary -> "Přepis se automaticky odešle do Azure."
+                        !transcript && !settings.localSummary -> "Přepis se automaticky odešle do ${settings.summaryService.label}."
                         else -> "Automaticky"
                     }, automatic) { on ->
                     save { if (transcript) it.copy(autoTranscribe = on) else it.copy(autoSummary = on) }
                 }
             }
-            if (transcript && mode == StepMode.LOCAL && model == Model.WHISPER) {
-                SwitchRow("Rozpoznat jazyk", "Vypnutý přepínač zachová češtinu.", settings.whisperAutoLanguage) { on ->
-                    save { it.copy(whisperAutoLanguage = on) }
-                }
+        }
+        if (settings.localTranscript && settings.transcriptModel == Model.WHISPER) {
+            SwitchRow("Rozpoznat jazyk", "Vypnutý přepínač zachová češtinu.", settings.whisperAutoLanguage) { on ->
+                save { it.copy(whisperAutoLanguage = on) }
             }
         }
-        if (settings.summaryMode != StepMode.OFF && settings.transcriptMode == StepMode.OFF) {
-            Explanation("Shrnutí je dostupné jen u hovorů s hotovým přepisem.")
-        }
-        Explanation("Soukromé hovory zůstanou v telefonu. V detailu pro ně můžete jednorázově použít stažený model.")
         SettingRow("Místní modely", "Vybrat modely, stáhnout je nebo uvolnit místo", onClick = { onOpen(SettingsPage.MODELS) })
         if (settings.transcriptMode != StepMode.OFF) {
             SectionTitle("Nahrávka")
@@ -226,70 +193,10 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 scope.launch { store.update { it.copy(splitSides = on) } }
             }
         }
-        if (settings.transcriptMode == StepMode.CLOUD) {
-            SectionTitle("Cloudový přepis")
-            Column(Modifier.selectableGroup()) {
-                ServiceOption(
-                    "Azure", "Asi 0,10 USD za hodinu hovoru",
-                    selected = settings.transcriptService == TranscriptService.AZURE, connected = settings.isConfigured,
-                    onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
-                )
-                ServiceOption(
-                    "Gemini", "Asi 0,19 USD za hodinu. Nahrávky dostane Google. Hovory od 15 minut přepíše Azure.",
-                    selected = settings.transcriptService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
-                    onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
-                )
-            }
-        }
-        if (settings.summaryMode == StepMode.CLOUD) {
-            SettingRow("Cloudové shrnutí", if (settings.isConfigured) "Azure, ${settings.deployment}" else "Připojit Azure", onClick = { onOpen(SettingsPage.AZURE) })
-        }
         if (settings.transcriptMode != StepMode.OFF || settings.summaryMode != StepMode.OFF) {
             OlderCalls(container, settings, transcriptReady && settings.canTranscribe, summaryReady && settings.canSummarize)
         }
     }
-}
-
-private val StepMode.label get() = when (this) {
-    StepMode.LOCAL -> "V telefonu"
-    StepMode.CLOUD -> "Cloud"
-    StepMode.OFF -> "Vypnuto"
-}
-
-@Composable
-private fun StepChoice(title: String, description: String, mode: StepMode, choose: (StepMode) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    SettingRow(title, description, onClick = { expanded = true }, trailing = {
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mode.label, color = MaterialTheme.colorScheme.primary)
-                Icon(AppIcons.Chevron, null, tint = MaterialTheme.colorScheme.primary)
-            }
-            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                for (value in listOf(StepMode.LOCAL, StepMode.CLOUD, StepMode.OFF)) {
-                    DropdownMenuItem(text = { Text(value.label) },
-                        modifier = Modifier.semantics { selected = value == mode },
-                        onClick = {
-                            expanded = false
-                            if (value != mode) choose(value)
-                        })
-                }
-            }
-        }
-    })
-}
-
-@Composable
-private fun ServiceOption(name: String, text: String, selected: Boolean, connected: Boolean, onSelect: () -> Unit, onConnect: () -> Unit) = Panel(
-    Modifier.selectable(selected, role = Role.RadioButton, onClick = if (connected) onSelect else onConnect), selected,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick = null)
-        Text(name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
-        if (connected) Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Upravit připojení", role = Role.Button, onClick = onConnect)) { Badge("Připojeno") }
-        else ActionText("Připojit", onClick = onConnect)
-    }
-    Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Doplnění přepisů a shrnutí hovorů, které je nemají. Běží na pozadí. */
@@ -313,7 +220,7 @@ private fun OlderCalls(container: AppContainer, settings: AzureSettings, enableT
             if (settings.transcriptService == TranscriptService.GEMINI) "Nahrávky se odešlou do Gemini, delší do Azure. Soukromé hovory se neodešlou."
             else "Nahrávky se odešlou do Azure. Soukromé hovory se neodešlou."
         )
-        if (enableS && !settings.localSummary) Explanation("Přepisy se odešlou do Azure. Soukromé hovory se neodešlou.")
+        if (enableS && !settings.localSummary) Explanation("Přepisy se odešlou do ${settings.summaryService.label}. Soukromé hovory se neodešlou.")
     }
     SettingRow("Doplnit starší hovory", state, trailing = {
         if (missing > 0) ActionText("Spustit", enabled = !busy) {

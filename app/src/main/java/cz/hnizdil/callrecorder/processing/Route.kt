@@ -2,7 +2,6 @@ package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.StepMode
-import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.security.MessageDigest
 
 /** Ve frontě nejsou klíče, názvy kontaktů ani zvuk. Cíl práce při opakování nesmí změnit příjemce. */
@@ -13,9 +12,9 @@ internal fun AzureSettings.route(transcript: Boolean, once: Boolean = false): St
         val model = if (transcript) transcriptModel else summaryModel
         return (if (once) "once:" else "local:") + model.name
     }
-    val provider = if (transcript) transcriptService else TranscriptService.AZURE
+    val provider = if (transcript) transcriptService.name else summaryService.name
     // Gemini může u dlouhého hovoru použít nakonfigurované Azure.
-    val target = endpoint
+    val target = if (!transcript && usesLuna) "api.openai.com" else endpoint
     return "cloud:$provider:" + MessageDigest.getInstance("SHA-256")
         .digest(target.toByteArray()).toHexString()
 }

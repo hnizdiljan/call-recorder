@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.ui.settings.verifyOpenAiKey
 import cz.hnizdil.callrecorder.local.Model
 import java.util.UUID
 import javax.crypto.KeyGenerator
@@ -32,6 +33,15 @@ class AzureSettingsTest {
     private fun newStore(cipher: SecretCipher = this.cipher) = DataStoreAzureSettingsStore(context, cipher, "azure-" + UUID.randomUUID())
     private val endpoint = "https://aif-test.cognitiveservices.azure.com"
 
+    @Test fun lunaKeepsWorkingKeyWhenVerificationFails() = runTest {
+        val store = newStore()
+        store.update { it.copy(openAiKey = "old") }
+        assertEquals("invalid", store.verifyOpenAiKey("bad") { "invalid" })
+        assertEquals("old", store.current().openAiKey)
+        assertNull(store.verifyOpenAiKey(" new ") { assertEquals("new", it.openAiKey); null })
+        assertEquals("new", store.current().openAiKey)
+    }
+
     @Test
     fun endpointIsReducedToHost() {
         assertEquals(endpoint, normalizeEndpoint(" https://AIF-test.cognitiveservices.azure.com/speechtotext?x=1 "))
@@ -49,6 +59,21 @@ class AzureSettingsTest {
             "https://a.cognitiveservices.azure.com.evil.com", "https://cognitiveservices.azure.com",
             "https://a.cognitiveservices.azure.com:8443", "nesmysl s mezerou", "ftp://a.cognitiveservices.azure.com",
         ).forEach { assertNull(it, normalizeEndpoint(it)) }
+    }
+
+    @Test fun lunaUsesAnIndependentEncryptedKey() = runTest {
+        val store = newStore()
+        store.update { it.copy(summaryService = SummaryService.LUNA, summaryMode = StepMode.CLOUD, openAiKey = "sk-private", autoSummary = true) }
+        val s = store.current()
+        assertTrue(s.shouldAutoSummarize(false))
+        assertFalse(s.shouldAutoSummarize(true))
+        assertFalse(s.canTranscribe)
+        assertFalse(s.isConfigured)
+        assertFalse(s.toString().contains("sk-private"))
+        assertFalse(store.dataStore.data.first().toString().contains("sk-private"))
+        assertEquals("sk-private", s.openAiKey)
+        store.update { it.copy(openAiKey = "", endpoint = endpoint, key = "azure") }
+        assertFalse(store.current().canSummarize)
     }
 
     @Test

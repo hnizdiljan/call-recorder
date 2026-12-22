@@ -26,6 +26,7 @@
 <p>Jen službám, které sami připojíte:</p>
 <ul>
 <li><strong>Microsoft Azure</strong> (váš vlastní účet): nahrávka, slovník a jméno volajícího kvůli přepisu; přepis, jméno nebo číslo druhé strany, vaše jméno, čas a směr hovoru kvůli shrnutí.</li>
+<li><strong>OpenAI GPT-6 Luna</strong> při výběru pro shrnutí dostane text přepisu, datum hovoru a dostupné označení mluvčích. Používá váš vlastní API klíč. Nahrávku ani údaje z kontaktů k přepisu nepřikládáme.</li>
 <li><strong>Google Gemini</strong> (váš vlastní klíč), jen pokud ho vyberete pro přepis: nahrávka, slovník a jméno volajícího. Aplikace žádá Google, aby nahrávku neukládal.</li>
 <li><strong>Google Disk</strong> (váš účet), jen pokud zapnete zálohu: nahrávky, textové soubory se shrnutím, úkoly a přepisem a údaje pro obnovu hovorů (jméno, telefonní číslo, čas a délka).</li>
 </ul>
@@ -59,7 +60,7 @@
 <h2>Data the app uses</h2>
 <p>Call audio from the microphone; call number, contact name, time, length and direction; the resulting transcript, summary and tasks; and your settings (your name, vocabulary and service keys, with keys stored encrypted). The accessibility service is needed for recording. During a call it works only with the Google Phone app, to turn on the speaker if you choose that option.</p>
 <h2>Who receives data</h2>
-<p>Only services you connect yourself: Microsoft Azure (your own account) for transcription and summaries, Google Gemini (your own key) if you select it for transcription, and Google Drive if you turn on backup. Azure receives the recording, your vocabulary, the other party's name or number, your name, the call time and direction, and the transcript. Gemini receives the recording, your vocabulary and the contact name. You can also share a recording or text to another app yourself.</p>
+<p>Only services you connect yourself: Microsoft Azure (your own account) for transcription and summaries, OpenAI GPT-6 Luna (your own API key) for summaries if selected, Google Gemini (your own key) if you select it for transcription, and Google Drive if you turn on backup. Azure receives the recording, your vocabulary, the other party's name or number, your name, the call time and direction, and the transcript. OpenAI receives the transcript, call date and available speaker labels without the recording or extra contact details. Gemini receives the recording, your vocabulary and the contact name. You can also share a recording or text to another app yourself.</p>
 <h2>Google user data</h2>
 <ul>
 <li><strong>Access:</strong> the app requests only the <code>drive.file</code> scope. It can see only files and folders it created and the folder you pick for the backup.</li>

@@ -78,6 +78,33 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
     }
 }
 
+@Composable
+fun OpenAiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> String?, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val saved = store.settings.collectAsStateWithLifecycle(null).value ?: return
+    var key by remember { mutableStateOf("") }
+    val connected = saved.openAiKey.isNotEmpty()
+    FormPage("OpenAI · GPT-6 Luna", onBack) {
+        Explanation("Luna dostane text přepisu, datum a označení mluvčích. Pro shrnutí se neposílá zvuk ani údaje z kontaktů. Soukromé hovory zůstanou v telefonu.")
+        Explanation("Použijte vlastní klíč z platform.openai.com/api-keys. Shrnutí i test jednou zkušební větou se účtují vašemu API účtu.")
+        KeyField(key, { key = it }, connected)
+        CheckButton(
+            problem = if (!connected && key.isBlank()) "Vyplňte klíč" else keyProblem(key),
+            label = "Ověřit a uložit",
+            success = if (saved.usesLuna) "Klíč funguje." else "Klíč funguje. Na předchozí stránce vyberte Lunu.",
+        ) {
+            val problem = store.verifyOpenAiKey(key, check)
+            if (problem == null) key = ""
+            problem
+        }
+        if (connected) TextButton(onClick = {
+            scope.launch {
+                store.update { it.copy(openAiKey = "", autoSummary = it.autoSummary && (!it.usesLuna || it.localSummary)) }
+            }
+        }) { Text("Odebrat klíč", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
 /** Klíč ke Gemini. Samotné uložení klíče nic neposílá, dokud se Gemini nevybere. */
 @Composable
 fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> String?, onBack: () -> Unit) {
@@ -124,9 +151,23 @@ private fun KeyField(value: String, onChange: (String) -> Unit, isSaved: Boolean
     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
 )
 
+internal suspend fun AzureSettingsStore.verifyOpenAiKey(input: String, check: suspend (AzureSettings) -> String?): String? {
+    val old = current()
+    val candidate = cleanKey(input) ?: old.openAiKey
+    check(old.copy(openAiKey = candidate))?.let { return it }
+    // Odebrání klíče v průběhu ověření má přednost.
+    update { if (it.openAiKey == old.openAiKey) it.copy(openAiKey = candidate) else it }
+    return null
+}
+
 /** Jedno tlačítko: uloží a hned vyzkouší. Při chybě ve vyplnění řekne, co chybí. */
 @Composable
 private fun SaveAndCheck(problem: String?, save: suspend () -> AzureSettings, check: suspend (AzureSettings) -> String?, success: String) {
+    CheckButton(problem, "Uložit a ověřit", success) { check(save())?.let { "Uloženo, ale nefunguje: $it" } }
+}
+
+@Composable
+private fun CheckButton(problem: String?, label: String, success: String, run: suspend () -> String?) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<CheckState?>(null) }
@@ -137,7 +178,7 @@ private fun SaveAndCheck(problem: String?, save: suspend () -> AzureSettings, ch
             result = null
             scope.launch {
                 result = try {
-                    check(save())?.let { CheckState(false, "Uloženo, ale nefunguje: $it") } ?: CheckState(true, success)
+                    run()?.let { CheckState(false, it) } ?: CheckState(true, success)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -148,7 +189,7 @@ private fun SaveAndCheck(problem: String?, save: suspend () -> AzureSettings, ch
             }
         }) {
             if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
-            Text(if (busy) "Ověřuji" else "Uložit a ověřit")
+            Text(if (busy) "Ověřuji" else label)
         }
         result?.let { CheckResult(it) }
     }

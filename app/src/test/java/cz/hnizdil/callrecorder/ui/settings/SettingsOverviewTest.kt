@@ -4,6 +4,7 @@ import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.StepMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
@@ -16,6 +17,16 @@ class SettingsOverviewTest {
     private fun problems(
         missing: Int = 0, recording: RecordingSettings = RecordingSettings(), azure: AzureSettings = this.azure, backup: BackupSettings = BackupSettings(), failed: Int = 0,
     ) = settingsProblems(missing, recording, azure, backup, failed).map { it.page to it.text }
+
+    @Test fun changingSummaryProviderRequiresNewConsentAndKeepsLocalTranscription() {
+        val old = azure.copy(transcriptMode = StepMode.LOCAL, autoTranscribe = true, autoSummary = true, openAiKey = "test")
+        val next = old.selectProcessing(false) { it.copy(summaryService = SummaryService.LUNA) }
+        assertTrue(next.localTranscript && next.autoTranscribe && !next.autoSummary)
+        assertTrue(next.canSummarize && next.processingPrivacy().contains("OpenAI"))
+        assertTrue(processingLine(next).contains("GPT-6 Luna"))
+        assertEquals(old, old.selectProcessing(false) { it.copy(summaryService = SummaryService.AZURE) })
+        assertTrue(next.selectProcessing(true) { it.copy(transcriptMode = StepMode.OFF) }.autoTranscribe.not())
+    }
 
     @Test
     fun workingAppHasNoProblems() {

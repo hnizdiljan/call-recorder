@@ -103,6 +103,8 @@ internal fun processingOption(
         local -> "V telefonu · ${model.title}"
         transcript && !settings.canTranscribe -> return ProcessingOption("Připojte službu pro přepis.", SettingsPage.PROCESSING)
         gemini -> "Nahrávku zpracuje Google Gemini."
+        !transcript && settings.usesLuna -> if (settings.canSummarize) "Přepis zpracuje OpenAI · GPT-6 Luna."
+            else return ProcessingOption("Připojte OpenAI pro shrnutí.", SettingsPage.OPENAI)
         !settings.isConfigured -> return ProcessingOption("Pro $step vyberte místní model nebo připojte službu.", SettingsPage.PROCESSING)
         transcript -> "Nahrávku zpracuje Azure."
         else -> "Přepis zpracuje Azure."
@@ -111,7 +113,7 @@ internal fun processingOption(
         return ProcessingOption(description, oneShot = oneShot)
     }
     val summary = when {
-        !settings.localSummary -> "Přepis se automaticky odešle do Azure ke shrnutí."
+        !settings.localSummary -> "Přepis se automaticky odešle do ${settings.summaryService.label} ke shrnutí."
         !ready(settings.summaryModel) -> "Automatické shrnutí se nespustí. Chybí model ${settings.summaryModel.title}."
         else -> "Shrnutí pak automaticky vytvoří telefon."
     }

@@ -18,7 +18,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
 - Nahraje i hovory z aplikací jako Teams, Messenger nebo WhatsApp. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Jiná upozornění nečte.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat v telefonu přes Parakeet, CzechSpeech nebo Whisper, případně službou Azure Speech či Google Gemini.
-- V telefonu přes Gemmu nebo přes Azure připraví shrnutí, hlavní body a úkoly.
+- V telefonu přes Gemmu nebo v cloudu přes Azure či OpenAI GPT-6 Luna připraví shrnutí, hlavní body a úkoly.
 - Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
@@ -145,6 +145,7 @@ GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydán
 | Služba | K čemu | Jak |
 |--------|--------|-----|
 | Azure | přepis, shrnutí a úkoly | prostředky založí `infra/provision.ps1`, adresu a klíč zadáte v nastavení aplikace |
+| OpenAI GPT-6 Luna | shrnutí a úkoly z textu | Přepis a shrnutí → Shrnutí a úkoly → GPT-6 Luna → Připojit. Zadejte vlastní klíč OpenAI API, po ověření vyberte Lunu. Pro zvuk ponechte přepis v telefonu. |
 | Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
 | Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
 | Hugging Face | stažení modelu pro přepis v telefonu | nic, model si stáhnete v nastavení aplikace |

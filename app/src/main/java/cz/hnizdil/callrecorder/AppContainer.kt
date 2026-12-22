@@ -36,6 +36,7 @@ import cz.hnizdil.callrecorder.processing.CallArchive
 import cz.hnizdil.callrecorder.processing.CallStepWorker
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
 import cz.hnizdil.callrecorder.processing.RestoreWorker
+import cz.hnizdil.callrecorder.processing.LunaSummarizer
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.processing.SummarizeWorker
 import cz.hnizdil.callrecorder.processing.Summarizer
@@ -96,6 +97,7 @@ class AppContainer(val context: Context) {
     private val azureHttp by lazy { AzureHttp(http) }
     val transcriber: Transcriber by lazy { AzureTranscriber(azureHttp) }
     val gemini: Transcriber by lazy { GeminiTranscriber(http) }
+    val luna by lazy { LunaSummarizer(http) }
     val summarizer: Summarizer by lazy { AzureSummarizer(azureHttp) }
     private val ai by lazy { AiClient(context) }
     val transcription: TranscriptionProcessor by lazy {
@@ -110,7 +112,7 @@ class AppContainer(val context: Context) {
         SummaryProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), azureStore, summarizer,
             CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications, backUp = { backup.startAfter(it) },
-            local = ai.summarizer, ready = { it.ready(context) },
+            local = ai.summarizer, luna = luna, ready = { it.ready(context) },
         )
     }
 

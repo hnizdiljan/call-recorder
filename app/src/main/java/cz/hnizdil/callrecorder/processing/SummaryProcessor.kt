@@ -42,6 +42,7 @@ class SummaryProcessor(
     private val backUp: suspend (Long) -> Unit = {},
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val local: Summarizer? = null,
+    private val luna: Summarizer? = null,
     private val ready: (Model) -> Boolean = { true },
 ) : CallStep {
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
@@ -78,7 +79,7 @@ class SummaryProcessor(
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
                 return Outcome.DONE
             }
-            if (!settings.localSummary && !settings.canSummarize) return fail(callId, "Chybí připojení k Azure")
+            if (!settings.localSummary && !settings.canSummarize) return fail(callId, if (settings.usesLuna) "Chybí klíč OpenAI" else "Chybí připojení k Azure")
             if (settings.localSummary && !ready(settings.summaryModel)) return fail(callId, "Model pro shrnutí v telefonu není stažený")
             if (settings.localSummary && call.summaryStatus == StepStatus.RUNNING) {
                 return fail(callId, "Shrnutí v telefonu se nedokončilo, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
@@ -100,7 +101,11 @@ class SummaryProcessor(
                 summaries.setStatus(callId, StepStatus.NONE, null)
                 return Outcome.DONE
             }
-            val service = if (settings.localSummary) checkNotNull(local) else summarizer
+            val service = when {
+                settings.localSummary -> checkNotNull(local)
+                settings.usesLuna -> checkNotNull(luna)
+                else -> summarizer
+            }
             save(call, phrases, service.summarize(request, settings))
             Outcome.DONE
         } catch (e: CancellationException) {
@@ -119,7 +124,7 @@ class SummaryProcessor(
 
     override suspend fun giveUp(callId: Long) {
         val call = calls.getById(callId) ?: return
-        fail(callId, call.summaryError ?: "Azure neodpovídá")
+        fail(callId, call.summaryError ?: "Služba pro shrnutí neodpovídá")
     }
 
     private suspend fun save(call: CallEntity, phrases: List<PhraseEntity>, result: CallSummary) {

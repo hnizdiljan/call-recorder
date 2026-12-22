@@ -70,6 +70,21 @@ internal fun Model.isReady(): Boolean {
     }
 }
 
+internal fun offeredModels(transcript: Boolean) = if (transcript) listOf(
+    Model.PARAKEET, Model.CZECH, Model.WHISPER, Model.ORUKEET, Model.PARAKEET_V3, Model.WHISPER_ONNX,
+) else listOf(Model.GEMMA_E2B, Model.GEMMA)
+
+@Composable
+internal fun ModelDownload(model: Model, onSelect: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val resources by remember(context) { resources(context) }.collectAsStateWithLifecycle(null)
+    FormPage(model.title, onBack) {
+        val state = resources ?: return@FormPage Explanation("Zjišťuji dostupnou paměť…")
+        ModelCard(model, state.storage.getValue(model), state, selected = false, recommended = false, select = onSelect)
+        Explanation("Po stažení zvolte Použít. Do té doby zůstane původní volba beze změny.")
+    }
+}
+
 @Composable
 fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
     val store = container.azureStore
@@ -88,10 +103,7 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
             val recommended = state.memory.recommend(transcript) { state.storage.getValue(it).fits }
             SectionTitle(title, strong = true)
             if (!local) Explanation("Výběr modelu nezmění nastavený režim zpracování.")
-            val models = if (transcript) listOf(
-                Model.PARAKEET, Model.CZECH, Model.WHISPER, Model.ORUKEET, Model.PARAKEET_V3, Model.WHISPER_ONNX,
-            )
-                else listOf(Model.GEMMA, Model.GEMMA_E2B)
+            val models = offeredModels(transcript)
             val previous = Model.entries.filter { !it.offered && it.isTranscript == transcript && (it == current || state.storage.getValue(it).downloaded > 0) }
             for (model in models + previous) key(model) {
                 val files = state.storage.getValue(model)
@@ -110,9 +122,11 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
     }
 }
 
-private val Model.description get() = when (this) {
+internal val Model.ramLabel get() = size(ramBytes)
+
+internal val Model.description get() = when (this) {
     Model.PARAKEET -> "Rychlý přepis"
-    Model.CZECH -> "Čeština · experimentální · časy po úsecích"
+    Model.CZECH -> "Čeština · nekomerční licence · časy po úsecích"
     Model.WHISPER -> "Čeština nebo automatické rozpoznání jazyka"
     Model.ORUKEET, Model.PARAKEET_V3, Model.WHISPER_ONNX -> onnx?.note.orEmpty()
     Model.GEMMA -> "Podrobné shrnutí a úkoly"

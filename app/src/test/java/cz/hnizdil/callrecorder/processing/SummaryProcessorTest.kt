@@ -14,6 +14,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -55,15 +56,33 @@ class SummaryProcessorTest {
         listOf(SummaryCorrection(0, "Je to bez DPH.", false)),
     )
     private var answer: suspend () -> CallSummary = { good }
+    private var lunaCalls = 0
     private val processor = SummaryProcessor(
         calls, transcripts, summaries, azure,
         summarizer = { request, _ -> sent = request; answer() },
         scheduler = { id, restart, _ -> enqueued += id to restart },
         notifier = notifier,
         local = { _, _ -> good },
+        luna = { _, _ -> lunaCalls++; good },
         backUp = { backedUp += it },
         zone = { ZoneId.of("Europe/Prague") },
     )
+
+    @Test fun lunaRespectsQueuedDestinationAndPrivateCalls() = runTest {
+        val id = insertCall()
+        val previous = azure.current().route(false)
+        azure.update { it.copy(summaryService = SummaryService.LUNA, openAiKey = "sk-test") }
+        val route = azure.current().route(false)
+        assertEquals(Outcome.FAILED, processor.run(id, previous))
+        assertEquals(0, lunaCalls)
+        assertEquals(Outcome.DONE, processor.run(id, route))
+        assertEquals(1, lunaCalls)
+        calls.update(calls.getById(id)!!.copy(localOnly = true))
+        assertEquals(Outcome.DONE, processor.run(id, route))
+        assertEquals(Outcome.DONE, processor.run(id, azure.current().route(false, once = true)))
+        assertEquals(1, lunaCalls)
+        assertNull(sent)
+    }
 
     @After fun close() = db.close()
 

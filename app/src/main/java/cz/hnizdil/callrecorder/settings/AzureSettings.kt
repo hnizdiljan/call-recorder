@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.map
 /** Kdo přepisuje hovory. */
 enum class StepMode { OFF, LOCAL, CLOUD }
 
+enum class SummaryService(val label: String) { AZURE("Azure"), LUNA("OpenAI · GPT-6 Luna") }
+
 enum class TranscriptService { AZURE, GEMINI }
 
 /** Připojení ke službám, které hovory zpracovávají. */
@@ -44,13 +46,17 @@ data class AzureSettings(
     val autoSummary: Boolean = false,
     val transcriptModel: Model = Model.PARAKEET,
     val summaryModel: Model = Model.GEMMA,
+    val summaryService: SummaryService = SummaryService.AZURE,
+    val openAiKey: String = "",
 ) {
     val transcribes get() = transcriptMode != StepMode.OFF
     val localTranscript get() = transcriptMode == StepMode.LOCAL
     val localSummary get() = summaryMode == StepMode.LOCAL
     val canTranscribe get() = localTranscript || (transcriptMode == StepMode.CLOUD &&
         if (transcriptService == TranscriptService.GEMINI) geminiKey.isNotEmpty() else isConfigured)
-    val canSummarize get() = localSummary || (summaryMode == StepMode.CLOUD && isConfigured)
+    val usesLuna get() = summaryService == SummaryService.LUNA
+    val canSummarize get() = localSummary || (summaryMode == StepMode.CLOUD &&
+        if (usesLuna) openAiKey.isNotBlank() else isConfigured)
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
 
     fun shouldAutoSummarize(localOnly: Boolean) = autoSummary && canSummarize && (!localOnly || localSummary)
@@ -101,6 +107,8 @@ class DataStoreAzureSettingsStore(
             prefs[ENDPOINT] = next.endpoint
             if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key)
             if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey)
+            if (next.openAiKey != old.openAiKey) prefs[OPENAI_KEY] = if (next.openAiKey.isEmpty()) "" else cipher.encrypt(next.openAiKey)
+            prefs[SUMMARY_SERVICE] = next.summaryService.name
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
             prefs[MODE_T] = next.transcriptMode.name
@@ -130,6 +138,8 @@ class DataStoreAzureSettingsStore(
         return AzureSettings(
             endpoint = this[ENDPOINT] ?: defaults.endpoint,
             key = this[KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.key,
+            summaryService = SummaryService.entries.firstOrNull { it.name == this[SUMMARY_SERVICE] } ?: defaults.summaryService,
+            openAiKey = this[OPENAI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt).orEmpty(),
             geminiKey = this[GEMINI_KEY]?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt) ?: defaults.geminiKey,
             transcriptService = TranscriptService.entries.firstOrNull { it.name == this[SERVICE] } ?: defaults.transcriptService,
             deployment = this[DEPLOYMENT] ?: defaults.deployment,
@@ -151,6 +161,8 @@ class DataStoreAzureSettingsStore(
     private companion object {
         val ENDPOINT = stringPreferencesKey("endpoint")
         val KEY = stringPreferencesKey("key")
+        val OPENAI_KEY = stringPreferencesKey("openai_key")
+        val SUMMARY_SERVICE = stringPreferencesKey("summary_service")
         val GEMINI_KEY = stringPreferencesKey("gemini_key")
         val SERVICE = stringPreferencesKey("transcript_service")
         val DEPLOYMENT = stringPreferencesKey("deployment")

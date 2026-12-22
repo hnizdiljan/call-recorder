@@ -63,10 +63,12 @@ import cz.hnizdil.callrecorder.ui.settings.BackupPage
 import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
 import cz.hnizdil.callrecorder.ui.settings.DirectPage
 import cz.hnizdil.callrecorder.ui.settings.GeminiPage
+import cz.hnizdil.callrecorder.ui.settings.OpenAiPage
 import cz.hnizdil.callrecorder.ui.settings.NoticesPage
 import cz.hnizdil.callrecorder.ui.settings.ModelsPage
 import cz.hnizdil.callrecorder.ui.settings.PrivacyPage
 import cz.hnizdil.callrecorder.ui.settings.ProcessingPage
+import cz.hnizdil.callrecorder.ui.settings.ProcessingPicker
 import cz.hnizdil.callrecorder.ui.settings.ProfilePage
 import cz.hnizdil.callrecorder.ui.settings.RecordingPage
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
@@ -254,6 +256,8 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
             composable(TopLevel.SETTINGS.route) { SettingsScreen(container, ::open) }
             composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, container.direct, ::open, ::back) }
             composable(SettingsPage.DIRECT.route) { DirectPage(container.direct, ::open, ::back) }
+            composable(SettingsPage.TRANSCRIPT_PICKER.route) { ProcessingPicker(container, true, ::open, ::back) }
+            composable(SettingsPage.SUMMARY_PICKER.route) { ProcessingPicker(container, false, ::open, ::back) }
             composable(SettingsPage.PROCESSING.route) { ProcessingPage(container, ::open, ::back) }
             composable(SettingsPage.AZURE.route) {
                 AzurePage(
@@ -261,6 +265,9 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>) {
                     check = { withContext(Dispatchers.IO) { checkConnection(container.transcriber, container.summarizer, it, container.context.cacheDir) } },
                     ::back,
                 )
+            }
+            composable(SettingsPage.OPENAI.route) {
+                OpenAiPage(container.azureStore, container.luna::check, ::back)
             }
             composable(SettingsPage.GEMINI.route) {
                 GeminiPage(

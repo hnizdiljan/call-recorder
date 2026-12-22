@@ -10,8 +10,8 @@ import cz.hnizdil.callrecorder.ui.counted
 
 /** Stránky nastavení a jejich adresy v navigaci. */
 enum class SettingsPage(val route: String) {
-    MODELS("settings/models"),
-    RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"),
+    MODELS("settings/models"), TRANSCRIPT_PICKER("settings/transcript"), SUMMARY_PICKER("settings/summary"),
+    RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"), OPENAI("settings/openai"),
     BACKUP("settings/backup"), PROFILE("settings/profile"), PHONE("settings/phone"), ABOUT("settings/about"),
     DIRECT("settings/direct"), NOTICES("settings/notices"), PRIVACY("settings/privacy"),
 }
@@ -31,7 +31,8 @@ fun settingsProblems(
     (if (azure.transcriptService == TranscriptService.GEMINI) Problem("Přepis nemá připojení ke Gemini", SettingsPage.GEMINI)
     else Problem("Přepis nemá připojení k Azure", SettingsPage.AZURE))
         .takeIf { azure.transcriptMode == StepMode.CLOUD && azure.autoTranscribe && !azure.canTranscribe },
-    Problem("Shrnutí nemá připojení k Azure", SettingsPage.AZURE).takeIf { azure.summaryMode == StepMode.CLOUD && azure.autoSummary && !azure.canSummarize },
+    (if (azure.usesLuna) Problem("Chybí klíč OpenAI pro shrnutí", SettingsPage.OPENAI)
+    else Problem("Shrnutí nemá připojení k Azure", SettingsPage.AZURE)).takeIf { azure.summaryMode == StepMode.CLOUD && azure.autoSummary && !azure.canSummarize },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
         ?.takeIf { backup.enabled }?.let { Problem(it, SettingsPage.BACKUP) },
 )
@@ -47,7 +48,7 @@ fun processingLine(s: AzureSettings): String {
     if (s.transcriptMode == StepMode.OFF && s.summaryMode == StepMode.OFF) return "Vypnuto"
     if (!s.canTranscribe && !s.canSummarize) return "Nepřipojeno"
     val transcript = if (!s.canTranscribe) "Nepřipojeno" else if (s.localTranscript) s.transcriptModel.title else if (s.transcriptService == TranscriptService.GEMINI) "Gemini" else "Azure"
-    val summary = if (!s.canSummarize) "Nepřipojeno" else if (s.localSummary) s.summaryModel.title else "Azure"
+    val summary = if (!s.canSummarize) "Nepřipojeno" else if (s.localSummary) s.summaryModel.title else s.summaryService.label
     if (s.transcriptMode == StepMode.OFF) return "Jen shrnutí · $summary"
     if (s.summaryMode == StepMode.OFF) return "Jen přepis · $transcript"
     return "$transcript → $summary"
