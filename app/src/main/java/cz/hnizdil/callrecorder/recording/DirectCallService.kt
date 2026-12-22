@@ -216,7 +216,7 @@ class DirectCallService : Service() {
                         }
                     } else {
                         watch.value = next
-                        if (instance == null && !start(app)) return@collectLatest c.notifications.showDirectUnavailable()
+                        if (instance == null && !start(app)) return@collectLatest c.notifications.showDirectUnavailable(blocked = true)
                         // Službu, která ještě neukázala upozornění, nesmí nic zastavit, Android by aplikaci ukončil.
                         withContext(NonCancellable) { withTimeoutOrNull(STOP_MS) { while (instance == null) delay(50) } }
                         // V [appScope]: změny stavu, které spouštění samo dělá, by ho jinak zrušily.

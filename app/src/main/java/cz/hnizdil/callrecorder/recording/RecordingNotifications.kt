@@ -119,8 +119,15 @@ class RecordingNotifications(
     fun clearAccessibilityOff() = manager.cancel(ID_ACCESSIBILITY)
 
     /** Bez služby usnadnění není čím přímý záznam zastoupit. */
-    fun showDirectUnavailable() = manager.notify(
-        ID_UNAVAILABLE, alert("Hovory se teď nenahrávají", "Přímý záznam neběží. Klepněte a spusťte ho znovu.", openPage(SettingsPage.DIRECT)),
+    fun showDirectUnavailable(blocked: Boolean = false) = manager.notify(
+        ID_UNAVAILABLE,
+        alert(
+            "Hovory se teď nenahrávají",
+            // Otevřením aplikace se nahrávání rozběhne samo.
+            if (blocked) "Android aplikaci nenechal běžet na pozadí. Klepněte a nahrávání se obnoví. Příště tomu zabrání povolená Baterie bez omezení."
+            else "Přímý záznam neběží. Klepněte a spusťte ho znovu.",
+            openPage(if (blocked) SettingsPage.PHONE else SettingsPage.DIRECT),
+        ),
     )
 
     fun clearDirectUnavailable() = manager.cancel(ID_UNAVAILABLE)
