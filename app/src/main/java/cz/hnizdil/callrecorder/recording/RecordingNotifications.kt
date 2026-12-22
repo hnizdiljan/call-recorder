@@ -56,7 +56,7 @@ class RecordingNotifications(
         )
         val input = RemoteInput.Builder(DirectCodeReceiver.CODE).setLabel("Šestimístný kód").build()
         val notification = Notification.Builder(context, CHANNEL_DIRECT)
-            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle("Opište párovací kód")
             .setContentText("Okno s kódem nechte otevřené.")
             .setVisibility(Notification.VISIBILITY_SECRET)
@@ -67,7 +67,7 @@ class RecordingNotifications(
 
     override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
         val title = if (ok) "Přímý záznam běží" else "Přímý záznam se nespustil"
-        val icon = if (ok) R.drawable.ic_stat_mic else android.R.drawable.stat_sys_warning
+        val icon = if (ok) R.drawable.ic_stat_call else android.R.drawable.stat_sys_warning
         manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon, wifi = offerWifi))
     }
 
@@ -100,7 +100,7 @@ class RecordingNotifications(
             else -> "Přímý záznam se spouští" to "Může čekat na Wi-Fi, kde už běžel. Do té doby se hovory nenahrávají."
         }
         return Notification.Builder(context, CHANNEL_RECORDING)
-            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openPage(SettingsPage.DIRECT))
@@ -153,7 +153,7 @@ class RecordingNotifications(
             return Notification.Action.Builder(null, label, intent).setAuthenticationRequired(needsOwner).build()
         }
         val builder = Notification.Builder(context, CHANNEL_RECORDING)
-            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentTitle(if (asksToDiscard) "Opravdu zahodit nahrávku?" else "Nahrávám hovor")
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
@@ -224,7 +224,7 @@ class RecordingNotifications(
             listOfNotNull(tasks, title).joinToString(" · ")
         }
         val notification = Notification.Builder(context, CHANNEL_SUMMARIES)
-            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(contentTitle)
             .setContentText(contentText)
             .setContentIntent(openApp(callId))
@@ -252,7 +252,7 @@ class RecordingNotifications(
         manager.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Ranní přehled úkolů", NotificationManager.IMPORTANCE_DEFAULT))
         val locked = isAppLocked()
         val builder = Notification.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(if (locked) "Ranní přehled úkolů" else overview.title)
             .setContentText(if (locked) "Otevřete aplikaci pro zobrazení úkolů" else overview.lines.first())
             .setContentIntent(open(REQUEST_TASKS, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TASKS, true)))

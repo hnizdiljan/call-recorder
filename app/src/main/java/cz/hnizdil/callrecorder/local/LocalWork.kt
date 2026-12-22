@@ -31,7 +31,7 @@ internal fun Context.foreground(id: Int, title: String, progress: Int? = null, p
     val manager = getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel(CHANNEL, "Přepis a stahování v telefonu", NotificationManager.IMPORTANCE_LOW))
     val notification = Notification.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_mic)
+        .setSmallIcon(R.drawable.ic_stat_call)
         .setContentTitle(title)
         .setOngoing(true)
         .apply { if (progress != null) setProgress(100, progress, false) }

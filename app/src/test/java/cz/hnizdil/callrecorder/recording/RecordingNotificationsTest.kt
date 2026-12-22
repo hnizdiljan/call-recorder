@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.R
 import cz.hnizdil.callrecorder.reminders.Overview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,6 +89,21 @@ class RecordingNotificationsTest {
         tap(DiscardReceiver.KEEP)
         assertEquals("Nahrávám hovor", title())
         notifications.hideRecording()
+    }
+
+    /** Podle bodu u sluchátka se ve stavové liště pozná, že se právě nahrává. */
+    @Test
+    fun onlyRecordingHasTheDot() {
+        fun icon() = shown().single().smallIcon.resId
+        notifications.showRecording(1)
+        assertEquals(R.drawable.ic_stat_recording, icon())
+        tap(DiscardReceiver.ASK)
+        assertEquals("dotaz na zahození nahrávání nekončí", R.drawable.ic_stat_recording, icon())
+        notifications.hideRecording()
+
+        assertEquals(R.drawable.ic_stat_call, notifications.monitor(DirectWatch.READY).smallIcon.resId)
+        notifications.showSummaryReady(5, "Jan Novák", "Nabídka na servis", 2)
+        assertEquals(R.drawable.ic_stat_call, icon())
     }
 
     @Test

@@ -16,7 +16,7 @@ val RELEASES = listOf(
             "Model v telefonu běží odděleně od nahrávání: při dalším hovoru se zastaví a potom naváže, kde skončil.",
             "Aplikace je o 22 MB menší. Knihovna pro model v telefonu se stáhne s ním; komu chybí, tomu se doplní přes Wi-Fi.",
             "Nový vzhled Studio: přehrávač s průběhem hlasitosti, iniciály lidí a časy u vět přepisu. Světlý i tmavý podle telefonu.",
-            "Nová ikona: sluchátko se zvukovou vlnou místo mikrofonu.",
+            "Nová ikona: sluchátko se zvukovou vlnou místo mikrofonu. V oznámeních má při nahrávání sluchátko navíc bod.",
             "Hovor si označíte záložkou a najdete ho pod štítkem Oblíbené.",
             "Zálohovat a obnovit hovory jde i přes osobní OneDrive. Zálohu po připojení účtu zapnete přepínačem.",
             "Mikrofon nahoře v Hovorech ukazuje, jestli se nahrává, a otevře nastavení, kde nahrávání zapnete nebo vypnete.",

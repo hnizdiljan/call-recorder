@@ -1,0 +1,7 @@
+<!-- Právě se nahrává: sluchátko s plným bodem. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M5,2L7.4,2C8.2,2 8.7,2.4 9,3.2L10.6,7.2C10.9,7.9 10.7,8.6 10.2,9.1L8.4,11C9.5,13 11,14.5 13,15.6L14.9,13.8C15.4,13.3 16.1,13.1 16.8,13.4L20.8,15C21.6,15.3 22,15.8 22,16.6L22,19C22,21.1 21,22.1 19,22C9.8,21.4 2.6,14.2 2,5C1.9,3 2.9,2 5,2Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M18,6m-3.6,0a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0z" />
+</vector>
