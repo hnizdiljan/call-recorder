@@ -30,7 +30,7 @@ interface DirectAudio {
 }
 
 /**
- * [levels]: hlasitost po sekundách. [complete] = celý hovor a slyšet jsou obě strany; jinak je lepší nahrávka z mikrofonu,
+ * [levels]: hlasitost po sekundách; prázdná, když se soubor ještě zavírá. [complete] = celý hovor a slyšet jsou obě strany; jinak je lepší nahrávka z mikrofonu,
  * pokud nějaká je. [cut] = záznam skončil dřív než hovor.
  */
 class DirectRecording(val file: File, val levels: List<Int>, val complete: Boolean = true, val cut: Boolean = false)
@@ -126,8 +126,10 @@ class DirectCapture(
         session = null
         s.stopping = true
         s.link.close()
-        s.thread.join(2_000)
-        val levels = if (s.thread.isAlive) emptyList() else s.meter.levels()
+        s.thread.join(CLOSE_WAIT_MS)
+        // Na vytíženém telefonu se soubor může zavírat déle. Zvuk v něm je; změří se až při zpracování.
+        if (s.thread.isAlive) return DirectRecording(s.file, emptyList(), complete = false, cut = s.interrupted)
+        val levels = s.meter.levels()
         if (levels.isEmpty()) { s.file.delete(); return null }
         return DirectRecording(s.file, levels, complete = !s.interrupted && s.loudest.all { it >= AUDIBLE }, cut = s.interrupted)
     }
@@ -182,5 +184,6 @@ class DirectCapture(
         /** Asi −40 dBFS ve špičce; řeč ji překročí vždy, šum linky ne. */
         const val AUDIBLE = 330
         const val READ_TIMEOUT_MS = 10_000
+        const val CLOSE_WAIT_MS = 5_000L
     }
 }

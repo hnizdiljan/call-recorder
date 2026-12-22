@@ -92,6 +92,23 @@ class RecordingNotifications(
         ),
     )
 
+    /** Trvalé upozornění, bez kterého by Android sledování hovorů bez služby usnadnění ukončil. */
+    fun monitor(): Notification = Notification.Builder(context, CHANNEL_RECORDING)
+        .setSmallIcon(R.drawable.ic_stat_mic)
+        .setContentTitle("Přímý záznam hovorů je připravený")
+        .setContentText("Čeká na hovor, nic teď nenahrává.")
+        .setContentIntent(openPage(SettingsPage.DIRECT))
+        .setVisibility(Notification.VISIBILITY_SECRET)
+        .setOngoing(true)
+        .build()
+
+    /** Bez služby usnadnění není čím přímý záznam zastoupit. */
+    fun showDirectUnavailable() = manager.notify(
+        ID_UNAVAILABLE, alert("Hovory se teď nenahrávají", "Přímý záznam neběží. Klepněte a spusťte ho znovu.", openPage(SettingsPage.DIRECT)),
+    )
+
+    fun clearDirectUnavailable() = manager.cancel(ID_UNAVAILABLE)
+
     override fun clearDirect() = manager.cancel(ID_DIRECT)
 
     override fun showRecording(callId: Long) = synchronized(RECORDING_LOCK) {
@@ -155,7 +172,7 @@ class RecordingNotifications(
     override fun showSilent(callId: Long) {
         manager.notify(
             ID_SILENT_BASE + callId.toInt(),
-            alert("V nahrávce není zvuk", "Zkontrolujte nahrávku a službu usnadnění.", openApp(callId)),
+            alert("V nahrávce není zvuk", "Zkontrolujte nahrávku a nastavení nahrávání.", openApp(callId)),
         )
     }
 
@@ -268,6 +285,8 @@ class RecordingNotifications(
         private const val ID_DIRECT = 5
         private const val REQUEST_WIFI = -1000
         private const val ID_OVERVIEW = 6
+        private const val ID_UNAVAILABLE = 7
+        const val ID_MONITOR = 8
         private const val ID_SILENT_BASE = 1000
         private const val ID_TRANSCRIPT_BASE = 1_000_000
     }

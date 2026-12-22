@@ -63,8 +63,10 @@ import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
 import cz.hnizdil.callrecorder.processing.driveScheduler
 import cz.hnizdil.callrecorder.recording.AacEncoder
 import cz.hnizdil.callrecorder.recording.AndroidCallInfoProvider
+import cz.hnizdil.callrecorder.recording.CallMonitor
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.recording.ChannelLevels
+import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.recording.FinalizeRecordingWorker
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.recording.FlacEncoder
@@ -227,6 +229,7 @@ class AppContainer(val context: Context) {
             inCall = { AiClient.callActive.value },
         )
     }
+    val callMonitor = CallMonitor()
     val directAudio by lazy { DirectCapture(endpoint = directStore::load) }
 
     /** Zruší čekající i běžící práci na hovoru, který uživatel maže. */
@@ -254,7 +257,8 @@ class AppContainer(val context: Context) {
         recoverStep { cleanUpProgress() }
         // Bez zapnuté služby usnadnění by hovor přerušený pádem zůstal navždy „Nahrává se“.
         recoverStep {
-            if (!CallRecorderAccessibilityService.handlesRecordings) {
+            val listens = CallRecorderAccessibilityService.instance != null || DirectCallService.instance != null || callMonitor.isActive
+            if (!listens) {
                 callDao.findByStatus(CallStatus.RECORDING, CallStatus.FINALIZING).forEach { finalizeScheduler.enqueue(it.id) }
             }
         }

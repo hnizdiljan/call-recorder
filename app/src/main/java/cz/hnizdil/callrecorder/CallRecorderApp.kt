@@ -1,11 +1,12 @@
 package cz.hnizdil.callrecorder
 
 import android.app.Application
-import cz.hnizdil.callrecorder.local.AiService
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import cz.hnizdil.callrecorder.local.AiService
+import cz.hnizdil.callrecorder.recording.DirectCallService
 
 class CallRecorderApp : Application() {
     lateinit var container: AppContainer
@@ -24,5 +25,6 @@ class CallRecorderApp : Application() {
         container = AppContainer(this)
         // ACTION_SCREEN_OFF chodí jen dynamicky zaregistrovanému přijímači; při zhasnutí displeje hned zamkneme.
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        DirectCallService.observe(this)
     }
 }

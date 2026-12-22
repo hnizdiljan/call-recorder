@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Stahování modelu a přepis v telefonu běží na popředí. -->
@@ -53,6 +54,11 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/AppWindow">
+        <service android:name=".recording.DirectCallService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Monitor cellular call state for user-enabled direct recording with a local paired helper" />
+        </service>
 
         <!-- Modely v telefonu běží zvlášť: jejich pád nesmí přerušit nahrávání. -->
         <service android:name=".local.AiService" android:exported="false" android:process=":ai" />

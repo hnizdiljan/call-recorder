@@ -15,7 +15,6 @@ import android.telephony.TelephonyManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
-import cz.hnizdil.callrecorder.logErrors
 import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.PairingPad
@@ -23,11 +22,11 @@ import cz.hnizdil.callrecorder.direct.SafeCapture
 import cz.hnizdil.callrecorder.direct.usbChanges
 import cz.hnizdil.callrecorder.direct.whileRunning
 import cz.hnizdil.callrecorder.local.AiClient
+import cz.hnizdil.callrecorder.logErrors
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -36,8 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,6 +68,9 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
     override fun onServiceConnected() {
         val container = (application as CallRecorderApp).container
+        // Hovor, který zrovna nahrává, dokončí; tahle služba na to počká a zbytek nahraje sama.
+        stopService(Intent(this, DirectCallService::class.java))
+        container.notifications.clearDirectUnavailable()
         notifications = RecordingNotifications(this, this, isAppLocked = container::isAppLocked)
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
@@ -109,14 +109,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         registerReceiver(numbers, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
         setWindowEventsEnabled(false)
         instance = this
-        scope.launch {
-            for (state in callStates) runCatching { controller.onCallState(state) }
-        }
-        scope.launch {
-            // Počkáme na dokončení asynchronního ukončení předchozí instance služby, aby recoverOrphans nezasáhl zavíraný WAV.
-            pendingShutdown?.join()
-            shutdownLock.withLock { controller.recoverOrphans() }
-        }
+        scope.launch { container.callMonitor.listen(callStates, controller::recoverOrphans, controller::onCallState) }
         scope.launch {
             // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
             runCatching { container.direct.recover() }
@@ -285,30 +278,16 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             runCatching { unregisterReceiver(numbers) }
         }
         if (::notifications.isInitialized) runCatching { notifications.hideRecording() }
-        val activeController = if (::controller.isInitialized) controller else null
+        // Rozdělanou nahrávku dokončí [CallMonitor] na pozadí; hlavní vlákno by na něj čekalo i sekundy.
         scope.cancel()
-        // Ukončení záznamu nesmí blokovat hlavní vlákno (join vláken a zápis do DB mohou trvat sekundy → ANR).
-        if (activeController != null) {
-            pendingShutdown = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                shutdownLock.withLock {
-                    runCatching { activeController.onCallState(CallSessionController.STATE_IDLE) }
-                }
-            }
-        }
+        DirectCallService.ensureStarted(application as CallRecorderApp)
         super.onDestroy()
     }
 
     companion object {
         /** Samostatný start po restartu se za tu dobu na domácí Wi-Fi stihne. */
         private const val ALONE_MS = 3 * 60_000L
-        /** Koordinuje asynchronní ukončení staré instance služby s recoverOrphans() nové instance. */
-        internal val shutdownLock = Mutex()
-        @Volatile internal var pendingShutdown: Job? = null
-
         @Volatile var instance: CallRecorderAccessibilityService? = null
             private set
-
-        /** Služba běží nebo ještě ukládá poslední nahrávku; rozdělané hovory si pak hlídá sama. */
-        val handlesRecordings: Boolean get() = instance != null || pendingShutdown?.isActive == true
     }
 }

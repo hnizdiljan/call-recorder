@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.provider.Settings
+import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 
 enum class SetupItem { MICROPHONE, PHONE_STATE, CALL_LOG, CONTACTS, NOTIFICATIONS, ACCESSIBILITY, BATTERY }
 
-data class SetupStatus(val done: Set<SetupItem>) {
-    val missing: List<SetupItem> get() = SetupItem.entries.filter { it !in done }
+/** [directOnly]: nahrává jen přímý záznam, služba usnadnění ani mikrofon pak potřeba nejsou. */
+data class SetupStatus(val done: Set<SetupItem>, val directOnly: Boolean = false) {
+    val missing: List<SetupItem> get() = SetupItem.entries.filter { it !in done && !(directOnly && it == SetupItem.MICROPHONE) }
     val isComplete: Boolean get() = missing.isEmpty()
 }
 
@@ -37,19 +39,26 @@ val SetupItem.permission: String?
 fun blockedItems(results: Map<String, Boolean>, rationale: (String) -> Boolean): Set<SetupItem> =
     SetupItem.entries.filterTo(mutableSetOf()) { item -> item.permission?.let { results[it] == false && !rationale(it) } == true }
 
+fun Context.accessibilityConfigured(): Boolean = isAccessibilityServiceEnabled(
+    Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+    ComponentName(this, CallRecorderAccessibilityService::class.java),
+)
+
 class SetupChecker(private val context: Context) {
+    private val direct = (context.applicationContext as CallRecorderApp).container.direct
+    val directState = direct.state
+
     fun check(): SetupStatus {
+        val accessibility = context.accessibilityConfigured()
+        val directOnly = !accessibility && direct.isSetUp
         val done = SetupItem.entries.filter { item ->
             when (item) {
-                SetupItem.ACCESSIBILITY -> isAccessibilityServiceEnabled(
-                    Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-                    ComponentName(context, CallRecorderAccessibilityService::class.java),
-                )
+                SetupItem.ACCESSIBILITY -> accessibility || directOnly
                 SetupItem.BATTERY -> context.getSystemService(PowerManager::class.java)
                     .isIgnoringBatteryOptimizations(context.packageName)
                 else -> context.checkSelfPermission(item.permission!!) == PackageManager.PERMISSION_GRANTED
             }
         }
-        return SetupStatus(done.toSet())
+        return SetupStatus(done.toSet(), directOnly)
     }
 }

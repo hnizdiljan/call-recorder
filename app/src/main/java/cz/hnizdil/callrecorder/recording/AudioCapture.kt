@@ -24,6 +24,9 @@ data class CaptureResult(
 )
 
 interface AudioCapture {
+    /** Přímý záznam jde rovnou do hlavní nahrávky, ne vedle mikrofonu. */
+    val directToWav: Boolean get() = false
+
     /**
      * Spustí záznam do [wav] oběma mikrofony; když to nejde, jen výchozím. Vrací, co se opravdu
      * použilo; DIRECT = běží i přímý záznam hovoru. Hází [CaptureException], když nejde spustit ani výchozí mikrofon.

@@ -4,6 +4,8 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.alsoCalled
+import cz.hnizdil.callrecorder.direct.DirectAudio
+import cz.hnizdil.callrecorder.direct.DirectOnlyCapture
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
@@ -278,6 +280,25 @@ class CallSessionControllerTest {
         assertEquals(0, notifier.headsetCount)
         val row = dao.rows.values.single()
         assertEquals(MicMode.DIRECT to false, row.micMode to row.headsetWarning)
+    }
+
+    /** Bez mikrofonu je přímý záznam rovnou v hlavní nahrávce; po pádu se nesmí vydávat za dva mikrofony. */
+    @Test
+    fun directOnlyCallIsMarkedRightAwayAndCanBeDiscarded() = runTest {
+        val direct = object : DirectAudio {
+            override fun start(file: File) = true.also { file.writeBytes(ByteArray(44)) }
+            override fun stop() = null
+        }
+        val c = CallSessionController(
+            FakeSettingsStore(RecordingSettings()), dao, CallStorage(tmp.root), DirectOnlyCapture(direct), speaker, notifier, finalizer,
+            inCallAudio, CoroutineScope(Dispatchers.Unconfined), null, clock = { now },
+        )
+        c.onCallState(OFFHOOK)
+        assertEquals(MicMode.DIRECT, dao.rows.values.single().micMode)
+        c.discardCurrent()
+        c.onCallState(OFFHOOK)
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(tmp.root.walk().none { it.extension == "wav" })
     }
 
     @Test

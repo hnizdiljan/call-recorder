@@ -53,7 +53,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.SpeechSegment
+import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.recording.AppCalls
+import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcon
@@ -89,7 +91,12 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     val recording by viewModel.recordingEnabled.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val checker = remember { SetupChecker(context) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.missingSetup.value = checker.check().missing.size }
+    val directRuns by DirectCallService.running.collectAsStateWithLifecycle()
+    val helper by checker.directState.collectAsStateWithLifecycle()
+    var directOnly by remember { mutableStateOf(false) }
+    fun check() = checker.check().let { viewModel.missingSetup.value = it.missing.size; directOnly = it.directOnly }
+    LaunchedEffect(directRuns, helper) { check() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { check() }
     fun stopSearching() { searching = false; viewModel.query.value = "" }
     BackHandler(searching) { stopSearching() }
     Scaffold(
@@ -111,7 +118,10 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
+            // Bez služby usnadnění ho nemá co zastoupit, hovory by se nenahrály vůbec.
+            if (directOnly && recording && (helper == DirectState.Off || helper is DirectState.Failed)) {
+                item(key = "directStopped") { ProblemCard("Hovory se teď nenahrávají, přímý záznam neběží", "Vyřešit") { onFix(SettingsPage.DIRECT) } }
+            } else problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
             if (directTip && !searching) item(key = "directTip") {
                 TipCard(
                     "Nahrávejte obě strany čistě",

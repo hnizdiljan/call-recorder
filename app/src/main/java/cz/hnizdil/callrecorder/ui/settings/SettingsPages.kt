@@ -95,6 +95,7 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val counts by remember { container.database.backupDao().observeCounts() }.collectAsStateWithLifecycle(null)
     val checker = remember { SetupChecker(context) }
     var missing by remember { mutableIntStateOf(checker.check().missing.size) }
+    LaunchedEffect(direct) { missing = checker.check().missing.size }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = checker.check().missing.size }
     val today = rememberToday()
     val total = SetupItem.entries.size
@@ -103,7 +104,7 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
         val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
         val localReady = remember(downloads, azure.localModel) { container.modelStore.isReady(azure.localModel) }
         val problems = settingsProblems(
-            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off, localReady,
+            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && (direct == DirectState.Off || direct is DirectState.Failed), localReady,
             directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
             summaryReady = remember(downloads, azure.summaryModel) { container.modelStore.isReady(azure.summaryModel) },
         )

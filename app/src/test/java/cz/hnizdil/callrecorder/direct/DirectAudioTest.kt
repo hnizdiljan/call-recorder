@@ -65,6 +65,39 @@ class DirectAudioTest {
         }
     }
 
+    @Test
+    fun directOnlyKeepsAOneSidedCallAndFailsWhenHelperIsMissing() {
+        val file = File(tmp.root, "only.wav")
+        val audio = DirectOnlyCapture(DirectCapture { endpoint })
+        helper(mine = 0, other = 4500)
+        assertEquals(MicMode.DIRECT, audio.start(file))
+        assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(700)
+        assertTrue(audio.stop().direct)
+        WavSource(file).use { wav ->
+            val samples = ShortArray(4)
+            wav.read(samples)
+            assertEquals(listOf(0, 4500, 0, -4500), samples.map { it.toInt() })
+        }
+        assertThrows(CaptureException::class.java) { DirectOnlyCapture(DirectCapture { null }).start(file) }
+    }
+
+    @Test
+    fun interruptedDirectOnlyCallKeepsTheReadablePartWithAWarning() {
+        val file = File(tmp.root, "partial.wav")
+        val audio = DirectOnlyCapture(DirectCapture { endpoint })
+        val sender = helper(dies = true)
+        audio.start(file)
+        sender.join()
+        assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(700)
+        val result = audio.stop()
+        assertNotNull(result.error)
+        assertTrue(result.direct)
+        assertEquals(2, result.levels.size)
+        WavSource(file).use { assertEquals(2, it.channels) }
+    }
+
     private fun record(): DirectRecording? {
         val file = File(tmp.root, "a.direct")
         val capture = DirectCapture { endpoint }
@@ -370,6 +403,37 @@ class DirectAudioTest {
             release.countDown()
             assertTrue(closed.await(3, TimeUnit.SECONDS))
         }
+    }
+
+    /** Bez mikrofonu není čím nahradit záznam, který se na vytíženém telefonu jen pomalu zavírá. */
+    @Test
+    fun slowCloseKeepsTheOnlyRecording() {
+        helper(mine = 8_000, other = 8_000, seconds = 1)
+        val release = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val capture = DirectCapture(openWriter = { file ->
+            object : WavWriter(file, DirectProtocol.SAMPLE_RATE, channels = 2) {
+                override fun close() {
+                    release.await(10, TimeUnit.SECONDS)
+                    try { super.close() } finally { closed.countDown() }
+                }
+            }
+        }) { endpoint }
+        val only = File(tmp.root, "only.wav")
+        val audio = DirectOnlyCapture(capture)
+        try {
+            audio.start(only)
+            assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+            Thread.sleep(300)
+            val result = audio.stop()
+            assertTrue(result.direct)
+            assertNull(result.error)
+            assertTrue(only.exists())
+        } finally {
+            release.countDown()
+            assertTrue(closed.await(3, TimeUnit.SECONDS))
+        }
+        WavSource(only).use { assertEquals(2, it.channels) }
     }
 
     /** H1: Selhání flush()/close() WAV při stop() označí přímý záznam jako nepoužitelný, takže SafeCapture zachová mikrofon. */

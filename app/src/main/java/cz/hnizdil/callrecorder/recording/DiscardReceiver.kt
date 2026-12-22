@@ -10,7 +10,7 @@ class DiscardReceiver : BroadcastReceiver() {
         when (intent.action) {
             ASK -> RecordingNotifications(context).askToDiscard(true)
             KEEP -> RecordingNotifications(context).askToDiscard(false)
-            DISCARD -> CallRecorderAccessibilityService.instance?.discardCurrent()
+            DISCARD -> CallRecorderAccessibilityService.instance?.discardCurrent() ?: DirectCallService.instance?.discardCurrent()
         }
     }
 

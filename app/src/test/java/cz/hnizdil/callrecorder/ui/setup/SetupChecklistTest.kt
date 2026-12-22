@@ -48,6 +48,12 @@ class SetupChecklistTest {
         assertEquals(setOf(SetupItem.MICROPHONE), blockedItems(results) { it == Manifest.permission.READ_CONTACTS })
     }
 
+    @Test fun directOnlyDoesNotNeedTheMicrophone() {
+        val granted = SetupItem.entries.toSet() - SetupItem.MICROPHONE
+        assertTrue(SetupStatus(granted, directOnly = true).isComplete)
+        assertEquals(listOf(SetupItem.MICROPHONE), SetupStatus(granted).missing)
+    }
+
     @Test fun completeWhenAllDone() =
         assertTrue(SetupStatus(SetupItem.entries.toSet()).isComplete)
 }

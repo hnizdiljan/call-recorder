@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.ui.settings
 
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -64,32 +65,35 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
     val state by direct.state.collectAsStateWithLifecycle()
     val autoStart by direct.autoStart.collectAsStateWithLifecycle()
     val askAutoStart by direct.askAutoStart.collectAsStateWithLifecycle()
-    // Bez služby usnadnění by Android aplikaci během párování na pozadí uspal a hovory by se stejně nenahrávaly.
-    var serviceRuns by remember { mutableStateOf(true) }
+    // Služba usnadnění ukáže číselnici na kód a nahrává i mikrofonem; bez ní se kód píše do upozornění a záloha není.
+    var hasBackup by remember { mutableStateOf(true) }
+    var canEnterCode by remember { mutableStateOf(true) }
     var pairingExpires by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf(direct.checkPhone()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         pairingExpires = direct.pairingExpires
         phone = direct.checkPhone()
-        serviceRuns = CallRecorderAccessibilityService.instance != null
+        hasBackup = CallRecorderAccessibilityService.instance != null
+        canEnterCode = hasBackup || context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         scope.launch { direct.refresh() }
     }
     if (state == DirectState.Running && askAutoStart) AutoStartDialog({ direct.setAutoStart(true) }, { direct.declineAutoStart() })
     val failed = state as? DirectState.Failed
     FormPage("Přímý záznam hovoru", onBack) {
         Explanation("Nahraje obě strany přímo z hovoru místo mikrofonem. Druhá strana je pak dobře slyšet i v autě přes handsfree.")
+        if (!hasBackup) Explanation("Služba usnadnění je vypnutá. Přímý záznam se bez ní obejde, ale nahraje jen běžné hovory, ne hovory z aplikací jako WhatsApp, a mikrofon ho nezastoupí.")
         if (failed != null) Text(failed.message, Modifier.padding(horizontal = EDGE, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         when (state) {
             DirectState.Unknown -> Unit
-            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, direct::setAutoStart, direct::start, direct::turnOff)
+            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, hasBackup, direct::setAutoStart, direct::start, direct::turnOff)
             DirectState.Starting -> Explanation("Spouštím…")
-            DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, direct::cancel)
-            else -> if (!serviceRuns) {
-                ProblemCard("Nejdřív zapněte službu, která nahrává hovory", "Otevřít") { onOpen(SettingsPage.PHONE) }
+            DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, hasBackup, direct::cancel)
+            else -> if (!canEnterCode && (!direct.isSetUp || failed?.needsPairing == true)) {
+                ProblemCard("Párovací kód se píše do upozornění. Nejdřív je povolte.", "Otevřít") { onOpen(SettingsPage.PHONE) }
             } else if (failed?.needsWifi == true) {
                 WaitForWifi(context, direct::cancel)
             } else if (direct.isSetUp && failed?.needsPairing != true) {
-                StartAgain(context, autoStart, phone.wifi, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
+                StartAgain(context, autoStart, phone.wifi, hasBackup, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
             } else {
                 DirectGuide(context, phone) { direct.beginPairing(); context.openWirelessDebugging() }
                 Explanation("Po restartu telefonu se přímý záznam může spouštět automaticky, zapnete to tady.")
@@ -116,7 +120,7 @@ private fun AutoStartDialog(onTurnOn: () -> Unit, onDecline: () -> Unit) = Alert
 
 @Composable
 private fun Running(
-    context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean,
+    context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean, hasBackup: Boolean,
     onAutoStart: (Boolean) -> Unit, onStart: () -> Unit, onTurnOff: () -> Unit,
 ) {
     Panel {
@@ -125,7 +129,7 @@ private fun Running(
             Column(Modifier.padding(start = 14.dp)) {
                 Text("Přímý záznam běží", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Mikrofon nahrává zároveň jako záloha.",
+                    if (hasBackup) "Mikrofon nahrává zároveň jako záloha." else "Čeká na hovor.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -173,16 +177,17 @@ private fun Running(
     var turningOff by remember { mutableStateOf(false) }
     TextButton({ turningOff = true }, Modifier.padding(horizontal = 8.dp)) { Text("Vypnout přímý záznam", color = MaterialTheme.colorScheme.error) }
     if (turningOff) ConfirmDialog(
-        "Vypnout přímý záznam?", "Hovory se budou nahrávat jen mikrofonem, takže druhá strana může být hůř slyšet; znovu ho zprovozníte průvodcem na této stránce.",
+        "Vypnout přímý záznam?", (if (hasBackup) "Hovory se budou nahrávat jen mikrofonem, takže druhá strana může být hůř slyšet" else "Hovory se přestanou nahrávat, dokud nezapnete službu usnadnění") +
+            "; znovu ho zprovozníte průvodcem na této stránce.",
         "Vypnout", onDismiss = { turningOff = false }, onConfirm = onTurnOff,
     )
 }
 
 @Composable
-private fun Pairing(context: Context, codeShown: Boolean, onCancel: () -> Unit) {
+private fun Pairing(context: Context, codeShown: Boolean, onPad: Boolean, onCancel: () -> Unit) {
     SectionTitle(if (codeShown) "Opište kód" else "Čekám na okno s kódem")
     Explanation(
-        if (codeShown) "Vraťte se do nastavení telefonu a kód z okna opište na číselnici nahoře. Když se okno zavřelo, klepněte na Zrušit a začněte znovu."
+        if (codeShown) "Vraťte se do nastavení telefonu a kód z okna opište ${if (onPad) "na číselnici nahoře" else "do upozornění aplikace, Napsat kód"}. Když se okno zavřelo, klepněte na Zrušit a začněte znovu."
         else "V nastavení telefonu otevřete Bezdrátové ladění a klepněte na Párovat zařízení pomocí párovacího kódu.",
     )
     OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp)) { Text("Otevřít nastavení telefonu") }
@@ -190,7 +195,7 @@ private fun Pairing(context: Context, codeShown: Boolean, onCancel: () -> Unit) 
 }
 
 @Composable
-private fun StartAgain(context: Context, autoStart: AutoStart, wifi: Boolean, onStart: () -> Unit, onPair: () -> Unit) {
+private fun StartAgain(context: Context, autoStart: AutoStart, wifi: Boolean, hasBackup: Boolean, onStart: () -> Unit, onPair: () -> Unit) {
     SectionTitle("Přímý záznam neběží")
     if (!wifi) {
         // Bez Wi-Fi ladění neposlouchá. Spuštění na ni počká, takže stačí se připojit.
@@ -203,7 +208,7 @@ private fun StartAgain(context: Context, autoStart: AutoStart, wifi: Boolean, on
         // Aplikace má právo ladění zapnout sama.
         Explanation("Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, klepněte na Spustit.")
     } else {
-        Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. Zatím se hovory nahrávají mikrofonem.")
+        Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. " + if (hasBackup) "Zatím se hovory nahrávají mikrofonem." else "Do té doby se hovory nenahrávají.")
         OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
     }
     Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit") }
