@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.padding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -140,6 +142,17 @@ fun LockScreen(onUnlock: () -> Unit) {
             Icon(AppIcons.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
             Text("Aplikace je zamčená", style = MaterialTheme.typography.titleMedium)
             Button(onUnlock) { Text("Odemknout") }
+        }
+    }
+}
+
+/** Nastavení se nepodařilo načíst, takže se neví, jestli je aplikace zamčená. Obsah se proto neukáže. */
+@Composable
+fun LockUnknown(onRetry: () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            Text("Nastavení aplikace se nepodařilo načíst", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Button(onRetry) { Text("Zkusit znovu") }
         }
     }
 }

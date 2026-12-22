@@ -82,6 +82,22 @@ class TranscriptDaoTest {
     }
 
     @Test
+    fun countOldAudioMatchesFindOldAudio() = runTest {
+        val old = calls.insert(
+            CallEntity(
+                startedAt = 10, audioPath = "/old.m4a", status = CallStatus.RECORDED,
+                transcriptStatus = StepStatus.DONE, backupStatus = StepStatus.DONE,
+                audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF,
+            ),
+        )
+        dao.insertPhrases(listOf(phrase(old, 0, "ano")))
+        for (backedUpOnly in listOf(true, false)) for (before in listOf(5L, 100L)) {
+            assertEquals(dao.findOldAudio(before, backedUpOnly).size, dao.countOldAudio(before, backedUpOnly))
+        }
+        assertEquals(1, dao.countOldAudio(100, backedUpOnly = true))
+    }
+
+    @Test
     fun claimForAutoOnlyOnce() = runTest {
         val id = insertCall()
         assertEquals(1, dao.claimForAuto(id))

@@ -42,9 +42,26 @@ interface CallDao {
     @Query("SELECT id, startedAt, phoneNumber, contactName, localOnly FROM calls ORDER BY startedAt DESC")
     suspend fun people(): List<CallPerson>
 
+    /** Hovory, které mohou být se stejným člověkem jako [anchorId]; čísla s předvolbou a bez ní porovná až [samePerson]. */
+    @Query(
+        "SELECT * FROM calls WHERE id = :anchorId OR (:contactName IS NOT NULL AND contactName = :contactName) " +
+            "OR (:hasPhone AND phoneNumber IS NOT NULL) ORDER BY startedAt DESC",
+    )
+    fun observeForPerson(anchorId: Long, contactName: String?, hasPhone: Boolean): Flow<List<CallEntity>>
+
+    /** Přepsané hovory, na které se smí ptát služba, od nejnovějšího. */
+    @Query("SELECT * FROM calls WHERE transcriptStatus = 'DONE' AND NOT localOnly ORDER BY startedAt DESC")
+    suspend fun findTranscribedPublic(): List<CallEntity>
+
+    /** Koho se hovory týkají, pro pravidla soukromých kontaktů. */
+    @Query("SELECT id, phoneNumber, contactName, otherCallers FROM calls")
+    suspend fun contacts(): List<CallContact>
+
     @Query("SELECT * FROM calls WHERE id = :id")
     fun observeById(id: Long): Flow<CallEntity?>
 }
+
+data class CallContact(val id: Long, val phoneNumber: String?, val contactName: String?, val otherCallers: String?)
 
 data class CallPerson(val id: Long, val startedAt: Long, val phoneNumber: String?, val contactName: String?, val localOnly: Boolean)
 

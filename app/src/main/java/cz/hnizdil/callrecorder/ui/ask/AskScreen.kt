@@ -80,11 +80,11 @@ fun AskScreen(viewModel: AskViewModel, onOpen: (callId: Long, startMs: Long?) ->
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), list, contentPadding = PaddingValues(bottom = 16.dp)) {
             if (exchanges.isEmpty()) {
-                item(key = "about") { Explanation("Odpoví model v Azure podle shrnutí a přepisů vašich hovorů. Soukromé hovory se neposílají.") }
-                item(key = "examples") { SectionTitle("Třeba") }
-                items(EXAMPLES, key = { it }) { example -> SettingRow(example, null, onClick = { viewModel.ask(example) }) }
+                item(key = "about", contentType = "about") { Explanation("Odpoví model v Azure podle shrnutí a přepisů vašich hovorů. Soukromé hovory se neposílají.") }
+                item(key = "examples", contentType = "section") { SectionTitle("Třeba") }
+                items(EXAMPLES, key = { it }, contentType = { "example" }) { example -> SettingRow(example, null, onClick = { viewModel.ask(example) }) }
             }
-            items(exchanges, key = { it.id }) { exchange ->
+            items(exchanges, key = { it.id }, contentType = { "exchange" }) { exchange ->
                 Exchange(exchange, today, onOpen, onRetry = { viewModel.ask(exchange.question) })
             }
         }

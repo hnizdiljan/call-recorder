@@ -34,6 +34,18 @@ class CallDaoTest {
 
     /** Podle dalších lidí v hovoru se pozná soukromý kontakt; nahrávač je proto zapsat musí. */
     @Test
+    fun narrowQueriesReturnOnlyWhatIsNeeded() = runTest {
+        val public = dao.insert(call(300).copy(contactName = "Jan", phoneNumber = "+420777111222", transcriptStatus = StepStatus.DONE))
+        val private = dao.insert(call(200).copy(contactName = "Lékař", phoneNumber = "+420777333444", transcriptStatus = StepStatus.DONE, localOnly = true))
+        val nameless = dao.insert(call(100).copy(contactName = "Jan", otherCallers = "Eva\nPetr"))
+        assertEquals(listOf(public), dao.findTranscribedPublic().map { it.id })
+        assertEquals("Eva\nPetr", dao.contacts().single { it.id == nameless }.otherCallers)
+        assertEquals(listOf(public, nameless), dao.observeForPerson(public, "Jan", hasPhone = false).first().map { it.id })
+        assertEquals(listOf(public, private, nameless), dao.observeForPerson(public, "Jan", hasPhone = true).first().map { it.id })
+        assertEquals(listOf(nameless), dao.observeForPerson(nameless, null, hasPhone = false).first().map { it.id })
+    }
+
+    @Test
     fun recordingSavesOtherCallers() = runTest {
         val id = dao.insert(call(1, CallStatus.FINALIZING))
         assertEquals(1, dao.update(dao.getById(id)!!.withAlsoCalled(listOf("Jan Novák", "+420777123456"))))

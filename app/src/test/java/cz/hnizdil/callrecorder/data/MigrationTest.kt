@@ -55,10 +55,12 @@ class MigrationTest {
             for (table in tables) {
                 val name = table.getString("tableName")
                 db.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", name))
-                val indices = table.optJSONArray("indices") ?: continue
-                for (i in 0 until indices.length()) {
-                    db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", name))
+                val indices = table.optJSONArray("indices")
+                for (i in 0 until (indices?.length() ?: 0)) {
+                    db.execSQL(indices!!.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", name))
                 }
+                val triggers = table.optJSONArray("contentSyncTriggers")
+                for (i in 0 until (triggers?.length() ?: 0)) db.execSQL(triggers!!.getString(i))
             }
             val setup = schema.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
@@ -69,9 +71,42 @@ class MigrationTest {
             extra.forEach(db::execSQL)
             db.version = version
         }
-        val database = Room.databaseBuilder(context, AppDatabase::class.java, "migration.db").build()
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "migration.db").addMigrations(AppDatabase.MIGRATION_9_10).build()
         check(database)
         return database.callDao().getById(3)!!.also { database.close() }
+    }
+
+    private val summary = "INSERT INTO summaries (callId, title, summary, keyPoints) VALUES (3, 'Servis klimatizace', 'Domluva na úterý.', '12 000 Kč\nPoslat fakturu')"
+
+    /** Shrnutí z doby před indexem se musí dát najít a po převodu se index dál udržuje. */
+    @Test
+    fun version9SummariesAreSearchable() = runTest {
+        val extra = listOf(summary, "UPDATE calls SET favorite = 1, otherCallers = 'Eva', localOnly = 1, levelsCsv = '-20,-30' WHERE id = 3")
+        val call = upgradeFrom(9, extra) { db ->
+            val dao = db.summaryDao()
+            for (word in listOf("klima", "utery", "faktur")) assertEquals(word, listOf(3L), dao.searchCalls(ftsQuery(word)!!))
+            dao.insertSummary(SummaryEntity(3, "Nový název", "Jiný obsah.", emptyList()))
+            assertEquals(emptyList<Long>(), dao.searchCalls(ftsQuery("klima")!!))
+            assertEquals(listOf(3L), dao.searchCalls(ftsQuery("nazev")!!))
+        }
+        assertTrue(call.favorite)
+        assertEquals(listOf("Eva"), call.alsoCalled)
+        assertTrue(call.localOnly)
+        assertEquals("-20,-30", call.levelsCsv)
+    }
+
+    /** Nový hovor nesmí dostat číslo smazaného, na který ještě může čekat naplánovaná úloha. */
+    @Test
+    fun upgradeKeepsCallNumbering() = runTest {
+        val extra = listOf(
+            "INSERT INTO calls (id, startedAt, direction, audioSource, speakerMethod, speakerApplied, status, silentWarning) " +
+                "VALUES (9, 2000, 'INCOMING', 'MIC', 'OFF', 0, 'RECORDED', 0)",
+            "DELETE FROM calls WHERE id = 9",
+        )
+        upgradeFrom(9, extra) { db ->
+            val next = CallEntity(startedAt = 3000, audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = CallStatus.RECORDED)
+            assertEquals(10L, db.callDao().insert(next))
+        }
     }
 
     @Test

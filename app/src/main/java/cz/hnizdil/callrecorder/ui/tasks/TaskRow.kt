@@ -42,7 +42,8 @@ import java.time.LocalDate
 fun rememberToday(): LocalDate {
     var today by remember { mutableStateOf(LocalDate.now()) }
     LifecycleResumeEffect(Unit) {
-        today = LocalDate.now()
+        val now = LocalDate.now()
+        if (now != today) today = now
         onPauseOrDispose {}
     }
     return today

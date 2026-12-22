@@ -23,11 +23,18 @@ import cz.hnizdil.callrecorder.ui.who
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,6 +74,9 @@ fun person(
     )
 }
 
+private const val MAX_IDS = 500
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class PersonViewModel(
     private val callId: Long,
     private val calls: CallDao,
@@ -75,9 +85,26 @@ class PersonViewModel(
     private val rules: ContactRules,
     private val levels: (String) -> ChannelLevels? = { null },
 ) : ViewModel() {
+    /** Jen hovory, které mohou být s tímhle člověkem; celý archiv se kvůli jedné stránce nečte. */
+    private val theirs = calls.observeById(callId)
+        .distinctUntilChangedBy { Triple(it?.id, it?.contactName, it?.phoneNumber) }
+        .flatMapLatest { from ->
+            if (from == null) flowOf(emptyList())
+            else calls.observeForPerson(from.id, from.contactName, from.phoneNumber != null).map { all -> all.filter { samePerson(from, it) } }
+        }
+        .flowOn(Dispatchers.Default).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    private val ids = theirs.map { list -> list.map { it.id } }.distinctUntilChanged()
+
+    /** SQLite bere jen omezený počet hodnot najednou. */
+    private fun <T> ofCalls(ids: List<Long>, query: (List<Long>) -> Flow<List<T>>): Flow<List<T>> =
+        if (ids.isEmpty()) flowOf(emptyList()) else combine(ids.chunked(MAX_IDS).map(query)) { parts -> parts.flatMap { it } }
+
     val person: StateFlow<Person?> =
-        combine(calls.observeAll(), summaries.observeSummaries(), summaries.observeOpenTasks(), rules.all) { calls, summaries, tasks, rules ->
-            person(callId, calls, summaries, tasks, rules, LocalDate.now(), ZoneId.systemDefault())
+        combine(
+            theirs, ids.flatMapLatest { ofCalls(it, summaries::observeSummariesForCalls) }, ids.flatMapLatest { ofCalls(it, summaries::observeOpenTasksForCalls) }, rules.all,
+        ) { calls, summaries, tasks, rules ->
+            val ordered = tasks.sortedWith(compareBy<OpenTask>({ it.task.due == null }, { it.task.due }, { -it.startedAt }, { it.task.id }))
+            person(callId, calls, summaries, ordered, rules, LocalDate.now(), ZoneId.systemDefault())
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val strips = SpeechStrips(calls::getById, levels, transcripts::observeSegments)

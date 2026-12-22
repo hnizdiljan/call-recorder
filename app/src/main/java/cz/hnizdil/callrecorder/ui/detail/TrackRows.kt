@@ -44,13 +44,13 @@ private val LANE = 26.dp
 fun LazyListScope.trackRows(
     tracks: Tracks, who: String, listening: Listening?, position: () -> Long, onListen: (Listening) -> Unit, onPlayFrom: (Long) -> Unit,
 ) {
-    item(key = "tracks-title") {
+    item(key = "tracks-title", contentType = "tracks-title") {
         SectionTitle("Průběh hovoru", strong = true)
         if (tracks.lanes.size == 2) Speakers(who, listening, onListen)
     }
     val perRow = ROW_MS / tracks.barMs
     val count = (tracks.lanes[0].size + perRow - 1) / perRow
-    items(count, key = { "track-$it" }) { row -> TrackRow(tracks, row, perRow, listening ?: Listening.BOTH, position, onPlayFrom) }
+    items(count, key = { "track-$it" }, contentType = { "track-row" }) { row -> TrackRow(tracks, row, perRow, listening ?: Listening.BOTH, position, onPlayFrom) }
 }
 
 /** Kdo je která stopa; když jsou strany uložené zvlášť, jde tu jednu z nich pustit samotnou. */

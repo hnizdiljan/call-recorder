@@ -111,6 +111,13 @@ interface TranscriptDao {
     )
     suspend fun findOldAudio(before: Long, backedUpOnly: Boolean): List<Long>
 
+    /** Kolik hovorů by vrátil [findOldAudio]. */
+    @Query(
+        "SELECT COUNT(*) FROM calls WHERE startedAt < :before AND status = 'RECORDED' AND audioPath IS NOT NULL AND transcriptStatus = 'DONE' " +
+            "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) AND (NOT :backedUpOnly OR localOnly OR backupStatus = 'DONE')",
+    )
+    suspend fun countOldAudio(before: Long, backedUpOnly: Boolean): Int
+
     /** Vrací 0, když hovor mezitím někdo poslal znovu k přepisu. */
     @Query("UPDATE calls SET audioPath = NULL, originalPath = NULL WHERE id = :callId AND transcriptStatus = 'DONE' AND backupStatus != 'RUNNING'")
     suspend fun forgetAudio(callId: Long): Int

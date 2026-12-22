@@ -22,7 +22,6 @@ import cz.hnizdil.callrecorder.ui.dayLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.flow.first
 
 /** Co si připomenout, než uživatel hovor zvedne. */
 data class LastTime(val who: String, val topic: String, val tasks: List<String>)
@@ -40,14 +39,13 @@ suspend fun lastTime(caller: Caller, calls: CallDao, summaries: SummaryDao, toda
         call.phoneNumber?.let { sameNumber(it, number) } == true || (caller.name != null && call.contactName == caller.name)
     }
     if (theirs.any { it.localOnly }) return null
-    val titles = summaries.observeTitles().first().associate { it.callId to it.title }
-    val last = theirs.firstOrNull { it.id in titles } ?: return null
+    val ids = theirs.map { it.id }
+    val last = summaries.findLatestTitleForCallsChunked(ids) ?: return null
     val who = callerName(caller.name, number)
-    val ids = theirs.mapTo(mutableSetOf()) { it.id }
-    val tasks = summaries.observeOpenTasks().first().filter { it.task.callId in ids }.take(MAX_TASKS)
+    val tasks = summaries.findOpenTasksForCallsChunked(ids, MAX_TASKS)
         .map { (if (it.task.owner == TaskOwner.OTHER) who else "Vy") + ": " + it.task.text }
     val day = dayLabel(Instant.ofEpochMilli(last.startedAt).atZone(zone).toLocalDate(), today).lowercase()
-    return LastTime(who, "Naposledy $day: ${titles[last.id]}", tasks)
+    return LastTime(who, "Naposledy $day: ${last.title}", tasks)
 }
 
 /** Karta přes obrazovku zvonícího telefonu. Volat jen z hlavního vlákna. */

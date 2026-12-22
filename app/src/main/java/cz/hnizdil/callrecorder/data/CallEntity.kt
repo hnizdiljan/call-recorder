@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
@@ -12,7 +13,10 @@ enum class CallStatus { RECORDING, FINALIZING, RECORDED, FAILED }
 
 enum class CallDirection { INCOMING, OUTGOING, UNKNOWN }
 
-@Entity(tableName = "calls")
+@Entity(
+    tableName = "calls",
+    indices = [Index("startedAt"), Index("status"), Index("transcriptStatus"), Index("summaryStatus"), Index("backupStatus")],
+)
 data class CallEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val startedAt: Long,
@@ -64,7 +68,9 @@ data class CallEntity(
  * Kdo další mohl být v nahrávce: jména a čísla z upozornění aplikací pro volání a z výpisu hovorů; prázdné = neví se
  * kdo. Jestli byl opravdu slyšet, se vždy nepozná: nahrávka se proto kvůli pravidlu jednoho z nich nemaže a nikam sama neodejde.
  */
-val CallEntity.alsoCalled: List<String> get() = otherCallers?.split('\n').orEmpty()
+val CallEntity.alsoCalled: List<String> get() = alsoCalled(otherCallers)
+
+fun alsoCalled(otherCallers: String?): List<String> = otherCallers?.split('\n').orEmpty()
 
 fun CallEntity.withAlsoCalled(names: List<String>): CallEntity =
     copy(otherCallers = names.distinct().joinToString("\n").takeIf { names.isNotEmpty() })

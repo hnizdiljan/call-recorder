@@ -42,6 +42,8 @@ fun samePerson(a: CallEntity, b: CallEntity): Boolean =
     a.id == b.id || (a.contactName != null && a.contactName == b.contactName) ||
         (a.phoneNumber != null && b.phoneNumber != null && sameNumber(a.phoneNumber, b.phoneNumber))
 
+private const val RULE_BATCH_SIZE = 500
+
 @Dao
 interface ContactRuleDao {
     @Query("SELECT * FROM contact_rules ORDER BY name")
@@ -50,26 +52,36 @@ interface ContactRuleDao {
     @Query("SELECT * FROM contact_rules")
     suspend fun all(): List<ContactRule>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM contact_rules)")
+    suspend fun hasAny(): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM contact_rules WHERE rule = 'NO_RECORD')")
+    suspend fun hasUnrecorded(): Boolean
+
     @Insert suspend fun insert(rule: ContactRule)
     @Delete suspend fun delete(rule: ContactRule)
+    @Delete suspend fun deleteAll(rules: List<ContactRule>)
 
     /** Co čekalo na odeslání, se odeslat nesmí; rozběhnutý krok se zastaví před dalším odesláním. Hotová záloha na Disku zůstává. */
     @Query(
         "UPDATE calls SET localOnly = 1, sendApproved = 0, audioTo = NULL, " +
             "transcriptStatus = CASE transcriptStatus WHEN 'QUEUED' THEN 'NONE' ELSE transcriptStatus END, " +
             "summaryStatus = CASE summaryStatus WHEN 'QUEUED' THEN 'NONE' ELSE summaryStatus END, " +
-            "backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') THEN backupStatus ELSE 'NONE' END, backupError = NULL WHERE id = :callId",
+            "backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') THEN backupStatus ELSE 'NONE' END, backupError = NULL " +
+            "WHERE id IN (:callIds)",
     )
-    suspend fun keepLocal(callId: Long)
+    suspend fun keepLocal(callIds: List<Long>)
 
-    @Query("UPDATE calls SET localOnly = 0 WHERE id = :callId")
-    suspend fun release(callId: Long)
+    @Query("UPDATE calls SET localOnly = 0 WHERE id IN (:callIds)")
+    suspend fun release(callIds: List<Long>)
 
     /** Nahradí dosavadní pravidla člověka; null je zruší. [calls] jsou jeho hovory. */
     @Transaction
     suspend fun replace(old: List<ContactRule>, new: ContactRule?, calls: List<Long>) {
-        old.forEach { delete(it) }
+        if (old.isNotEmpty()) deleteAll(old)
         if (new != null) insert(new)
-        calls.forEach { if (new != null) keepLocal(it) else release(it) }
+        calls.chunked(RULE_BATCH_SIZE).forEach { chunk ->
+            if (new != null) keepLocal(chunk) else release(chunk)
+        }
     }
 }

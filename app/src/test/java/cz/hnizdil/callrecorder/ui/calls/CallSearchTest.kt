@@ -67,4 +67,18 @@ class CallSearchTest {
 
     @Test
     fun emptyQueryIsNoFilter() = runTest { assertEquals(null, find(" * ")) }
+
+    @Test
+    fun keyPointsAreSearched() = runTest {
+        val id = call("Eva", "+420602111222", "Dobře.", "Pojištění")
+        db.summaryDao().replace(
+            id,
+            db.transcriptDao().getPhrases(id),
+            SummaryEntity(id, "Pojištění auta", "Shrnutí.", listOf("Spěchá do pátku", "15 000 Kč")),
+            emptyList(),
+            emptyList(),
+        )
+        assertEquals(setOf(id), find("patku eva"))
+        assertEquals(setOf(id), find("pojisteni 15"))
+    }
 }

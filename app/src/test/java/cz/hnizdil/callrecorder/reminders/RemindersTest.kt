@@ -86,4 +86,48 @@ class RemindersTest {
         reminders.schedule()
         assertEquals("odpoledne", 0, shown.size)
     }
+
+    @Test
+    fun doneTasksAreSkippedInOverview() = runTest {
+        val call = db.callDao().insert(
+            CallEntity(startedAt = 1, contactName = "Jan", status = CallStatus.RECORDED, audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF),
+        )
+        db.summaryDao().insertTasks(
+            listOf(
+                TaskEntity(callId = call, text = "Hotový úkol", owner = TaskOwner.ME, due = "2026-12-21", done = true),
+            ),
+        )
+        reminders.schedule()
+        now = now.plusMinutes(40)
+        reminders.ring()
+        assertEquals(0, shown.size)
+    }
+
+    /** Při pomalém nebo selhávajícím čtení DB zůstane další budík nastavený a dnešní den se neoznačí jako vyřízený. */
+    @Test
+    fun slowDaoTimeoutDoesNotMarkDayDoneAndAlarmStillSchedules() = runTest {
+        task()
+        reminders.schedule()
+        now = now.plusMinutes(40)
+        val slowDao = object : cz.hnizdil.callrecorder.data.SummaryDao by db.summaryDao() {
+            override suspend fun openTasks(): List<cz.hnizdil.callrecorder.data.OpenTask> {
+                kotlinx.coroutines.delay(5_000)
+                return db.summaryDao().openTasks()
+            }
+        }
+        val slowReminders = Reminders(context, store, slowDao, { shown += it }, { now })
+        slowReminders.scheduleAlarmOnly()
+        assertEquals(now.plusDays(1).withHour(7).withMinute(30).toInstant().toEpochMilli(), alarms.scheduledAlarms.last().triggerAtMs)
+        val timedOut = try {
+            kotlinx.coroutines.withTimeout(50) { slowReminders.ring() }
+            false
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            true
+        }
+        assertEquals(true, timedOut)
+        assertEquals(0, shown.size)
+        // Dnešní přehled se ještě může dohnat po otevření aplikace.
+        reminders.schedule()
+        assertEquals(1, shown.size)
+    }
 }

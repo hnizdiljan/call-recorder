@@ -118,11 +118,12 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         }
         return
     }
-    val file = playableFile(call)
-    val original = originalFile(call)
+    val files by viewModel.files.collectAsStateWithLifecycle()
+    val file = files.playable
+    val original = files.original
     var playOriginal by rememberSaveable { mutableStateOf(false) }
     var listening by rememberSaveable { mutableStateOf(Listening.BOTH) }
-    val sides = remember(file) { file?.let(viewModel::sides) }
+    val sides = files.sides
     val playing = when {
         playOriginal && original != null -> original
         sides != null && listening != Listening.BOTH -> sides[if (listening == Listening.ME) 0 else 1]
@@ -145,10 +146,16 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
             else card.offset + card.size < card.size / 3 || card.offset + card.size * 9 / 10 > list.layoutInfo.viewportEndOffset
         }
     }
+    var sought by rememberSaveable { mutableStateOf(startAt == null) }
+    LaunchedEffect(player) {
+        // Přepis se může načíst dřív než nahrávka, přehrávač se proto nastaví zvlášť.
+        if (sought || startAt == null || player == null) return@LaunchedEffect
+        player.seekTo(startAt)
+        sought = true
+    }
     var placed by rememberSaveable { mutableStateOf(startAt == null) }
-    LaunchedEffect(player, phrases) {
+    LaunchedEffect(phrases) {
         if (placed || startAt == null || phrases.isEmpty()) return@LaunchedEffect
-        player?.seekTo(startAt)
         // Věty jsou poslední částí seznamu.
         val before = snapshotFlow { list.layoutInfo.totalItemsCount - phrases.size }.first { it > 0 }
         list.scrollToItem(before + activePhrase(phrases, startAt).coerceAtLeast(0), -list.layoutInfo.viewportSize.height / 3)

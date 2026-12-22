@@ -46,8 +46,8 @@ class CallStorage(private val root: File) {
         val wav = call.wavPath?.let(::File)
         // Během zpracování zná řádek jen WAV, odvozené soubory ale už mohou existovat.
         val outputs = wav?.let { listOf(m4aFor(it), flacFor(it), directFor(it)) }.orEmpty()
-        val files = listOfNotNull(call.wavPath, call.audioPath, call.originalPath).map(::File) + outputs
-        (files + files.map(::levelsFor) + files.flatMap(::sidesFor)).forEach { it.delete() }
+        val files = (listOfNotNull(call.wavPath, call.audioPath, call.originalPath).map(::File) + outputs).distinctBy { it.path }
+        (files + files.map(::levelsFor) + files.flatMap(::sidesFor)).distinctBy { it.path }.forEach { it.delete() }
     }
 }
 

@@ -130,8 +130,8 @@ private fun DrawScope.bands(bands: List<Band>, top: Float, height: Float, played
     }
 }
 
-/** Co posuvník potřebuje vědět o přehrávači. */
-class SeekState(val fraction: Float, val label: String, val onSeek: (Float) -> Unit)
+/** Co posuvník potřebuje vědět o přehrávači. Místo se čte až při kreslení, ať se při hraní nepřekresluje celá lišta. */
+class SeekState(val fraction: () -> Float, val label: () -> String, val onSeek: (Float) -> Unit)
 
 /** Posuvník s hlasitostí. Bez měření zobrazuje časové úseky řeči podle přepisu. */
 @Composable
@@ -139,13 +139,12 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
     val scheme = MaterialTheme.colorScheme
     var dragging by remember { mutableFloatStateOf(-1f) }
     val current by rememberUpdatedState(player)
-    val position = if (dragging >= 0) dragging else player.fraction
     Canvas(
         modifier.fillMaxWidth().height(80.dp)
             .clearAndSetSemantics {
                 contentDescription = "Místo v nahrávce"
-                stateDescription = player.label
-                progressBarRangeInfo = ProgressBarRangeInfo(player.fraction, 0f..1f)
+                stateDescription = current.label()
+                progressBarRangeInfo = ProgressBarRangeInfo(current.fraction(), 0f..1f)
                 setProgress { current.onSeek(it.coerceIn(0f, 1f)); true }
             }
             .pointerInput(Unit) { detectTapGestures { current.onSeek((it.x / size.width).coerceIn(0f, 1f)) } }
@@ -157,6 +156,7 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
                 ) { change, _ -> dragging = (change.position.x / size.width).coerceIn(0f, 1f) }
             },
     ) {
+        val position = if (dragging >= 0) dragging else current.fraction()
         val lane = 8.dp.toPx()
         val gap = 4.dp.toPx()
         val middle = size.height / 2

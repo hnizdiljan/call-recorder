@@ -16,12 +16,11 @@ class CallSearch(private val transcripts: TranscriptDao, private val summaries: 
         // Telefonní číslo se často píše po trojicích.
         val digits = words.joinToString("").takeIf { joined -> joined.all(Char::isDigit) }
         val numbers = if (digits == null) emptySet() else calls.filter { digits in it.phoneNumber.orEmpty() }.ids()
-        val texts = summaries.searchTexts().associate { it.callId to foldForSearch(it.text) }
+        val names = calls.map { it to foldForSearch(it.contactName.orEmpty()) }
         return numbers + words.map { word ->
-            val named = calls.filter {
-                word in foldForSearch(it.contactName.orEmpty()) || word in it.phoneNumber.orEmpty() || word in texts[it.id].orEmpty()
-            }
-            named.ids() + transcripts.searchCalls(ftsQuery(word)!!)
+            val query = ftsQuery(word)!!
+            val named = names.filter { (call, name) -> word in name || word in call.phoneNumber.orEmpty() }.map { it.first }
+            named.ids() + summaries.searchCalls(query) + transcripts.searchCalls(query)
         }.reduce { all, next -> all intersect next }
     }
 

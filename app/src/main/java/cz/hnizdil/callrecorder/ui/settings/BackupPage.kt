@@ -72,6 +72,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Přihlášení k Disku a volby zálohy. Přežije otočení displeje i okno se souhlasem. */
 class BackupViewModel(
@@ -95,6 +97,7 @@ class BackupViewModel(
 
     /** Okno Googlu je otevřené kvůli výběru složky, ne kvůli přihlášení. */
     private var picking = false
+    private val switches = Mutex()
 
     val code = MutableStateFlow<DeviceCode?>(null)
     /** Které připojení právě běží, ať se „Chvilku“ ukáže na správném tlačítku. */
@@ -189,7 +192,8 @@ class BackupViewModel(
             error.value = null
             nothingMissing.value = false
             try {
-                block()
+                // Rychle přepnuté přepínače se provedou v pořadí, jak je uživatel stiskl.
+                if (exclusive) block() else switches.withLock { block() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ServiceException) {

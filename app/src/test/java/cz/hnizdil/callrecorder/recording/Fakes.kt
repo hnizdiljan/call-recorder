@@ -1,10 +1,12 @@
 package cz.hnizdil.callrecorder.recording
 
+import cz.hnizdil.callrecorder.data.CallContact
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallPerson
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.RecordingUpdate
+import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -43,6 +45,13 @@ class FakeCallDao : CallDao {
     override fun observeAll(): Flow<List<CallEntity>> = flow.map { rows.values.sortedByDescending { it.startedAt } }
     override suspend fun people() = rows.values.sortedByDescending { it.startedAt }
         .map { CallPerson(it.id, it.startedAt, it.phoneNumber, it.contactName, it.localOnly) }
+    override fun observeForPerson(anchorId: Long, contactName: String?, hasPhone: Boolean): Flow<List<CallEntity>> = flow.map {
+        rows.values.filter { it.id == anchorId || contactName != null && it.contactName == contactName || hasPhone && it.phoneNumber != null }
+            .sortedByDescending { it.startedAt }
+    }
+    override suspend fun findTranscribedPublic() =
+        rows.values.filter { it.transcriptStatus == StepStatus.DONE && !it.localOnly }.sortedByDescending { it.startedAt }
+    override suspend fun contacts() = rows.values.map { CallContact(it.id, it.phoneNumber, it.contactName, it.otherCallers) }
     /** Kolikrát se někdo začal dívat na hovor; každé sledování je v aplikaci jeden dotaz do databáze. */
     var observers = 0
     override fun observeById(id: Long): Flow<CallEntity?> = flow.onStart { observers++ }.map { rows[id] }

@@ -76,6 +76,7 @@ import java.io.File
 import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
 import cz.hnizdil.callrecorder.local.encodesSides
 import cz.hnizdil.callrecorder.data.StepStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
@@ -95,8 +96,11 @@ private const val LEGACY_IN_PHONE = "transcribe-local"
 
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
 class AppContainer(val context: Context) {
+    /** Práce na pozadí, která nepatří žádné obrazovce. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").addMigrations(AppDatabase.MIGRATION_9_10).build()
     }
     val callDao: CallDao get() = database.callDao()
     val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings")) }
@@ -198,7 +202,7 @@ class AppContainer(val context: Context) {
     private val directStore by lazy { DirectStore(File(context.noBackupFilesDir, "direct"), KeystoreSecretCipher()) }
     val direct: DirectSetup by lazy {
         DirectSetup(
-            directStore, LocalDebugging(AdbPorts(context)), notifications, CoroutineScope(SupervisorJob()),
+            directStore, LocalDebugging(AdbPorts(context)), notifications, appScope,
             apkPath = { context.applicationInfo.sourceDir }, DirectAuto(context.noBackupFilesDir), PhoneDebuggingSwitch(context),
             scheduleCheckUp = { DirectWorker.schedule(context, it) },
         )
@@ -207,16 +211,32 @@ class AppContainer(val context: Context) {
 
     /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha, a uklidí přímý záznam po pádu. */
     suspend fun recoverProcessing() {
-        val work = WorkManager.getInstance(context)
-        database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { work.cancelUniqueWork("$LEGACY_IN_PHONE-$it") }
-        runCatching { appSettings.current() }
-        runCatching { direct.recover() }
-        transcription.recover()
-        summaries.recover()
-        backup.recover()
-        restore.recover()
-        reminders.schedule()
-        cleaner.clean()
+        recoverStep { appSettings.current() }
+        recoverStep { direct.recover() }
+        // Bez rozpracovaných hovorů se nemusí vytvářet klienti služeb ani číst klíče.
+        recoverStep {
+            val waiting = database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING)
+            if (waiting.isNotEmpty()) {
+                val work = WorkManager.getInstance(context)
+                waiting.forEach { work.cancelUniqueWork("$LEGACY_IN_PHONE-$it") }
+                transcription.recover()
+            }
+        }
+        recoverStep { if (database.summaryDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).isNotEmpty()) summaries.recover() }
+        recoverStep { if (backupStore.current().enabled) backup.recover() }
+        recoverStep { if (backupStore.current().restore != null) restore.recover() }
+        recoverStep { reminders.schedule() }
+        recoverStep { cleaner.clean() }
+    }
+
+    /** Potíž v jedné části nesmí zastavit ostatní. */
+    private suspend inline fun recoverStep(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure. */

@@ -184,15 +184,6 @@ class SummaryDaoTest {
         assertEquals(setOf("a", "d"), dao.observeDoneTasks().first().map { it.task.text }.toSet())
     }
 
-    @Test
-    fun searchTextsJoinWholeSummary() = runTest {
-        val id = insertCall()
-        dao.replace(id, source(id), summary(id), emptyList(), emptyList())
-        val found = dao.searchTexts().single()
-        assertEquals(id, found.callId)
-        for (part in listOf("Nabídka", "Shrnutí.", "12 000 Kč", "úterý")) assertTrue(part in found.text)
-    }
-
     /** Stejná pravidla jako findMissing() přepisů a shrnutí, ať tlačítko slibuje to, co udělá. */
     @Test
     fun missingCountMatchesWhatWouldBeQueued() = runTest {
@@ -224,5 +215,59 @@ class SummaryDaoTest {
         assertEquals(listOf(private), transcripts.findMissing(inPhone = true))
         assertEquals(0, dao.observeMissingCount().first())
         assertEquals(1, dao.observeMissingCount(inPhone = true).first())
+    }
+
+    @Test
+    fun hasOpenTasksAndOneShotOpenTasksStayInSync() = runTest {
+        assertFalse(dao.observeHasOpenTasks().first())
+        assertTrue(dao.openTasks().isEmpty())
+        val a = insertCall("Jan", 1); val b = insertCall("Petr", 2)
+        dao.replace(a, source(a), summary(a, "A"), listOf(task(a, "později", due = "2027-01-13")), emptyList())
+        dao.replace(b, source(b), summary(b, "B"), listOf(task(b, "dříve", due = "2026-12-18")), emptyList())
+        assertTrue(dao.observeHasOpenTasks().first())
+        assertEquals(dao.observeOpenTasks().first(), dao.openTasks())
+        for (item in dao.openTasks()) dao.setTaskDone(item.task.id, true)
+        assertFalse(dao.observeHasOpenTasks().first())
+        assertTrue(dao.openTasks().isEmpty())
+    }
+
+    @Test
+    fun summaryFtsIndexesTitleSummaryAndKeyPoints() = runTest {
+        val id = insertCall()
+        dao.replace(id, source(id), SummaryEntity(id, "Servis klimatizace", "Domluva na úterý.", listOf("12 000 Kč", "Poslat fakturu")), emptyList(), emptyList())
+        assertEquals(listOf(id), dao.searchCalls(ftsQuery("klima")!!))
+        assertEquals(listOf(id), dao.searchCalls(ftsQuery("utery")!!))
+        assertEquals(listOf(id), dao.searchCalls(ftsQuery("faktur")!!))
+        dao.replace(id, source(id), SummaryEntity(id, "Nový název", "Jiný obsah.", emptyList()), emptyList(), emptyList())
+        assertTrue(dao.searchCalls(ftsQuery("klima")!!).isEmpty())
+        assertEquals(listOf(id), dao.searchCalls(ftsQuery("nazev")!!))
+        calls.delete(calls.getById(id)!!)
+        assertTrue(dao.searchCalls(ftsQuery("nazev")!!).isEmpty())
+    }
+
+    @Test
+    fun clearCorrectionsSkipsUnmodifiedPhrases() = runTest {
+        val id = insertCall()
+        val raw = db.openHelper.writableDatabase
+        fun lastChanges(): Int = raw.query("SELECT changes()").use { it.moveToFirst(); it.getInt(0) }
+        dao.clearCorrections(id)
+        assertEquals(0, lastChanges())
+        val firstPhrase = source(id).first()
+        dao.correct(firstPhrase.id, "Opraveno", false)
+        dao.clearCorrections(id)
+        assertEquals(1, lastChanges())
+        assertNull(transcripts.getPhrases(id).first().correctedText)
+    }
+
+    @Test
+    fun targetedCallQueriesReturnOnlyMatchingCalls() = runTest {
+        val a = insertCall("Jan", 10); val b = insertCall("Jan", 20); val c = insertCall("Petr", 30)
+        dao.replace(a, source(a), summary(a, "Starší"), listOf(task(a, "Úkol A")), emptyList())
+        dao.replace(b, source(b), summary(b, "Novější"), emptyList(), emptyList())
+        dao.replace(c, source(c), summary(c, "Cizí"), listOf(task(c, "Úkol C")), emptyList())
+        assertEquals(setOf("Starší", "Novější"), dao.observeSummariesForCalls(listOf(a, b)).first().map { it.title }.toSet())
+        assertEquals(listOf("Úkol A"), dao.observeOpenTasksForCalls(listOf(a, b)).first().map { it.task.text })
+        assertEquals(LatestCallTitle(b, 20L, "Novější"), dao.findLatestTitleForCalls(listOf(a, b)))
+        assertEquals(listOf("Úkol A"), dao.findOpenTasksForCalls(listOf(a, b), 3).map { it.task.text })
     }
 }

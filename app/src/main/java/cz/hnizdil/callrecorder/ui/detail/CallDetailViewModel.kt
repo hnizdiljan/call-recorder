@@ -19,12 +19,15 @@ import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -41,6 +44,9 @@ fun playableFile(call: CallEntity): File? =
 /** Původní neupravený zvuk, pokud je vedle upraveného uložený. */
 fun originalFile(call: CallEntity): File? =
     call.originalPath?.takeIf { it != call.audioPath }?.let(::File)?.takeIf { it.exists() }
+
+/** Zvukové soubory hovoru, které v telefonu opravdu jsou; [loaded] odliší načítání od chybějící nahrávky. */
+data class CallFiles(val playable: File? = null, val original: File? = null, val sides: List<File>? = null, val loaded: Boolean = false)
 
 class CallDetailViewModel(
     private val callId: Long,
@@ -87,6 +93,16 @@ class CallDetailViewModel(
     private val phraseRows = transcripts.observePhrases(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val call: StateFlow<CallEntity?> = callRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Na disk se sahá mimo hlavní vlákno a jen když se změní cesty; strany hovoru vznikají až s hotovou nahrávkou. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val files: StateFlow<CallFiles> = callRow.distinctUntilChangedBy { listOf(it?.audioPath, it?.wavPath, it?.originalPath, it?.status) }
+        .mapLatest { call ->
+            val playable = call?.let(::playableFile)
+            CallFiles(playable, call?.let(::originalFile), playable?.let(::sides), loaded = true)
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallFiles())
 
     /** Přepisuje Gemini, nahrávka tedy jde Googlu a do Azure jen text ke shrnutí. */
     val gemini: StateFlow<Boolean> = combine(settings, callRow) { azure, call -> usesGemini(azure, call?.durationSec) }
@@ -151,7 +167,7 @@ class CallDetailViewModel(
 
     fun delete(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            dao.getById(callId)?.let { storage.deleteFiles(it); dao.delete(it) }
+            dao.getById(callId)?.let { call -> withContext(Dispatchers.IO) { storage.deleteFiles(call); dao.delete(call) } }
             clearNotifications(callId)
             onDeleted()
         }

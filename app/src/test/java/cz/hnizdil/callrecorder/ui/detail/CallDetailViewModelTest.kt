@@ -54,8 +54,8 @@ class CallDetailViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() { Dispatchers.resetMain(); db.close() }
 
-    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer(), settings: AzureSettings = AzureSettings("https://a", "k", "m")) = CallDetailViewModel(
-        id, FakeCallDao(), CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
+    private fun viewModel(id: Long, finalizer: FakeFinalizer = FakeFinalizer(), dao: FakeCallDao = FakeCallDao(), settings: AzureSettings = AzureSettings("https://a", "k", "m")) = CallDetailViewModel(
+        id, dao, CallStorage(tmp.root), finalizer, transcripts, db.summaryDao(),
         requestTranscript = { id, _ -> requested += id }, requestSummary = { id, _ -> summaryRequested += id },
         clearNotifications = { cleared += it }, settings = kotlinx.coroutines.flow.flowOf(settings),
     )
@@ -67,6 +67,30 @@ class CallDetailViewModelTest {
 
     private fun phrase(startMs: Long, isMe: Boolean = true) =
         PhraseEntity(callId = 1, speaker = 0, isMe = isMe, startMs = startMs, durationMs = 500, text = "x")
+
+    @Test
+    fun filesTellWhatIsReallyThere() = runTest {
+        val m4a = tmp.newFile("call.m4a"); val flac = tmp.newFile("call.flac")
+        val sides = listOf("me", "other").map { side -> tmp.newFile("call.$side.m4a").apply { writeBytes(byteArrayOf(1)) } }
+        val dao = FakeCallDao()
+        val id = dao.insert(call(audio = m4a.path).copy(originalPath = flac.path, status = CallStatus.RECORDED))
+        assertEquals(CallFiles(m4a, flac, sides, loaded = true), viewModel(id, dao = dao).files.first { it.loaded })
+        val without = dao.insert(call(audio = File(tmp.root, "pryc.m4a").path))
+        assertEquals(CallFiles(loaded = true), viewModel(without, dao = dao).files.first { it.loaded })
+    }
+
+    @Test
+    fun deletedCallTakesItsFilesAlong() = runTest {
+        val m4a = tmp.newFile("del.m4a"); val levels = tmp.newFile("del.lev")
+        val dao = FakeCallDao()
+        val id = dao.insert(call(audio = m4a.path).copy(status = CallStatus.RECORDED))
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        viewModel(id, dao = dao).delete { done.complete(Unit) }
+        done.await()
+        assertEquals(listOf(false, false), listOf(m4a.exists(), levels.exists()))
+        assertNull(dao.getById(id))
+        assertEquals(listOf(id), cleared)
+    }
 
     @Test
     fun retryEnqueuesFinalization() {
