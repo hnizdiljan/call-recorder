@@ -63,9 +63,13 @@ interface TranscriptDao {
     @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'RUNNING'")
     suspend fun requeue(callId: Long)
 
-    /** Služba odmítla klíč: všechny rozdělané přepisy by dopadly stejně. */
-    @Query("UPDATE calls SET transcriptStatus = 'FAILED', transcriptError = :error WHERE transcriptStatus IN ('QUEUED', 'RUNNING')")
-    suspend fun failAll(error: String)
+    /** Služba odmítla klíč: další čekající hovor by dopadl stejně. */
+    @Query("UPDATE calls SET transcriptStatus = 'FAILED', transcriptError = :error WHERE id = :callId AND transcriptStatus IN ('QUEUED', 'RUNNING')")
+    suspend fun failWaiting(callId: Long, error: String)
+
+    /** Kolik čekajících hovorů by po přepnutí na placenou službu hned odešlo. */
+    @Query("SELECT COUNT(*) FROM calls WHERE transcriptStatus = 'QUEUED' AND NOT localOnly")
+    suspend fun countWaiting(): Int
 
     @Query("SELECT COUNT(*) FROM phrases WHERE callId = :callId")
     suspend fun countPhrases(callId: Long): Int

@@ -97,6 +97,41 @@ class SummaryProcessorTest {
         assertNull(sent)
     }
 
+    /** Bez modelu by hovor čekal na shrnutí i několik dní, přepis se ale zálohuje hned. */
+    @Test
+    fun transcriptIsBackedUpWhileSummaryWaitsForModel() = runTest {
+        summarizeInPhone()
+        modelReady = false
+        val id = insertCall()
+        processor.enqueue(id, restart = true)
+        assertEquals(listOf(id), backedUp)
+        assertEquals(StepStatus.QUEUED, call(id).summaryStatus)
+    }
+
+    @Test
+    fun badKeyIsRememberedAndFinishedCallIsNotSpoiled() = runTest {
+        val done = insertCall()
+        processor.run(done)
+        processor.giveUp(done)
+        assertEquals(StepStatus.DONE, call(done).summaryStatus)
+        answer = { throw ServiceException.BadKey("Klíč k Azure neplatí") }
+        val id = insertCall()
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(TranscriptService.AZURE, azure.current().rejectedKey)
+        answer = { good }
+        assertEquals(Outcome.DONE, again(id))
+        assertNull(azure.current().rejectedKey)
+    }
+
+    /** Uživatel prohodil mluvčí uprostřed shrnutí, které se samo znovu nespustí: stav nesmí zůstat „Shrnuje se“. */
+    @Test
+    fun abandonedSummaryDoesNotStayRunning() = runTest {
+        val id = insertCall()
+        answer = { transcripts.swapSpeakers(id, summarize = false); good }
+        processor.run(id)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+    }
+
     /** Soukromý hovor shrnutý v telefonu nikam neodešel a souhlas s odesláním tím nevznikl. */
     @Test
     fun privateCallIsSummarizedInPhoneWithoutConsent() = runTest {
@@ -270,11 +305,11 @@ class SummaryProcessorTest {
         processor.giveUp(id)
         assertEquals(StepStatus.FAILED, call(id).summaryStatus)
         answer = { throw ServiceException.Rejected("Klíč k Azure neplatí") }
-        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Outcome.FAILED, again(id))
         answer = { throw IllegalStateException("obsah hovoru") }
-        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Outcome.FAILED, again(id))
         azure.update { AzureSettings() }
-        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Outcome.FAILED, again(id))
         assertEquals(
             listOf("Azure teď neodpovídá (429)", "Klíč k Azure neplatí", "Shrnutí selhalo (IllegalStateException)", "Chybí připojení k Azure"),
             failures,
@@ -331,7 +366,7 @@ class SummaryProcessorTest {
         processor.run(id)
         assertEquals(listOf(id), backedUp)
         answer = { throw ServiceException.Temporary("x") }
-        processor.run(id)
+        again(id)
         assertEquals("čeká se na další pokus", listOf(id), backedUp)
         processor.giveUp(id)
         assertEquals(listOf(id, id), backedUp)

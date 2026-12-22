@@ -177,6 +177,16 @@ class RecordingFinalizerTest {
         }
     }
 
+    /** Mikrofon skončil dřív; i jednostranný přímý záznam celého hovoru je lepší než jeho kousek. */
+    @Test
+    fun longerDirectRecordingWinsAfterCrash() = runTest {
+        val wav = loudWav()
+        directWav(wav, other = 0, seconds = 30)
+        val id = insertCall(wav, null, CallStatus.RECORDING, endedAt = null)
+        finalizer.finalize(id)
+        assertEquals(MicMode.DIRECT, dao.getById(id)!!.micMode)
+    }
+
     @Test
     fun enhancerFails_usesOriginalAudio() = runTest {
         enhancerError = IllegalStateException("úprava")

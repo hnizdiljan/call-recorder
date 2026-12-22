@@ -14,6 +14,7 @@ import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.recording.FakeCallDao
 import cz.hnizdil.callrecorder.recording.FakeFinalizer
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -297,6 +298,9 @@ class CallDetailViewModelTest {
     fun summaryIsNotOfferedWithoutAzure() {
         val transcribed = call().copy(status = CallStatus.RECORDED, transcriptStatus = StepStatus.DONE)
         assertEquals(Action.SUMMARIZE, progress(transcribed, true, false)?.action)
-        assertNull(progress(transcribed, true, false, summarizes = false))
+        assertEquals("nabídne výběr, ne tlačítko, které skončí chybou", Action.SET_UP, progress(transcribed, true, false, summarizes = false)?.action)
+        assertNull("bez shrnutí schválně", progress(transcribed, true, false, summarizes = false, summaryService = SummaryService.NONE))
+        val failed = transcribed.copy(summaryStatus = StepStatus.FAILED, summaryError = "Klíč k Azure neplatí")
+        assertEquals("stejný klíč by dopadl stejně", Action.SET_UP, progress(failed, true, false, keyRejected = true)?.action)
     }
 }

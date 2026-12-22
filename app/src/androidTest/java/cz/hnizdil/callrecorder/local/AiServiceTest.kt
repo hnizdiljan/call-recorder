@@ -29,7 +29,8 @@ import org.junit.runner.RunWith
 class AiServiceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = ModelStore(File(context.noBackupFilesDir, "models"))
-    private val client = AiClient(context)
+    /** Zkušební hovory v databázi nejsou, takže se po nich rozpracovaný text musí smazat jako po smazaném hovoru. */
+    private val client = AiClient(context, exists = { false })
     private val audio = File(context.noBackupFilesDir, "test.wav")
 
     private fun transcriptModel() = InstrumentationRegistry.getArguments().getString("model") ?: "parakeet-ultra"
@@ -45,7 +46,7 @@ class AiServiceTest {
         Log.i("AiServiceTest", "${transcriptModel()} ${System.currentTimeMillis() - start} ms: " + phrases.joinToString { "${it.startMs}+${it.durationMs} ${it.text}" })
         assertTrue(phrases.isNotEmpty() && phrases.all { it.durationMs > 0 })
         assertTrue(phrases.zipWithNext().all { (a, b) -> a.startMs <= b.startMs })
-        assertFalse(File(aiProgress(context), "-1/${AiService.TRANSCRIPT}").exists())
+        assertFalse(File(aiProgress(context), "-1").exists())
         assertFalse(client.run.value!!.running)
     }
 

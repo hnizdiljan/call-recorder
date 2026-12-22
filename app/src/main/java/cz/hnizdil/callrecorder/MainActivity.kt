@@ -87,6 +87,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,11 +332,11 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                         container.database.transcriptDao(), container.database.summaryDao(),
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
                         container.azureStore.settings,
-                        container.transcription::requestInPhone, container.summaries::requestInPhone, container.modelStore::isReady, container.localRun,
+                        container.transcription::requestInPhone, container.summaries::requestInPhone, container.modelStore::isReady, container::cancelWork, container.localRun,
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
-                key(id) { CallDetailScreen(vm, at, onOpenPerson = { go("person/$id") }, onOpenModels = { open(SettingsPage.MODELS) }, onSetUp = { open(SettingsPage.PROCESSING) }, onBack = ::back) }
+                key(id) { CallDetailScreen(vm, at, onOpenPerson = { go("person/$id") }, onSetUp = { open(SettingsPage.PROCESSING) }, onBack = ::back) }
             }
             composable("person/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
@@ -348,7 +349,10 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                 PersonScreen(vm, onOpenCall = { go("call/$it") }, onBack = ::back)
             }
             composable(TopLevel.TASKS.route) {
-                TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, onOpenCall = { go("call/$it") })
+                val summarizes by remember {
+                    container.azureStore.settings.map { it.transcribes && it.canSummarize(container.modelStore::isReady) }.flowOn(Dispatchers.IO)
+                }.collectAsStateWithLifecycle(true)
+                TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, summarizes, onOpenCall = { go("call/$it") })
             }
             composable(TopLevel.SETTINGS.route) { SettingsScreen(container, ::open) }
             composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, container.direct, ::open, ::back) }

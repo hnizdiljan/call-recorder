@@ -106,6 +106,25 @@ class GemmaSummaryTest {
         phrases.forEach { assertTrue(it.second in seen) }
     }
 
+    /** Dlouhý zápis se do odpovědi nevejde; stejné zadání by dopadlo stejně, podruhé se proto žádá kratší. */
+    @Test fun cutAnswerIsAskedAgainShorter() = runTest {
+        val prompts = mutableListOf<String>()
+        val result = summarizeParts(request) { prompt ->
+            prompts += prompt
+            if (prompts.size == 1) """```json {"title":"a","summary":"b","keyPoints":["use""" else """{"title":"a","summary":"krátce"}"""
+        }
+        assertEquals("krátce", result.summary)
+        assertEquals(2, prompts.size)
+        assertTrue("velmi stručný" in prompts[1] && "velmi stručný" !in prompts[0])
+        assertNull("opravy přepisu model nedělá", result.corrections)
+    }
+
+    @Test fun finishedTasksAreNotAskedForAgain() = runTest {
+        var prompt = ""
+        summarizeParts(request.copy(doneTasks = listOf(SummaryTask("Poslat fotku", TaskOwner.ME, null)))) { prompt = it; """{"title":"a","summary":"b"}""" }
+        assertTrue("Poslat fotku" in prompt)
+    }
+
     @Test fun brokenAnswerIsReported() = runTest {
         for (answer in listOf("nevím", "}{", """{"title":"a","summary":" "}""")) {
             assertEquals("Model nevrátil platné shrnutí. Zkuste to znovu.", runCatching { summarizeParts(request) { answer } }.exceptionOrNull()?.message)

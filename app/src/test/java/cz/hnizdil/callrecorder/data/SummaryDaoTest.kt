@@ -82,6 +82,16 @@ class SummaryDaoTest {
         assertNull(transcripts.getPhrases(id)[0].correctedText)
     }
 
+    /** Model v telefonu přepis neopravuje, dřívější opravy od Azure platí dál. */
+    @Test
+    fun summaryWithoutCorrectionsKeepsTheEarlierOnes() = runTest {
+        val id = insertCall()
+        val source = source(id)
+        dao.replace(id, source, summary(id), emptyList(), listOf(PhraseCorrection(source[0].id, "DPH", false)))
+        dao.replace(id, source, summary(id, "Jinak"), emptyList(), null)
+        assertEquals("DPH", transcripts.getPhrases(id)[0].correctedText)
+    }
+
     @Test
     fun doneTaskStaysDoneAfterRepeatedSummary() = runTest {
         val id = insertCall()

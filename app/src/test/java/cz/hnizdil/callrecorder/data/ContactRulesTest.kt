@@ -82,6 +82,34 @@ class ContactRulesTest {
         assertFalse(calls.getById(waiting)!!.localOnly)
     }
 
+    /** Přepis v telefonu soukromý hovor nikam neposílá, čekání na něj se neruší. */
+    @Test
+    fun workInPhoneKeepsWaiting() = runTest {
+        val id = call("777111222", transcript = StepStatus.QUEUED)
+        ContactRules(db.contactRuleDao(), calls, inPhone = { ContactRules.InPhone(transcripts = true) }).set("Máma", listOf("777111222"), PrivacyRule.LOCAL_ONLY)
+        assertEquals(StepStatus.QUEUED, calls.getById(id)!!.transcriptStatus)
+    }
+
+    /** V záloze je verze z doby před soukromím, po jeho zrušení se doplní. */
+    @Test
+    fun releasedCallIsBackedUpAgain() = runTest {
+        val id = call("777111222", backup = StepStatus.DONE)
+        rules.set("Máma", listOf("777111222"), PrivacyRule.LOCAL_ONLY)
+        assertEquals(StepStatus.DONE, calls.getById(id)!!.backupStatus)
+        rules.set("Máma", listOf("777111222"), null)
+        assertEquals(StepStatus.QUEUED, calls.getById(id)!!.backupStatus)
+    }
+
+    @Test
+    fun releaseCoversRuleOfAnotherContactWithTheSameNumber() = runTest {
+        val id = call("777111222", "Máma")
+        rules.set("Doma", listOf("777111222"), PrivacyRule.LOCAL_ONLY)
+        rules.set("Lékař", listOf("777999888"), PrivacyRule.LOCAL_ONLY)
+        rules.release("Máma", listOf("777111222"))
+        assertEquals(listOf("Lékař"), rules.all.first().map { it.name })
+        assertFalse(calls.getById(id)!!.localOnly)
+    }
+
     @Test
     fun privateCallIsLeftOutOfEverythingAutomatic() = runTest {
         val id = call("777111222")

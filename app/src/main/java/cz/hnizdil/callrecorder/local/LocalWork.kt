@@ -124,6 +124,8 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             throw e
         } catch (e: ModelCorruptedException) {
             Result.failure(workDataOf(KEY_ERROR to "Soubor se nestáhl správně. Zkuste to znovu."))
+        } catch (e: NoSpaceException) {
+            Result.failure(workDataOf(KEY_ERROR to "V telefonu je málo místa. Něco smažte a zkuste to znovu."))
         } catch (e: IOException) {
             if (runAttemptCount < MAX_ATTEMPTS) Result.retry()
             else Result.failure(workDataOf(KEY_ERROR to "Stahování se opakovaně přerušilo."))

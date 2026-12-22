@@ -31,6 +31,7 @@ import cz.hnizdil.callrecorder.direct.DirectWorker
 import cz.hnizdil.callrecorder.direct.LocalDebugging
 import cz.hnizdil.callrecorder.direct.PhoneDebuggingSwitch
 import cz.hnizdil.callrecorder.local.AiClient
+import cz.hnizdil.callrecorder.local.AiService
 import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.local.ModelDownloader
 import cz.hnizdil.callrecorder.local.ModelDownloads
@@ -120,7 +121,12 @@ class AppContainer(val context: Context) {
     private val appSettingsStore: DataStoreAppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
     val appSettings: AppSettingsStore get() = appSettingsStore
     val isAppLocked: Boolean get() = appSettingsStore.isLockedFailClosed
-    val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao, onReleased = { backup.requestMissing() }) }
+    val contactRules by lazy {
+        ContactRules(
+            database.contactRuleDao(), callDao, onReleased = { backup.requestMissing(); backup.recover() },
+            inPhone = { azureStore.current().let { ContactRules.InPhone(it.transcribesLocally, it.summarizesInPhone) } },
+        )
+    }
     val reminders by lazy { Reminders(context, appSettings, database.summaryDao(), notifications) }
     val notifications: RecordingNotifications by lazy { RecordingNotifications(context, isAppLocked = ::isAppLocked) }
     val finalizer: RecordingFinalizer by lazy {
@@ -139,7 +145,7 @@ class AppContainer(val context: Context) {
     val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models"), NativeRuntime::of) }
     val modelDownloader by lazy { ModelDownloader(modelStore) }
     val modelDownloads by lazy { ModelDownloads(context, modelStore) }
-    private val ai by lazy { AiClient(context) }
+    private val ai by lazy { AiClient(context, exists = { callDao.getById(it) != null }) }
     /** Průběh přepisu v telefonu pro obrazovku hovoru. */
     val localRun get() = ai.run
     val transcription: TranscriptionProcessor by lazy {
@@ -181,6 +187,7 @@ class AppContainer(val context: Context) {
             trialScheduler = CallStepWorker.scheduler<TrialSummarizeWorker>(context, SUMMARIZE, needsNetwork = false),
             isTrial = { CallStepWorker.isWaiting(context, SUMMARIZE, it, TrialSummarizeWorker::class.java) },
             hasWork = { CallStepWorker.isWaiting(context, SUMMARIZE, it) },
+            forgetProgress = { storage.forgetProgress(it, AiService.SUMMARY) },
         )
     }
 
@@ -219,10 +226,23 @@ class AppContainer(val context: Context) {
     }
     val directAudio by lazy { DirectCapture(endpoint = directStore::load) }
 
+    /** Zruší čekající i běžící práci na hovoru, který uživatel maže. */
+    fun cancelWork(callId: Long) {
+        val work = WorkManager.getInstance(context)
+        listOf(TRANSCRIBE, SUMMARIZE).forEach { work.cancelUniqueWork("$it-$callId") }
+    }
+
+    /** Po pádu nebo smazání uprostřed výpočtu by na disku zůstal čitelný text hovoru. */
+    private suspend fun cleanUpProgress() {
+        ai.cleanUp()
+        storage.callsInProgress().filter { callDao.getById(it) == null }.forEach { storage.forgetProgress(it) }
+    }
+
     /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha, a uklidí přímý záznam po pádu. */
     suspend fun recoverProcessing() {
         recoverStep { appSettings.current() }
         recoverStep { direct.recover() }
+        recoverStep { cleanUpProgress() }
         // Bez zapnuté služby usnadnění by hovor přerušený pádem zůstal navždy „Nahrává se“.
         recoverStep {
             if (!CallRecorderAccessibilityService.handlesRecordings) {

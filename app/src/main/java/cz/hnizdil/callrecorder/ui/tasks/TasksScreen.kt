@@ -33,7 +33,7 @@ fun taskDoneText(done: Boolean) = if (done) "Úkol je hotový" else "Úkol je za
 
 /** Úkoly ze všech hovorů. */
 @Composable
-fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
+fun TasksScreen(viewModel: TasksViewModel, summarizes: Boolean, onOpenCall: (Long) -> Unit) {
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val showDone by viewModel.showDone.collectAsStateWithLifecycle()
     val today = rememberToday()
@@ -57,7 +57,9 @@ fun TasksScreen(viewModel: TasksViewModel, onOpenCall: (Long) -> Unit) {
                 if (showDone) {
                     EmptyState(AppIcons.Tasks, "Zatím nic hotového", "Odškrtnuté úkoly najdete tady.")
                 } else {
-                    EmptyState(AppIcons.Tasks, "Žádné otevřené úkoly", "Co si v hovoru domluvíte, se tu objeví po jeho shrnutí.")
+                    EmptyState(AppIcons.Tasks, "Žádné otevřené úkoly", 
+                        if (summarizes) "Co si v hovoru domluvíte, se tu objeví po jeho shrnutí."
+                        else "Úkoly vznikají ze shrnutí, a to teď nemá kdo připravit. Vyberte ho v Nastavení, Přepis a shrnutí.")
                 }
             }
             loaded.forEach { section ->

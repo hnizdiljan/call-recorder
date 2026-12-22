@@ -40,7 +40,7 @@ internal enum class Failure {
 
     fun toException(message: String): ServiceException = when (this) {
         TEMPORARY -> ServiceException.Temporary(message)
-        BAD_AUDIO -> ServiceException.BadAudio()
+        BAD_AUDIO -> ServiceException.BadAudio(message)
         REJECTED -> ServiceException.Rejected(message)
     }
 
@@ -53,9 +53,15 @@ internal enum class Failure {
     }
 }
 
-internal fun Context.aiTransfer(token: String) = File(noBackupFilesDir, "ai-transfer/${UUID.fromString(token)}")
+/** Zadání a výsledky mezi procesy; každé jen po dobu výpočtu. */
+internal fun Context.aiTransfers() = File(noBackupFilesDir, "ai-transfer")
 
-/** Rozpracované přepisy a shrnutí podle hovoru; mažou se s ním a po dokončení. Nezálohují se. */
+internal fun Context.aiTransfer(token: String) = File(aiTransfers(), "${UUID.fromString(token)}")
+
+/** Zvuk převedený pro model, jen po dobu přepisu. */
+internal fun Context.aiSound() = File(cacheDir, "prepis")
+
+/** Rozpracované přepisy a shrnutí podle hovoru; mažou se s ním a po uložení výsledku. Nezálohují se. */
 fun aiProgress(context: Context) = File(context.noBackupFilesDir, "ai-progress")
 
 /**
@@ -96,10 +102,16 @@ class AiService : Service() {
         val model = LocalModels.byId(input.model)?.takeIf(store::isReady) ?: throw ServiceException.Rejected("Model není stažený")
         store.loadRuntime(model)
         val progress = File(aiProgress(this), "${input.callId}")
+        // Nativní výpočet zrušení nevnímá a paměť by dál ubývala; uvolní ji jen konec procesu.
+        val onLowMemory = { e: ServiceException ->
+            runCatching { reply.finished(e.message, Failure.TEMPORARY.name) }
+            stopInference()
+        }
         val output = if (input.audio != null) {
             val transcriber = LocalTranscriber(
-                File(cacheDir, "prepis"), { engine(store, model, input.autoLanguage) },
+                aiSound(), { engine(store, model, input.autoLanguage) },
                 previous = input.previous,
+                onLowMemory = onLowMemory,
                 checkpoints = { audio -> SpeechCheckpoints(File(progress, TRANSCRIPT), model, input.autoLanguage, audio) },
             )
             val watch = scope.launch { transcriber.run.filterNotNull().collect { reply.progress(Json.encodeToString(it)) } }
@@ -112,7 +124,7 @@ class AiService : Service() {
             val request = requireNotNull(input.request)
             // Jiný přepis nebo model = jiný průběh.
             val key = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(input).toByteArray()).toHexString()
-            Json.encodeToString(GemmaSummarizer(store, model).summarize(request, File(progress, "$SUMMARY/$key")))
+            Json.encodeToString(GemmaSummarizer(store, model, onLowMemory).summarize(request, File(progress, "$SUMMARY/$key")))
         }
         File(dir, "output").writeText(output)
     }

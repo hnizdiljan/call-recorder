@@ -10,6 +10,7 @@ import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -36,6 +37,14 @@ class SettingsOverviewTest {
         ),
         problems(2, RecordingSettings(enabled = false), AzureSettings(), BackupSettings(enabled = true, problem = "Přihlaste se znovu ke Google Disku")),
     )
+
+    @Test
+    fun rejectedKeyIsReportedWhereItCanBeFixed() {
+        assertEquals(listOf(SettingsPage.AZURE to "Klíč k Azure neplatí"), problems(azure = azure.copy(rejectedKey = TranscriptService.AZURE)))
+        val gemini = azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k", rejectedKey = TranscriptService.GEMINI)
+        assertEquals(listOf(SettingsPage.GEMINI to "Klíč ke Gemini neplatí"), problems(azure = gemini))
+        assertEquals("Gemini se nepoužívá", emptyList<Any>(), problems(azure = gemini.copy(transcriptService = TranscriptService.AZURE)))
+    }
 
     @Test
     fun callsWithoutBackupAreReported() {
@@ -94,10 +103,17 @@ class SettingsOverviewTest {
     fun servicesSayPriceAndWhereDataGo() {
         assertEquals("Asi 0,10 USD za hodinu hovoru. Nahrávky se posílají do vašeho účtu Azure.", azureText(azure.copy(splitSides = false)))
         assertTrue("0,20 USD" in azureText(azure))
-        assertEquals("Nahrávky telefon neopustí.", inPhonePrivacy(AzureSettings()))
-        assertTrue("pošle do Azure" in inPhonePrivacy(azure))
-        assertEquals("Nahrávky telefon neopustí.", inPhonePrivacy(azure.copy(summaryService = SummaryService.LOCAL)))
-        assertEquals("Gpt-6.2-sol, asi 0,05–0,10 USD za hodinu hovoru. Text přepisu se posílá do vašeho účtu Azure.", summaryText(azure))
+        val off = BackupSettings()
+        val on = BackupSettings(enabled = true)
+        assertEquals("Nahrávky telefon neopustí.", inPhonePrivacy(AzureSettings(), off))
+        assertTrue("pošle do Azure" in inPhonePrivacy(azure, off))
+        assertEquals("Nahrávky telefon neopustí.", inPhonePrivacy(azure.copy(summaryService = SummaryService.LOCAL), off))
+        assertFalse("záloha nahrávky odesílá", "neopustí" in inPhonePrivacy(AzureSettings(), on))
+        assertTrue("Záloha je ale ukládá na Google Disk" in inPhonePrivacy(AzureSettings(), on))
+        assertEquals("Text hovoru telefon neopustí.", inPhoneSummaryPrivacy(off))
+        assertFalse("neopustí" in inPhoneSummaryPrivacy(on))
+        assertEquals("cenu cizího modelu aplikace nezná", "Model vlastni. Text přepisu se posílá do vašeho účtu Azure.", summaryText(azure.copy(deployment = "vlastni")))
+        assertEquals("Model gpt-6.2-sol, asi 0,05–0,10 USD za hodinu hovoru. Text přepisu se posílá do vašeho účtu Azure.", summaryText(azure))
         assertEquals("Asi 0,05–0,10 USD za hodinu hovoru. Text přepisu se posílá do vašeho účtu Azure.", summaryText(AzureSettings()))
     }
 

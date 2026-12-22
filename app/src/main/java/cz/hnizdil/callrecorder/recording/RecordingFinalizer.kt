@@ -53,10 +53,17 @@ class RecordingFinalizer(
         // Varování z nahrávání (přerušení) zůstává; chyba předchozího pokusu o zpracování ne.
         val keptWarning = call.errorMessage.takeIf { call.status != CallStatus.FAILED }
         val wav = call.wavPath?.let(::File)
-        if (wav != null && rescueDirect(wav)) {
+        if (wav != null && directIsBetter(wav)) {
+            // Nejdřív zápis: po pádu mezi oběma kroky se přesun jen zopakuje a nahrávka stran se nevydá za dva mikrofony.
+            val before = call
             call = call.copy(micMode = MicMode.DIRECT, levelsCsv = null)
             if (dao.update(call) == 0) return storage.deleteFiles(call)
+            if (runCatching { Files.move(storage.directFor(wav).toPath(), wav.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isFailure) {
+                call = before
+                dao.update(call)
+            }
         }
+        wav?.let(storage::directFor)?.delete()
         val m4a = wav?.let(storage::m4aFor)
         val flac = wav?.let(storage::flacFor)
         val endedAt = call.endedAt ?: wav?.lastModified()?.takeIf { it > 0 } ?: clock()
@@ -124,18 +131,15 @@ class RecordingFinalizer(
 
     /**
      * Po pádu uprostřed hovoru zůstane přímý záznam vedle nahrávky z mikrofonu. Když je stejně dlouhý a slyšet jsou obě
-     * strany, nahradí ji: mikrofon při něm nahrává jen jako záloha.
+     * strany, nahradí ji: mikrofon při něm nahrává jen jako záloha. Nahradí ji i tehdy, když mikrofon nahrál výrazně méně.
      */
-    private fun rescueDirect(wav: File): Boolean {
+    private fun directIsBetter(wav: File): Boolean {
         val direct = storage.directFor(wav)
         if (!direct.exists()) return false
-        val better = runCatching {
-            WavWriter.repairHeader(direct) && (seconds(wav) == 0.0 || seconds(direct) >= seconds(wav) * 0.9 &&
+        return runCatching {
+            WavWriter.repairHeader(direct) && (seconds(wav) < seconds(direct) * 0.9 || seconds(direct) >= seconds(wav) * 0.9 &&
                 SpeechAnalysis.measureBlockPowers(direct).powers.all { side -> side.any { it > AUDIBLE_POWER } })
         }.getOrDefault(false)
-        val moved = better && runCatching { Files.move(direct.toPath(), wav.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess
-        if (!moved) direct.delete()
-        return moved
     }
 
     private fun seconds(wav: File): Double {

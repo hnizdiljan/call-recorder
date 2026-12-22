@@ -61,7 +61,8 @@ data class CallSummary(
     val summary: String,
     val keyPoints: List<String>,
     val tasks: List<SummaryTask>,
-    val corrections: List<SummaryCorrection>,
+    /** Null = model přepis neopravuje a dosavadní opravy platí dál. */
+    val corrections: List<SummaryCorrection>?,
 )
 
 fun interface Summarizer {

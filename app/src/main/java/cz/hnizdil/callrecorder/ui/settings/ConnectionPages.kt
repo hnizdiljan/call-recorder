@@ -57,6 +57,9 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
     var model by rememberSaveable { mutableStateOf(saved.deployment) }
     // Klíč se záměrně neukládá do stavu obrazovky (rememberSaveable), ten může skončit na disku.
     var key by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var disconnecting by remember { mutableStateOf(false) }
+    val wasRejected = remember { saved.rejectedKey == TranscriptService.AZURE }
     val address = normalizeEndpoint(endpoint)
     val problem = when {
         address == null -> "Zadejte adresu ve tvaru https://….cognitiveservices.azure.com"
@@ -77,10 +80,34 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
                 key = ""
                 store.current()
             },
-            check = check, success = "Připojení funguje, přepis i shrnutí odpovídají.",
+            check = { settings -> check(settings).also { if (it == null) store.accept(TranscriptService.AZURE) } },
+            success = "Připojení funguje, přepis i shrnutí odpovídají." + when {
+                wasRejected -> RETRY_FAILED
+                saved.transcribesLocally || saved.transcriptService == TranscriptService.GEMINI -> " Azure teď můžete vybrat na předchozí stránce."
+                else -> ""
+            },
         )
+        if (saved.isConfigured) TextButton({ disconnecting = true }, Modifier.padding(horizontal = 8.dp)) {
+            Text("Odpojit Azure", color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (disconnecting) ConfirmDialog(
+        "Odpojit Azure?",
+        "Přepis, shrnutí a otázky přes Azure přestanou fungovat" + (if (saved.activeService == TranscriptService.GEMINI) ", i přepis přes Gemini" else "") +
+            ". Adresa a klíč se z aplikace smažou, hotové přepisy zůstanou.",
+        "Odpojit", onDismiss = { disconnecting = false },
+    ) {
+        disconnecting = false
+        endpoint = ""
+        key = ""
+        scope.launch { store.update { it.copy(endpoint = "", key = "") } }
     }
 }
+
+private const val RETRY_FAILED = " Nepovedené hovory doplníte na předchozí stránce."
+
+/** Služba klíč právě přijala. */
+private suspend fun AzureSettingsStore.accept(service: TranscriptService) = update { if (it.rejectedKey == service) it.copy(rejectedKey = null) else it }
 
 /** Klíč ke Gemini. Samotné uložení klíče nic neposílá, dokud se Gemini nevybere. */
 @Composable
@@ -89,6 +116,7 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
     val scope = rememberCoroutineScope()
     val saved = store.settings.collectAsStateWithLifecycle(null).value ?: return
     var key by remember { mutableStateOf("") }
+    val wasRejected = remember { saved.rejectedKey == TranscriptService.GEMINI }
     var removing by remember { mutableStateOf(false) }
     val problem = if (key.isBlank() && saved.geminiKey.isEmpty()) "Vyplňte klíč" else keyProblem(key)
     FormPage("Gemini", onBack) {
@@ -102,9 +130,9 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
                 key = ""
                 store.current()
             },
-            check = check,
+            check = { settings -> check(settings).also { if (it == null) store.accept(TranscriptService.GEMINI) } },
             success = if (!saved.isConfigured) "Klíč funguje. Připojte ještě Azure, bez něj se hovory nepřepíšou."
-            else if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
+            else if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." + (if (wasRejected) RETRY_FAILED else "") else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
         )
         if (saved.geminiKey.isNotEmpty()) TextButton({ removing = true }, Modifier.padding(horizontal = 8.dp)) {
             Text("Odebrat klíč", color = MaterialTheme.colorScheme.error)

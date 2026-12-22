@@ -198,6 +198,9 @@ class BackupProcessor(
         var dataFolderId: String? = null
         val monthFolderIds = HashMap<String, String>()
         var prefetched = false
+        var anyDone = false
+        /** V tomto průchodu už se problém ukázal; různé potíže více hovorů by se jinak střídaly. */
+        var reported = false
         val remoteFiles = HashMap<String, MutableMap<Long, DriveFile>>()
         var lastBackupSavedAt = 0L
         var pendingBackupAt: Long? = null
@@ -274,7 +277,11 @@ class BackupProcessor(
                 }
                 batch.bind(settings)
                 val queued = backups.findCallIds(StepStatus.QUEUED)
-                if (queued.isEmpty()) return Outcome.DONE
+                if (queued.isEmpty()) {
+                    // Až celý průchod bez potíží; hovor, který zálohovat nejde, by jinak upozornil po každém dalším.
+                    if (batch.anyDone && !batch.reported) clearProblem()
+                    return Outcome.DONE
+                }
                 if (!settings.oneDrive && !batch.prefetched && queued.size > PREFETCH_THRESHOLD) {
                     try {
                         batch.prefetch(settings)
@@ -343,7 +350,7 @@ class BackupProcessor(
             }
             checkConsent()
             backups.finish(call.id, StepStatus.DONE, null)
-            clearProblem()
+            batch.anyDone = true
             batch.pendingBackupAt = clock()
             batch.callsSinceSave++
             flushLastBackup(batch)
@@ -362,7 +369,8 @@ class BackupProcessor(
         } catch (e: Exception) {
             val message = if (e is ServiceException) e.message!! else "Záloha selhala (${e.javaClass.simpleName})"
             backups.finish(call.id, StepStatus.FAILED, message)
-            report(message)
+            if (!batch.reported) report(message)
+            batch.reported = true
         }
         return true
     }

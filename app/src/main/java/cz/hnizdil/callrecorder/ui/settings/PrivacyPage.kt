@@ -115,9 +115,11 @@ fun PrivacyPage(container: AppContainer, onBack: () -> Unit) {
         Explanation("Smaže se jen zvuk hovorů, které už mají přepis. Se zapnutou zálohou až po uložení do cloudu; soukromé hovory se nezálohují, jejich zvuk se smaže také. Přepis, shrnutí a úkoly zůstanou.")
     }
     person?.let { p ->
-        RuleDialog(p.name, rules.firstOrNull { it.name == p.name }?.rule, onDismiss = { person = null }) { rule ->
+        // Pravidlo může platit i přes jiný kontakt se stejným číslem.
+        val applied = rules.filter { it.concerns(p.name, p.numbers) }.minByOrNull { it.rule }
+        RuleDialog(p.name, applied?.rule, applied?.name?.takeIf { it != p.name }, onDismiss = { person = null }) { rule ->
             person = null
-            scope.launch { container.contactRules.set(p.name, p.numbers, rule) }
+            scope.launch { if (rule == null) container.contactRules.release(p.name, p.numbers) else container.contactRules.set(p.name, p.numbers, rule) }
         }
     }
     if (choosingDays) AlertDialog(
@@ -141,7 +143,7 @@ fun PrivacyPage(container: AppContainer, onBack: () -> Unit) {
             onDismissRequest = { confirming = null },
             title = { Text("Mazat nahrávky ${keepLabel(days).lowercase()}?") },
             text = {
-                val now = if (count == 0) "Teď se nic nesmaže." else "Hned se smaže ${counted(count, "nahrávka", "nahrávky", "nahrávek")}."
+                val now = if (count == 0) "Teď se nic nesmaže." else "Hned se ${if (count in 2..4) "smažou" else "smaže"} ${counted(count, "nahrávka", "nahrávky", "nahrávek")}."
                 Text("$now Další se budou mazat samy. Smazanou nahrávku už nejde vrátit, přepis zůstane.", Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {

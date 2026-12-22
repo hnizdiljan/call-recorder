@@ -70,7 +70,11 @@ class DirectAudioTest {
         val capture = DirectCapture { endpoint }
         assertTrue(capture.start(file))
         assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
-        Thread.sleep(700)
+        // Přijímací vlákno může na vytíženém počítači zaostávat; čeká se, dokud soubor roste.
+        do {
+            val before = file.length()
+            Thread.sleep(700)
+        } while (file.length() != before)
         return capture.stop()
     }
 
@@ -122,6 +126,39 @@ class DirectAudioTest {
         lateinit var file: File
         override fun start(file: File): Boolean { if (starts) file.writeText("přímý"); this.file = file; return starts }
         override fun stop() = if (starts && usable) DirectRecording(file, listOf(-20), complete = !cut, cut = cut) else null
+    }
+
+    /** Mikrofon skončil po chvíli nebo do něj systém nepustil zvuk; neúplný přímý záznam celého hovoru je lepší. */
+    @Test
+    fun incompleteDirectRecordingBeatsMuchWeakerMicrophone() {
+        for ((levels, better) in listOf(List(10) { -40 } to true, List(60) { -90 } to true, List(58) { -40 } to false)) {
+            val wav = File(tmp.root, "c.wav")
+            val microphone = object : AudioCapture {
+                override fun start(wav: File): MicMode { wav.writeText("mikrofon"); return MicMode.STEREO }
+                override fun stop() = CaptureResult(levels)
+            }
+            val direct = object : DirectAudio {
+                override fun start(file: File): Boolean { file.writeText("přímý"); return true }
+                override fun stop() = DirectRecording(File("${wav.path}.direct"), List(60) { -20 }, complete = false)
+            }
+            val capture = SafeCapture(microphone, direct, { File(it.path + ".direct") })
+            capture.start(wav)
+            assertEquals(better, capture.stop().direct)
+        }
+    }
+
+    /** Přechod ze zálohy na plný záznam nesmí kvůli jednomu neúspěchu přijít o celý hovor. */
+    @Test
+    fun microphoneRestartIsRetried() {
+        var backup = true
+        var starts = 0
+        val microphone = object : AudioCapture {
+            override fun start(wav: File): MicMode { if (++starts == 2) throw CaptureException("x"); return if (backup) MicMode.DEFAULT else MicMode.STEREO }
+            override fun stop() = CaptureResult(listOf(-40))
+        }
+        val capture = SafeCapture(microphone, Direct(starts = false), { File(it.path + ".direct") }, { backup = false }, backupOnly = { backup })
+        assertEquals(MicMode.STEREO, capture.start(File(tmp.root, "c.wav")))
+        assertEquals(3, starts)
     }
 
     private var missing = 0
@@ -179,7 +216,7 @@ class DirectAudioTest {
             override fun start(wav: File): MicMode { modes += backup; return if (backup) MicMode.DEFAULT else MicMode.STEREO }
             override fun stop() = CaptureResult(listOf(-40))
         }
-        val capture = SafeCapture(microphone, Direct(starts = false), { File(it.path + ".direct") }, { backup = false }, { backup })
+        val capture = SafeCapture(microphone, Direct(starts = false), { File(it.path + ".direct") }, { backup = false }, backupOnly = { backup })
         assertEquals(MicMode.STEREO, capture.start(File(tmp.root, "c.wav")))
         assertEquals(listOf(true, false), modes)
         assertEquals(MicMode.STEREO, capture.stop().micMode)

@@ -23,7 +23,7 @@ sealed class ServiceException(message: String) : Exception(message) {
     /** Výpadek sítě, přetížení nebo málo volné paměti – má smysl to zkusit znovu. */
     class Temporary(message: String) : ServiceException(message)
     /** Služba nepřečetla formát zvuku. */
-    class BadAudio : ServiceException("Azure nepřečetl nahrávku")
+    class BadAudio(message: String = "Azure nepřečetl nahrávku") : ServiceException(message)
     /** Opakování nepomůže (klíč, adresa, požadavek). */
     class Rejected(message: String) : ServiceException(message)
     /** Klíč neplatí; do opravy by stejně dopadl každý další hovor. */

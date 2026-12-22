@@ -45,13 +45,17 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     /** Kroky mluvící se službou se v jednom procesu omezují; null = hlídá si to krok sám. */
     protected open val limit: Semaphore? get() = CLOUD_LIMIT
 
+    /** Kolikrát smí být úloha spuštěná (i přerušená systémem) a kolikrát smí krok říct o další pokus. */
+    protected open val maxRuns = MAX_ATTEMPTS
+    protected open val maxRetries = MAX_ATTEMPTS
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) { limit?.withPermit { work() } ?: work() }
 
     private suspend fun work(): Result {
         val callId = inputData.getLong(KEY_CALL_ID, -1)
         val step = step((applicationContext as CallRecorderApp).container)
         // Počítají se i pokusy, které systém zastavil (výpadek sítě, limit 10 minut na jeden běh).
-        if (runAttemptCount >= MAX_ATTEMPTS) {
+        if (runAttemptCount >= maxRuns) {
             step.giveUp(callId)
             return Result.failure()
         }
@@ -59,7 +63,7 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         return when (withContext(AiCall(callId)) { step.run(callId) }) {
             Outcome.DONE -> Result.success()
             Outcome.FAILED -> Result.failure()
-            Outcome.RETRY -> if (runAttemptCount + 1 < MAX_ATTEMPTS) {
+            Outcome.RETRY -> if (runAttemptCount + 1 < maxRetries) {
                 Result.retry()
             } else {
                 step.giveUp(callId)
@@ -108,6 +112,10 @@ abstract class LocalCallStepWorker(ctx: Context, params: WorkerParameters, priva
     CallStepWorker(ctx, params) {
     /** Že běží jen jeden, hlídá fronta v telefonu; čekající úloha by držela telefon vzhůru. */
     override val limit: Semaphore? get() = null
+
+    /** Odpojení nabíječky úlohu zastaví, hotové úseky ale zůstanou a příště se naváže. */
+    override val maxRuns = 40
+    override val maxRetries = 12
 
     override suspend fun beforeStep() {
         runCatching { setForeground(applicationContext.foreground(notification, title, processing = true)) }

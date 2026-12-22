@@ -54,7 +54,7 @@ import java.time.LocalDate
 data class Progress(val text: String, val working: Boolean = false, val failed: Boolean = false, val action: Action? = null)
 
 enum class Action(val label: String) {
-    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_ONLY("Přepsat"), TRANSCRIBE_PRIVATE("Přesto přepsat a shrnout"), SUMMARIZE("Shrnout"), SUMMARIZE_PRIVATE("Přesto shrnout"),
+    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_ONLY("Přepsat"), TRANSCRIBE_PRIVATE("Přesto přepsat"), SUMMARIZE("Shrnout"), SUMMARIZE_PRIVATE("Přesto shrnout"),
     RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu"), SET_UP("Nastavit")
 }
 
@@ -70,7 +70,7 @@ fun sendingText(action: Action, gemini: Boolean, summaryInAzure: Boolean = true)
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
     summarizes: Boolean = true, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = inPhone || !call.localOnly,
-    summaryService: SummaryService = SummaryService.AZURE,
+    summaryService: SummaryService = SummaryService.AZURE, keyRejected: Boolean = false,
 ): Progress? {
     val summaryInPhone = summaryService == SummaryService.LOCAL
     // Text soukromého hovoru by odešel do služby, nejdřív se zeptat.
@@ -114,8 +114,10 @@ fun progress(
         call.summaryStatus == StepStatus.FAILED && summaryService != SummaryService.NONE && !summarizes ->
             Progress(if (summaryInPhone) "Pro shrnutí stáhněte model do telefonu." else "Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
         call.summaryStatus == StepStatus.FAILED && summarizes ->
-            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
+            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (keyRejected) Action.SET_UP else if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
         hasSummary -> null
+        hasTranscript && !summarizes && !summaryInPhone && summaryService != SummaryService.NONE ->
+            Progress("Shrnutí a úkoly nemá kdo připravit. Vyberte to v nastavení.", action = Action.SET_UP)
         // Kdo shrnutí nemá odkud vzít, tomu by tlačítko jen skončilo chybou.
         hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
@@ -129,14 +131,14 @@ fun progress(
 fun LazyListScope.state(
     call: CallEntity, levels: List<Int>?, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = true,
-    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {}, summaryService: SummaryService = SummaryService.AZURE,
+    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {}, summaryService: SummaryService = SummaryService.AZURE, keyRejected: Boolean = false,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning(levels))
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear, summaryService) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear, summaryService, keyRejected) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },

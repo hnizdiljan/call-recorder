@@ -43,6 +43,8 @@ class RestoreWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 }
 
 private const val MAX_ATTEMPTS = 8
+/** I s běhy, které zastavil systém (limit 10 minut, výpadek sítě). */
+private const val MAX_RUNS = 20
 
 /** Síť vypadla uprostřed úlohy; kratší čekání by na nespolehlivé Wi-Fi telefon budilo pořád dokola. */
 private const val WIFI_RETRY_S = 600L
@@ -68,6 +70,8 @@ private suspend fun CoroutineWorker.driveWork(
     val target = store.current()
     val requested = if (this is BackupWorker) target.enabled else target.restore != null
     if (!requested || target.account.isEmpty()) return ListenableWorker.Result.success()
+    // Nahrávka, která se na pomalé síti nevejde do limitu jednoho běhu, by se posílala od začátku donekonečna.
+    if (runAttemptCount >= MAX_RUNS) return ListenableWorker.Result.success().also { giveUp() }
     val manager = applicationContext.getSystemService(ConnectivityManager::class.java)
     val network = BackupNetwork {
         val active = manager?.getNetworkCapabilities(manager.activeNetwork)

@@ -1,5 +1,7 @@
 package cz.hnizdil.callrecorder.ui.detail
 
+import android.content.Context
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,7 +38,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,8 +66,6 @@ import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.formatDuration
 import cz.hnizdil.callrecorder.ui.warmEdge
 import java.io.File
-import android.content.Context
-import androidx.annotation.OptIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -198,7 +200,7 @@ fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>
         }
         ConversationSeekBar(conversation, levels, seek,
             if (compact) Modifier.height(48.dp) else Modifier)
-        if (player.failed) Text("Nahrávku se nepodařilo přehrát.", color = scheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (player.failed) Text("Nahrávku se nepodařilo přehrát.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
         // Na šířku by lišta s časem zabrala půlku obrazovky.
         if (!compact || LocalConfiguration.current.screenHeightDp >= 480) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             // Samostatná část: každou čtvrtsekundu se překreslí jen čas, ne celá lišta.

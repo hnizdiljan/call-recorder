@@ -11,6 +11,19 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class CallStorageTest {
+    /** Rozpracovaný text je druhá čitelná kopie hovoru; po uložení a po smazání hovoru nesmí zůstat. */
+    @Test fun progressIsForgotten() {
+        val progress = tmp.newFolder("ai-progress")
+        val storage = CallStorage(tmp.root, progress)
+        File(progress, "7/transcript/x").apply { parentFile!!.mkdirs(); writeText("text") }
+        File(progress, "7/summary/y").apply { parentFile!!.mkdirs(); writeText("text") }
+        assertEquals(listOf(7L), storage.callsInProgress())
+        storage.forgetProgress(7, "transcript")
+        assertEquals(listOf("summary"), File(progress, "7").list()!!.toList())
+        storage.forgetProgress(7, "summary")
+        assertEquals(emptyList<Long>(), storage.callsInProgress())
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     @Test

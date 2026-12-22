@@ -28,6 +28,9 @@ data class ContactRule(
     /** Shoda jména stačí: kontakt mohl dostat nové číslo. */
     fun matches(number: String?, contactName: String?): Boolean =
         (contactName != null && contactName == name) || (number != null && numbers.any { sameNumber(it, number) })
+
+    /** Platí pravidlo člověku s těmito čísly, třeba i přes jiný kontakt se stejným číslem? */
+    fun concerns(name: String, numbers: List<String>): Boolean = matches(null, name) || numbers.any { matches(it, null) }
 }
 
 private const val SIGNIFICANT_DIGITS = 9
@@ -62,26 +65,32 @@ interface ContactRuleDao {
     @Delete suspend fun delete(rule: ContactRule)
     @Delete suspend fun deleteAll(rules: List<ContactRule>)
 
-    /** Co čekalo na odeslání, se odeslat nesmí; rozběhnutý krok se zastaví před dalším odesláním. Hotová záloha na Disku zůstává. */
+    /**
+     * Co čekalo na odeslání, se odeslat nesmí; rozběhnutý krok se zastaví před dalším odesláním. Hotová záloha na Disku
+     * zůstává. Práce v telefonu ([transcribedInPhone], [summarizedInPhone]) hovor nikam neposílá a čeká dál.
+     */
     @Query(
         "UPDATE calls SET localOnly = 1, sendApproved = 0, audioTo = NULL, " +
-            "transcriptStatus = CASE transcriptStatus WHEN 'QUEUED' THEN 'NONE' ELSE transcriptStatus END, " +
-            "summaryStatus = CASE summaryStatus WHEN 'QUEUED' THEN 'NONE' ELSE summaryStatus END, " +
+            "transcriptStatus = CASE WHEN transcriptStatus != 'QUEUED' OR :transcribedInPhone THEN transcriptStatus " +
+            "WHEN EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) THEN 'DONE' ELSE 'NONE' END, " +
+            "summaryStatus = CASE WHEN summaryStatus != 'QUEUED' OR :summarizedInPhone THEN summaryStatus " +
+            "WHEN EXISTS (SELECT 1 FROM summaries WHERE callId = calls.id) THEN 'DONE' ELSE 'NONE' END, " +
             "backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') THEN backupStatus ELSE 'NONE' END, backupError = NULL " +
             "WHERE id IN (:callIds)",
     )
-    suspend fun keepLocal(callIds: List<Long>)
+    suspend fun keepLocal(callIds: List<Long>, transcribedInPhone: Boolean = false, summarizedInPhone: Boolean = false)
 
-    @Query("UPDATE calls SET localOnly = 0 WHERE id IN (:callIds)")
+    /** V záloze může být verze z doby před soukromím; co od té doby přibylo, se doplní. */
+    @Query("UPDATE calls SET localOnly = 0, backupStatus = CASE backupStatus WHEN 'DONE' THEN 'QUEUED' ELSE backupStatus END WHERE id IN (:callIds)")
     suspend fun release(callIds: List<Long>)
 
     /** Nahradí dosavadní pravidla člověka; null je zruší. [calls] jsou jeho hovory. */
     @Transaction
-    suspend fun replace(old: List<ContactRule>, new: ContactRule?, calls: List<Long>) {
+    suspend fun replace(old: List<ContactRule>, new: ContactRule?, calls: List<Long>, transcribedInPhone: Boolean = false, summarizedInPhone: Boolean = false) {
         if (old.isNotEmpty()) deleteAll(old)
         if (new != null) insert(new)
         calls.chunked(RULE_BATCH_SIZE).forEach { chunk ->
-            if (new != null) keepLocal(chunk) else release(chunk)
+            if (new != null) keepLocal(chunk, transcribedInPhone, summarizedInPhone) else release(chunk)
         }
     }
 }

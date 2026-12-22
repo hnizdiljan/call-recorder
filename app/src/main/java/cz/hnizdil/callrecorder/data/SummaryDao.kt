@@ -22,11 +22,11 @@ interface SummaryDao {
     @Query("SELECT * FROM tasks WHERE callId = :callId ORDER BY id")
     fun observeTasks(callId: Long): Flow<List<TaskEntity>>
 
-    @Query("SELECT * FROM summaries")
-    suspend fun getAllSummaries(): List<SummaryEntity>
+    @Query("SELECT * FROM summaries WHERE callId IN (:callIds)")
+    suspend fun getSummaries(callIds: List<Long>): List<SummaryEntity>
 
-    @Query("SELECT * FROM tasks ORDER BY done, due IS NULL, due, id")
-    suspend fun getAllTasks(): List<TaskEntity>
+    @Query("SELECT * FROM tasks WHERE callId IN (:callIds) ORDER BY done, due IS NULL, due, id")
+    suspend fun getTasks(callIds: List<Long>): List<TaskEntity>
 
     @Query("SELECT * FROM summaries WHERE callId IN (:callIds)")
     fun observeSummariesForCalls(callIds: List<Long>): Flow<List<SummaryEntity>>
@@ -128,8 +128,16 @@ interface SummaryDao {
     @Query("UPDATE calls SET summaryStatus = :status, summaryError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
 
-    /** Služba odmítla klíč, viz [TranscriptDao.failAll]. */
-    @Query("UPDATE calls SET summaryStatus = 'FAILED', summaryError = :error WHERE summaryStatus IN ('QUEUED', 'RUNNING')")
+    /** Kolik čekajících hovorů by po přepnutí na placenou službu hned odešlo. */
+    @Query("SELECT COUNT(*) FROM calls WHERE summaryStatus = 'QUEUED' AND transcriptStatus = 'DONE' AND NOT localOnly")
+    suspend fun countWaiting(): Int
+
+    /** Služba odmítla klíč, další hovory by dopadly stejně. Na shrnutí už záloha nečeká, přepis se doplní bez něj. */
+    @Query(
+        "UPDATE calls SET summaryStatus = 'FAILED', summaryError = :error, " +
+            "backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') AND NOT localOnly THEN 'QUEUED' ELSE backupStatus END " +
+            "WHERE summaryStatus IN ('QUEUED', 'RUNNING')",
+    )
     suspend fun failAll(error: String)
 
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
@@ -169,11 +177,11 @@ interface SummaryDao {
     /**
      * Uloží shrnutí místo předchozího; splněné úkoly zůstanou splněné, i když je model napodruhé
      * nevrátí. Vrací false a nic nezmění, když hovor zmizel nebo jeho věty či mluvčí už nejsou
-     * ty ze [source], ze kterých shrnutí vzniklo.
+     * ty ze [source], ze kterých shrnutí vzniklo. [corrections] null = opravy přepisu zůstanou, jaké jsou.
      */
     @Transaction
     suspend fun replace(
-        callId: Long, source: List<PhraseEntity>, summary: SummaryEntity, tasks: List<TaskEntity>, corrections: List<PhraseCorrection>,
+        callId: Long, source: List<PhraseEntity>, summary: SummaryEntity, tasks: List<TaskEntity>, corrections: List<PhraseCorrection>?,
     ): Boolean {
         if (source.isEmpty() || phrases(callId).map { it.id to it.isMe } != source.map { it.id to it.isMe }) return false
         if (setStatus(callId, StepStatus.DONE, null) == 0) return false
@@ -185,8 +193,10 @@ interface SummaryDao {
         deleteTasks(callId)
         insertSummary(summary)
         insertTasks(merged + done.map { it.copy(id = 0) })
-        clearCorrections(callId)
-        corrections.forEach { correct(it.phraseId, it.text, it.uncertain) }
+        if (corrections != null) {
+            clearCorrections(callId)
+            corrections.forEach { correct(it.phraseId, it.text, it.uncertain) }
+        }
         return true
     }
 }

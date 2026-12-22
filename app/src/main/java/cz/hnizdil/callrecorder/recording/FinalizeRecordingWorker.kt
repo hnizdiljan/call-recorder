@@ -49,7 +49,7 @@ class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : Coroutin
 
     companion object {
         const val KEY_CALL_ID = "callId"
-        private const val NOTIFICATION_ID = 7_003
+        private const val NOTIFICATION_ID = 7_004
         private val mutex = Mutex()
 
         internal suspend fun <T> serially(block: suspend () -> T): T = mutex.withLock { block() }

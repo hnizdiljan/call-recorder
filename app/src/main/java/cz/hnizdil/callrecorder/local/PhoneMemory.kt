@@ -36,12 +36,16 @@ private const val WATCH_MS = 500L
  * Běží, dokud je v telefonu dost paměti. Když jí zbývá málo, systém ukončuje ostatní aplikace na pozadí, včetně těch, na
  * kterých uživateli záleží (budík, zdravotní a další). Práce s modelem proto skončí dřív.
  */
-internal suspend fun <T> whileMemoryLasts(memory: () -> PhoneMemory, onMemory: (PhoneMemory) -> Unit = {}, block: suspend () -> T): T = coroutineScope {
+internal suspend fun <T> whileMemoryLasts(
+    memory: () -> PhoneMemory, onMemory: (PhoneMemory) -> Unit = {}, onLow: (ServiceException) -> Unit = {}, block: suspend () -> T,
+): T = coroutineScope {
     val watch = launch {
         while (true) {
             val now = memory()
             onMemory(now)
-            if (now.free < STOP_BELOW) throw ServiceException.Temporary("V telefonu docházela paměť (zbývalo ${gigabytes(now.free)}), zpracování se zastavilo")
+            if (now.free < STOP_BELOW) {
+                throw ServiceException.Temporary("V telefonu docházela paměť (zbývalo ${gigabytes(now.free)}), zpracování se zastavilo").also(onLow)
+            }
             delay(WATCH_MS)
         }
     }

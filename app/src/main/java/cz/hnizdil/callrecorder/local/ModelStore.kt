@@ -90,6 +90,9 @@ internal suspend fun verified(file: File, bytes: Long, sha256: String): Boolean 
 /** Soubor nesedí na kontrolní součet: stáhl se poškozený nebo podvržený. */
 class ModelCorruptedException(name: String) : IOException("Soubor $name se nestáhl správně")
 
+/** Další pokus by dopadl stejně, dokud uživatel něco nesmaže. */
+class NoSpaceException : IOException("V telefonu je málo místa")
+
 /**
  * Stahuje model po souborech. Přerušené stahování naváže tam, kde skončilo, a každý soubor
  * před použitím ověří součtem SHA-256 – nic neověřeného se do modelu nedostane.
@@ -102,6 +105,7 @@ class ModelDownloader(private val store: ModelStore, client: OkHttpClient = OkHt
     suspend fun download(model: LocalModel, progress: (done: Long, total: Long) -> Unit = { _, _ -> }) = withContext(Dispatchers.IO) {
         if (store.isReady(model)) return@withContext
         val total = store.totalBytes(model)
+        if (store.freeBytes() < total - store.downloadedBytes(model) + SPARE_BYTES) throw NoSpaceException()
         store.installRuntime(model, client) { progress(it, total) }
         if (store.isReady(model)) return@withContext progress(total, total)
         val dir = store.dir(model).apply { mkdirs() }
@@ -163,5 +167,7 @@ class ModelDownloader(private val store: ModelStore, client: OkHttpClient = OkHt
 
     private companion object {
         const val BUFFER = 256 * 1024
+        /** Rezerva na nahrávky. */
+        const val SPARE_BYTES = 300_000_000L
     }
 }

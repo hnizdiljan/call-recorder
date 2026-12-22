@@ -10,7 +10,11 @@ class ContactRules(
     private val dao: ContactRuleDao, private val calls: CallDao,
     /** Hovory přestaly být soukromé, může je převzít záloha. */
     private val onReleased: suspend () -> Unit = {},
+    private val inPhone: suspend () -> InPhone = { InPhone() },
 ) {
+    /** Co se dělá v telefonu, takže to smí i soukromý hovor. */
+    class InPhone(val transcripts: Boolean = false, val summaries: Boolean = false)
+
     val all: Flow<List<ContactRule>> = dao.observeAll()
 
     /** Nejpřísnější z pravidel, která člověku odpovídají. Jméno může být i z názvu souboru v záloze. */
@@ -25,6 +29,11 @@ class ContactRules(
     private fun ContactRule.concerns(call: CallContact) =
         matches(call.phoneNumber, call.contactName) || alsoCalled(call.otherCallers).any { matches(it, it) }
 
+    /** Zruší soukromí člověka, i když platilo přes jiný kontakt se stejným číslem. */
+    suspend fun release(name: String, numbers: List<String>) = withContext(NonCancellable) {
+        dao.all().filter { it.concerns(name, numbers) }.map { it.name }.distinct().forEach { set(it, emptyList(), null) }
+    }
+
     /**
      * Nastaví pravidlo člověku i jeho uloženým hovorům; null = zase se zpracovává všechno. Pravidla ostatních nechá být,
      * i když s ním mají společné číslo; platí pak to přísnější.
@@ -36,7 +45,8 @@ class ContactRules(
             // U hovoru, do kterého se ohlásil někdo neznámý, může platit pravidlo kohokoli.
             person.concerns(call) && (rule != null || others.none { it.concerns(call) || "" in alsoCalled(call.otherCallers) })
         }
-        dao.replace(old, person.takeIf { rule != null }, theirs.map { it.id })
+        val local = runCatching { inPhone() }.getOrDefault(InPhone())
+        dao.replace(old, person.takeIf { rule != null }, theirs.map { it.id }, local.transcripts, local.summaries)
         if (rule == null && theirs.isNotEmpty()) runCatching { onReleased() }
     }
 }

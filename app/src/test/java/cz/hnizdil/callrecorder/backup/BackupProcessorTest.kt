@@ -361,6 +361,25 @@ class BackupProcessorTest {
         assertEquals(listOf(StepStatus.DONE, StepStatus.DONE), listOf(status(a).first, status(b).first))
     }
 
+    /** Hovor, který zálohovat nejde, upozorní jednou, ne po každém dalším hovoru. */
+    @Test
+    fun hopelessCallIsReportedOnce() = runBlocking {
+        val bad = insertCall()
+        drive.intercept = { FakeDrive.error(403, "storageQuotaExceeded") }
+        backUp(bad)
+        assertEquals(1, problems.size)
+        // Teď odmítá jen ten první.
+        for (minute in listOf(30, 31)) {
+            val next = insertCall(minute = minute)
+            processor.startAfter(next)
+            drive.intercept = { if (runBlocking { status(next).first } == StepStatus.DONE) FakeDrive.error(403, "storageQuotaExceeded") else null }
+            processor.run()
+            assertEquals(StepStatus.DONE, status(next).first)
+        }
+        assertEquals(StepStatus.FAILED, status(bad).first)
+        assertEquals("upozornění se neopakuje ani nemizí", 1, problems.size)
+    }
+
     /** Hovor, který Disk odmítá pořád, nesmí zálohu zacyklit. */
     @Test
     fun hopelessCallIsTriedOncePerRun() = runBlocking {

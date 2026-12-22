@@ -112,11 +112,12 @@ class AudioRecordCapture(
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val buf = ShortArray(sampleRate / 10 * channels)
         var reopened = 0
+        fun wasReset(n: Int) = n == AudioRecord.ERROR_DEAD_OBJECT && reopened++ < MAX_REOPENS
         try {
             while (running) {
                 val n = record?.read(buf, 0, buf.size) ?: break
                 // Restart zvukové služby telefonu; mikrofon jde většinou hned otevřít znovu.
-                if (n == AudioRecord.ERROR_DEAD_OBJECT && reopened++ < MAX_REOPENS && reopen(channels)) continue
+                if (wasReset(n) && reopen(channels)) continue
                 if (n < 0) {
                     error = "mikrofon přestal dodávat zvuk (kód $n)"
                     break
@@ -136,8 +137,18 @@ class AudioRecordCapture(
 
     private fun reopen(channels: Int): Boolean {
         record?.release()
-        Thread.sleep(REOPEN_WAIT_MS)
-        return running && runCatching { record = open(channels).also { it.startRecording() } }.isSuccess
+        // Služba naběhne za zlomek sekundy až několik sekund.
+        for (wait in REOPEN_WAITS_MS) {
+            Thread.sleep(wait)
+            if (!running) return false
+            val rec = try { open(channels) } catch (_: CaptureException) { continue }
+            if (runCatching { rec.startRecording() }.isSuccess && rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                record = rec
+                return true
+            }
+            rec.release()
+        }
+        return false
     }
 
     override fun stop(): CaptureResult {
@@ -174,7 +185,7 @@ class AudioRecordCapture(
         }
 
         private const val MAX_REOPENS = 3
-        private const val REOPEN_WAIT_MS = 200L
+        private val REOPEN_WAITS_MS = longArrayOf(200, 400, 800, 1_600, 2_000)
         private const val START_FAILED = "Mikrofon se nepodařilo spustit"
     }
 }

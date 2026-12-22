@@ -5,8 +5,6 @@ import androidx.lifecycle.viewModelScope
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
-import cz.hnizdil.callrecorder.processing.mayHear
-import cz.hnizdil.callrecorder.processing.usesGemini
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
@@ -14,10 +12,14 @@ import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.local.LocalRun
+import cz.hnizdil.callrecorder.processing.mayHear
+import cz.hnizdil.callrecorder.processing.usesGemini
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SummaryService
+import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.ui.settings.activeService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,11 +30,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -63,6 +65,7 @@ class CallDetailViewModel(
     private val requestInPhone: suspend (Long) -> Unit = {},
     private val requestSummaryInPhone: suspend (Long) -> Unit = {},
     private val localReady: (model: String) -> Boolean = { false },
+    private val cancelWork: (Long) -> Unit = {},
     /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
     runs: StateFlow<LocalRun?> = MutableStateFlow(null),
 ) : ViewModel() {
@@ -90,8 +93,12 @@ class CallDetailViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Zvolená služba přepsat umí; bez připojení nebo modelu by přepis jen skončil chybou. */
-    val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured }.flowOn(Dispatchers.IO)
+    val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured && it.rejectedKey != it.activeService }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** Azure odmítl klíč, další pokus o shrnutí by dopadl stejně. */
+    val summaryKeyRejected: StateFlow<Boolean> = settings.map { it.summaryService == SummaryService.AZURE && it.rejectedKey == TranscriptService.AZURE }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Model pro přepis v telefonu je stažený. */
     val modelReady: StateFlow<Boolean> = settings.map { localReady(it.localModel) }.flowOn(Dispatchers.IO)
@@ -103,7 +110,7 @@ class CallDetailViewModel(
     private val summaryRow = summaries.observeSummary(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     /** Ví se, jestli hovor přepis a shrnutí má; do té doby by obrazovka na okamžik nabídla to, co už je hotové. */
-    val contentLoaded: StateFlow<Boolean> = combine(phraseRows, summaryRow) { _, _ -> true }
+    val contentLoaded: StateFlow<Boolean> = combine(phraseRows, summaryRow, settings) { _, _, _ -> true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val call: StateFlow<CallEntity?> = callRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -183,6 +190,7 @@ class CallDetailViewModel(
 
     fun delete(onDeleted: () -> Unit) {
         viewModelScope.launch {
+            cancelWork(callId)
             dao.getById(callId)?.let { call -> withContext(Dispatchers.IO) { storage.deleteFiles(call); dao.delete(call) } }
             clearNotifications(callId)
             onDeleted()

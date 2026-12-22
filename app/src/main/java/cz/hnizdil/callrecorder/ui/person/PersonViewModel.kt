@@ -131,6 +131,8 @@ class PersonViewModel(
 
     fun setRule(rule: PrivacyRule?) = viewModelScope.launch {
         val call = anchor.first() ?: return@launch
-        rules.set(call.contactName ?: call.phoneNumber ?: return@launch, listOfNotNull(call.phoneNumber), rule)
+        val name = call.contactName ?: call.phoneNumber ?: return@launch
+        val numbers = listOfNotNull(call.phoneNumber)
+        if (rule == null) rules.release(name, numbers) else rules.set(name, numbers, rule)
     }
 }

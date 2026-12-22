@@ -61,6 +61,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     }
     /** Během hovoru se zjistilo, že pomocník neběží; spouští se až po něm. */
     @Volatile private var directMissing = false
+    /** Pomocník běží, ale záznam odmítl; dokud ho zase nepřijme, nahrává mikrofon od začátku naplno. */
+    @Volatile private var directRefused = false
     private var inCall = false
     @Volatile private var ringing = false
     private val numbers = object : BroadcastReceiver() {
@@ -73,7 +75,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
         // Mikrofon je při přímém záznamu jen záloha a stačí mu jeden kanál.
-        val backupOnly = { container.direct.state.value == DirectState.Running && !directMissing }
+        val backupOnly = { container.direct.state.value == DirectState.Running && !directMissing && !directRefused }
         controller = CallSessionController(
             onRecording = { AiClient.callActive.value = it },
             settings = container.settingsStore,
@@ -90,9 +92,11 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
                 onDirectMissing = {
                     if (container.direct.isSetUp) {
                         directMissing = true
+                        directRefused = true
                         showDirectStopped()
                     }
                 },
+                onDirectRuns = { directRefused = false },
                 backupOnly = backupOnly,
             ),
             speaker = AndroidSpeakerphoneController(this, car::isConnected),

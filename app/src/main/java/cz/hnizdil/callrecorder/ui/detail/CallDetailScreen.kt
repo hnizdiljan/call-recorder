@@ -90,9 +90,12 @@ import kotlinx.coroutines.withContext
 /** Kdo je v nahrávce druhý; „Jen Skryté číslo“ by nedávalo smysl. */
 private val CallEntity.otherSide: String get() = contactName ?: phoneNumber ?: "druhá strana"
 
+/** Co vytvoří shrnutí znovu, a nahradí tak to současné. */
+private enum class Redo { SUMMARIZE, SUMMARIZE_IN_PHONE, SWAP }
+
 /** Vše o hovoru na jedné stránce: shrnutí, úkoly, přepis; po odrolování přehrávače zůstanou ovládací prvky dole. [startAt] je místo, na které se má otevřít. */
 @Composable
-fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerson: () -> Unit, onOpenModels: () -> Unit, onSetUp: () -> Unit, onBack: () -> Unit) {
+fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerson: () -> Unit, onSetUp: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val loaded by viewModel.call.collectAsStateWithLifecycle()
     val missing by viewModel.missing.collectAsStateWithLifecycle()
@@ -108,6 +111,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val serviceReady by viewModel.canTranscribe.collectAsStateWithLifecycle()
     val mayHear by viewModel.mayHear.collectAsStateWithLifecycle()
     val gemini by viewModel.gemini.collectAsStateWithLifecycle()
+    val keyRejected by viewModel.summaryKeyRejected.collectAsStateWithLifecycle()
     val modelReady by viewModel.modelReady.collectAsStateWithLifecycle()
     val localRun by viewModel.localRun.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
@@ -118,7 +122,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val call = loaded
     if (call == null) {
         Scaffold(topBar = { AppBar("", onBack) }) { padding ->
-            if (missing) EmptyState(AppIcons.Phone, "Hovor už neexistuje", "Nejspíš jste ho smazali.", Modifier.padding(padding))
+            if (missing) EmptyState(AppIcons.Phone, "Hovor už neexistuje", "Nejspíš jste ho smazali.", Modifier.padding(padding).verticalScroll(rememberScrollState()))
         }
         return
     }
@@ -206,6 +210,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     var confirmReplace by remember { mutableStateOf<Boolean?>(null) }
     val asksToSummarize = call.mustNotLeave && summaryService != SummaryService.LOCAL
     var confirmSending by remember { mutableStateOf<Action?>(null) }
+    var confirmRedo by remember { mutableStateOf<Redo?>(null) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
     val canTranscribe = call.status == CallStatus.RECORDED && file != null
     val transcribing = call.transcriptStatus == StepStatus.QUEUED || call.transcriptStatus == StepStatus.RUNNING
@@ -233,12 +238,19 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                             else confirmReplace = false
                         })
                     }
+                    if (transcribes && !inPhone && canTranscribe && !transcribing && contentLoaded && modelReady) DropdownMenuItem({ Text("Přepsat v telefonu") }, action {
+                        if (phrases.isEmpty()) viewModel.transcribeInPhone() else confirmReplace = true
+                    })
                     if (phrases.isNotEmpty() && !transcribing) {
                         if (transcribes && summarizes && summary != null) DropdownMenuItem({ Text(if (asksToSummarize) Action.SUMMARIZE_PRIVATE.label else "Shrnout znovu") }, action {
-                            if (asksToSummarize) confirmSending = Action.SUMMARIZE_PRIVATE else viewModel.summarize()
+                            if (asksToSummarize) confirmSending = Action.SUMMARIZE_PRIVATE else confirmRedo = Redo.SUMMARIZE
                         })
-                        if (transcribes && canSummarizeInPhone) DropdownMenuItem({ Text("Shrnout v telefonu") }, action { viewModel.summarizeInPhone() })
-                        if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers() })
+                        if (transcribes && canSummarizeInPhone) DropdownMenuItem({ Text("Shrnout v telefonu") }, action {
+                            if (summary == null) viewModel.summarizeInPhone() else confirmRedo = Redo.SUMMARIZE_IN_PHONE
+                        })
+                        if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text("Prohodit mluvčí") }, action {
+                            if (summary != null && summarizes && !asksToSummarize) confirmRedo = Redo.SWAP else viewModel.swapSpeakers()
+                        })
                     }
                     if (file != null && original != null) {
                         DropdownMenuItem({ Text(if (playOriginal) "Přehrávat upravený zvuk" else "Přehrávat původní zvuk") }, action { playOriginal = !playOriginal; listening = Listening.BOTH })
@@ -293,13 +305,9 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 canTranscribe = serviceReady,
                 summaryService = summaryService,
                 mayHear = mayHear,
+                keyRejected = keyRejected,
             )
-            inPhone(
-                localRun, modelReady,
-                onTranscribe = { if (phrases.isEmpty()) viewModel.transcribeInPhone() else confirmReplace = true }
-                    .takeIf { transcribes && !inPhone && canTranscribe && !transcribing },
-                onModels = onOpenModels,
-            )
+            inPhone(localRun)
             summary?.let { summary(it) }
             tasks(tasks, call.who, today, onCalendar = { context.addToCalendar(it, call.who, call.startedAt) }) { id, done -> viewModel.setTaskDone(id, done) }
             if (sides != null && player != null && phrases.isNotEmpty()) item(key = "listening") {
@@ -332,6 +340,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 LevelGraph(levels.orEmpty())
                 Text("Hlasitost po sekundách; šedě jsou tichá místa.", style = MaterialTheme.typography.bodySmall)
                 Text(diagnostics(call))
+                localRun?.takeIf { !it.running }?.let { Text(memoryLines(it).joinToString("\n")) }
             }
         },
         confirmButton = { TextButton({ showInfo = false }) { Text("Zavřít") } },
@@ -346,6 +355,25 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
             },
             "Nahradit", onDismiss = { confirmReplace = null }, danger = false,
         ) { if (trial) viewModel.transcribeInPhone() else viewModel.transcribe() }
+    }
+    confirmRedo?.let { redo ->
+        val paid = if (redo != Redo.SUMMARIZE_IN_PHONE && summaryService == SummaryService.AZURE) " Znovu se zaplatí." else ""
+        ConfirmDialog(
+            if (redo == Redo.SWAP) "Prohodit mluvčí?" else "Nahradit shrnutí?",
+            when (redo) {
+                Redo.SUMMARIZE -> "Nové shrnutí nahradí to současné i s otevřenými úkoly, splněné zůstanou.$paid"
+                Redo.SUMMARIZE_IN_PHONE -> "Shrnutí z telefonu bývá slabší a nahradí to současné i s otevřenými úkoly, splněné zůstanou."
+                Redo.SWAP -> "Shrnutí a otevřené úkoly se podle nových mluvčích vytvoří znovu.$paid"
+            },
+            if (redo == Redo.SWAP) "Prohodit" else "Nahradit", onDismiss = { confirmRedo = null }, danger = false,
+        ) {
+            confirmRedo = null
+            when (redo) {
+                Redo.SUMMARIZE -> viewModel.summarize()
+                Redo.SUMMARIZE_IN_PHONE -> viewModel.summarizeInPhone()
+                Redo.SWAP -> viewModel.swapSpeakers()
+            }
+        }
     }
     confirmSending?.let { action ->
         AlertDialog(

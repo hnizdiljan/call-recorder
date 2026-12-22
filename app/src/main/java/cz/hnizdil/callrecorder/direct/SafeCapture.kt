@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.direct
 import cz.hnizdil.callrecorder.recording.AudioCapture
 import cz.hnizdil.callrecorder.recording.CaptureException
 import cz.hnizdil.callrecorder.recording.CaptureResult
+import cz.hnizdil.callrecorder.recording.SilenceDetector
 import cz.hnizdil.callrecorder.settings.MicMode
 import java.io.File
 import java.nio.file.Files
@@ -16,6 +17,8 @@ class SafeCapture(
     private val microphone: AudioCapture, private val direct: DirectAudio, private val directFile: (File) -> File,
     /** Přímý záznam se nerozběhl. */
     private val onDirectMissing: () -> Unit = {},
+    /** Přímý záznam se rozběhl. */
+    private val onDirectRuns: () -> Unit = {},
     /** Mikrofon teď nahrává úsporně jen jako záloha; když se přímý záznam nerozběhne, spustí se znovu naplno. */
     private val backupOnly: () -> Boolean = { false },
 ) : AudioCapture {
@@ -31,11 +34,11 @@ class SafeCapture(
             null to e
         }
         val directRuns = runCatching { direct.start(directFile(wav)) }.getOrDefault(false)
-        if (!directRuns) runCatching(onDirectMissing)
+        runCatching(if (directRuns) onDirectRuns else onDirectMissing)
         if (!directRuns && failure != null) throw failure
         val used = if (!directRuns && reduced && !backupOnly()) {
             microphone.stop()
-            microphone.start(wav)
+            startAgain(wav)
         } else {
             mode
         }
@@ -44,13 +47,31 @@ class SafeCapture(
         return used.takeUnless { directRuns } ?: MicMode.DIRECT
     }
 
+    /** Mikrofon před chvílí fungoval, první neúspěch proto nesmí stát celou nahrávku. */
+    private fun startAgain(wav: File): MicMode {
+        for (wait in RESTART_WAITS_MS) {
+            try {
+                return microphone.start(wav)
+            } catch (_: CaptureException) {
+                Thread.sleep(wait)
+            }
+        }
+        return microphone.start(wav)
+    }
+
+    /**
+     * Neúplný přímý záznam (useknutý nebo s jednou stranou) je lepší jen tehdy, když mikrofon nahrál výrazně méně:
+     * nerozběhl se, skončil dřív, nebo do něj systém nepustil zvuk.
+     */
+    private fun isWeaker(fromMicrophone: CaptureResult, direct: DirectRecording): Boolean =
+        microphoneMode == null || SilenceDetector.isMostlySilent(fromMicrophone.levels) || fromMicrophone.levels.size < direct.levels.size * 0.9
+
     override fun stop(): CaptureResult {
         val fromMicrophone = microphone.stop()
         val target = wav ?: return fromMicrophone
         wav = null
         val recording = runCatching { direct.stop() }.getOrNull()
-        // Neúplný přímý záznam je pořád lepší než nic, když mikrofon nenahrál.
-        val better = recording != null && (recording.complete || microphoneMode == null || fromMicrophone.levels.isEmpty())
+        val better = recording != null && (recording.complete || isWeaker(fromMicrophone, recording))
         val replaced = better && runCatching {
             Files.move(recording!!.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }.isSuccess
@@ -59,5 +80,9 @@ class SafeCapture(
             return fromMicrophone.copy(micMode = microphoneMode)
         }
         return CaptureResult(recording!!.levels, error = "přímý záznam skončil dřív než hovor".takeIf { recording.cut }, micDetail = "přímý záznam hovoru", direct = true)
+    }
+
+    private companion object {
+        val RESTART_WAITS_MS = longArrayOf(200, 500)
     }
 }

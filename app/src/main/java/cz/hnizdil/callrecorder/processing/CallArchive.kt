@@ -1,14 +1,16 @@
 package cz.hnizdil.callrecorder.processing
 
-import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.SummaryDao
+import cz.hnizdil.callrecorder.data.SummaryEntity
+import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.ftsQuery
 import cz.hnizdil.callrecorder.data.searchWords
+import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.ui.taskLine
 import cz.hnizdil.callrecorder.ui.who
@@ -63,24 +65,32 @@ class CallArchive(
 
     /** Seznam hovorů od nejnovějšího; co se nevejde, jsou nejstarší hovory a najde je už jen hledání slov. */
     private suspend fun index(known: List<CallEntity>): String {
-        val texts = summaries.getAllSummaries().associateBy { it.callId }
-        val tasks = summaries.getAllTasks().groupBy { it.callId }
         return buildString {
-            for (call in known) {
-                val entry = buildString {
-                    append(heading(call))
-                    val summary = texts[call.id]
-                    if (summary == null) append("\nBez shrnutí.") else {
-                        append("\n${summary.title}. ${summary.summary}")
-                        summary.keyPoints.forEach { append("\n- $it") }
-                    }
-                    tasks[call.id].orEmpty().forEach { append("\n- ${if (it.done) "splněný úkol" else "úkol"}: ${taskLine(it, call.who)}") }
-                    append("\n\n")
-                }
-                if (length + entry.length > MAX_INDEX) break
-                append(entry)
+            // Po dávkách: z velkého archivu se vejde jen začátek, zbytek není potřeba číst.
+            for (batch in known.chunked(INDEX_BATCH)) {
+                val ids = batch.map { it.id }
+                if (!addCalls(batch, summaries.getSummaries(ids).associateBy { it.callId }, summaries.getTasks(ids).groupBy { it.callId })) break
             }
         }
+    }
+
+    /** false = další hovory se už nevejdou. */
+    private fun StringBuilder.addCalls(calls: List<CallEntity>, texts: Map<Long, SummaryEntity>, tasks: Map<Long, List<TaskEntity>>): Boolean {
+        for (call in calls) {
+            val entry = buildString {
+                append(heading(call))
+                val summary = texts[call.id]
+                if (summary == null) append("\nBez shrnutí.") else {
+                    append("\n${summary.title}. ${summary.summary}")
+                    summary.keyPoints.forEach { append("\n- $it") }
+                }
+                tasks[call.id].orEmpty().forEach { append("\n- ${if (it.done) "splněný úkol" else "úkol"}: ${taskLine(it, call.who)}") }
+                append("\n\n")
+            }
+            if (length + entry.length > MAX_INDEX) return false
+            append(entry)
+        }
+        return true
     }
 
     private fun transcripts(read: List<CallEntity>, phrases: Map<Long, List<PhraseEntity>>, words: List<String>): String {
@@ -144,6 +154,7 @@ class CallArchive(
         const val MAX_SOURCES = 4
         /** Znaky, ne tokeny; čeština má na token asi tři. */
         const val MAX_INDEX = 60_000
+        const val INDEX_BATCH = 50
         const val MAX_TRANSCRIPTS = 150_000
         val MOMENT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d. M. yyyy H:mm", Locale.forLanguageTag("cs"))
     }

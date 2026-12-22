@@ -159,7 +159,8 @@ class LocalTranscriberTest {
         try {
             transcriber.transcribe(File("a.m4a"), model)
             fail()
-        } catch (e: java.io.IOException) {
+        } catch (e: ServiceException.BadAudio) {
+            // Podle této chyby se zkusí původní zvuk hovoru.
             assertEquals(emptyList<String>(), temp.list()!!.toList())
         }
     }

@@ -1,9 +1,11 @@
 package cz.hnizdil.callrecorder.local
 
 import cz.hnizdil.callrecorder.processing.SpokenWord
+import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.TranscribedPhrase
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,6 +23,8 @@ class LocalTranscriber(
     /** Průběh předchozí strany téhož hovoru; krajní hodnoty paměti platí pro celý hovor. */
     previous: LocalRun? = null,
     private val checkpoints: (File) -> SpeechCheckpoints? = { null },
+    /** Docházející paměť; na konec rozpočítaného úseku se nečeká. */
+    private val onLowMemory: (ServiceException) -> Unit = {},
 ) {
     private val _run = MutableStateFlow(previous)
     val run: StateFlow<LocalRun?> = _run
@@ -36,7 +40,12 @@ class LocalTranscriber(
             decode(audio, temp)
         } catch (e: Throwable) {
             temp.delete()
-            throw e
+            throw when {
+                e !is Exception || e is CancellationException || e is ServiceException -> e
+                tempDir.usableSpace < SPARE_BYTES -> ServiceException.Rejected("Na převod nahrávky není v telefonu dost místa")
+                // Hovor může mít ještě původní zvuk, který přečíst půjde.
+                else -> ServiceException.BadAudio("Nahrávka nejde přečíst")
+            }
         }
         decoded.use { source ->
             val chunks = SpeechChunks.split(source.frameDb())
@@ -75,7 +84,7 @@ class LocalTranscriber(
                 val used = shown((now.own - before.own).coerceAtLeast(0))
                 val free = shown(now.free)
                 _run.update { it?.copy(free = free, lowestFree = minOf(it.lowestFree, free), used = used, mostUsed = maxOf(it.mostUsed, used)) }
-            }) {
+            }, onLow = onLowMemory) {
                 block { chunk -> _run.update { it?.copy(chunk = chunk) } }
             }
         } finally {
@@ -84,6 +93,7 @@ class LocalTranscriber(
     }
 
     companion object {
+        private const val SPARE_BYTES = 20_000_000L
         private const val TEMP = "prepis"
         private const val MS = SpeechChunks.RATE / 1000
 

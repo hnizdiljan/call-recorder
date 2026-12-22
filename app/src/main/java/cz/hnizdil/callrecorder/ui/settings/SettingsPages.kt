@@ -163,7 +163,15 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     val scope = rememberCoroutineScope()
     val store = container.azureStore
     val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
-    fun choose(service: TranscriptService) = scope.launch { store.update { it.copy(transcriptService = service) } }
+    val backup = container.backupStore.settings.collectAsStateWithLifecycle(null).value ?: return
+    // Po přepnutí hned odejdou i hovory, které čekaly na práci v telefonu; za ty se platí, proto se nejdřív zeptat.
+    var switching by remember { mutableStateOf<Switch?>(null) }
+    fun choose(service: TranscriptService) = scope.launch {
+        val waiting = if (settings.transcribesLocally && service != TranscriptService.NONE && service != TranscriptService.LOCAL) container.database.transcriptDao().countWaiting() else 0
+        val change: (AzureSettings) -> AzureSettings = { it.copy(transcriptService = service) }
+        if (waiting == 0) store.update(change)
+        else switching = Switch(if (service == TranscriptService.GEMINI) "Gemini" else "Azure", "Přepis stojí ${transcriptPrice(settings, service)}.", waiting, change)
+    }
     val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
     val localReady = remember(downloads, settings.localModel) { container.modelStore.isReady(settings.localModel) }
     val summaryReady = remember(downloads, settings.summaryModel) { container.modelStore.isReady(settings.summaryModel) }
@@ -173,15 +181,15 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             ServiceOption(
                 "Azure", azureText(settings),
                 selected = settings.activeService == TranscriptService.AZURE, connected = settings.isConfigured,
-                onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
+                onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) }, connectedLabel = keyLabel(settings, TranscriptService.AZURE),
             )
             ServiceOption(
                 "Gemini", geminiText(settings),
                 selected = settings.activeService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
-                onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) },
+                onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) }, connectedLabel = keyLabel(settings, TranscriptService.GEMINI),
             )
             ServiceOption(
-                "V telefonu", "Zdarma a bez internetu, ale méně přesné. ${inPhonePrivacy(settings)}",
+                "V telefonu", "Zdarma a bez internetu, ale méně přesné. ${inPhonePrivacy(settings, backup)}",
                 selected = settings.transcribesLocally, connected = localReady,
                 onSelect = { choose(TranscriptService.LOCAL) }, onConnect = { onOpen(SettingsPage.MODELS) },
                 connectedLabel = "Staženo", connectLabel = "Vybrat model",
@@ -212,12 +220,16 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             }
         }
         SectionTitle("Shrnutí a úkoly připraví")
-        fun summarizeBy(service: SummaryService) = scope.launch { store.update { it.copy(summaryService = service) } }
+        fun summarizeBy(service: SummaryService) = scope.launch {
+            val waiting = if (settings.summarizesInPhone && service == SummaryService.AZURE) container.database.summaryDao().countWaiting() else 0
+            val change: (AzureSettings) -> AzureSettings = { it.copy(summaryService = service) }
+            if (waiting == 0) store.update(change) else switching = Switch("Azure", "Shrnutí stojí $SUMMARY_PRICE.", waiting, change)
+        }
         Column(Modifier.selectableGroup()) {
             ServiceOption(
                 "Azure", summaryText(settings),
                 selected = settings.summaryService == SummaryService.AZURE, connected = settings.isConfigured,
-                onSelect = { summarizeBy(SummaryService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
+                onSelect = { summarizeBy(SummaryService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) }, connectedLabel = keyLabel(settings, TranscriptService.AZURE),
             )
             ServiceOption(
                 "V telefonu", "Zdarma a bez internetu, shrne i soukromé hovory. Trvá několik minut, může něco vynechat nebo splést, důležité si ověřte.",
@@ -237,7 +249,18 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
         OlderCalls(container)
     }
+    switching?.let { s ->
+        ConfirmDialog(
+            "Přepnout na ${s.service}?", "Hned se tam pošlou i čekající hovory (${s.waiting}). ${s.price}", "Přepnout",
+            onDismiss = { switching = null }, danger = false,
+        ) { switching = null; scope.launch { store.update(s.change) } }
+    }
 }
+
+/** Přepnutí na placenou službu, které čeká na potvrzení. */
+private class Switch(val service: String, val price: String, val waiting: Int, val change: (AzureSettings) -> AzureSettings)
+
+private fun keyLabel(settings: AzureSettings, service: TranscriptService) = if (settings.rejectedKey == service) "Klíč neplatí" else "Připojeno"
 
 /** [onConnect] null = volba žádné připojení nepotřebuje. */
 @Composable
@@ -272,12 +295,16 @@ private fun OlderCalls(container: AppContainer) {
     val summarizesInPhone = settings?.summarizesInPhone == true
     val missing by remember(inPhone, summarizes, summarizesInPhone) {
         container.database.summaryDao().observeMissingCount(inPhone, summarizes, summarizesInPhone)
-    }.collectAsStateWithLifecycle(0)
+    }.collectAsStateWithLifecycle(null)
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
-    val calls = counted(missing, "hovor", "hovory", "hovorů")
-    val state = message ?: if (missing == 0) "Všechny hovory jsou zpracované." else "$calls bez přepisu nebo shrnutí"
+    val calls = counted(missing ?: 0, "hovor", "hovory", "hovorů")
+    val state = message ?: when (missing) {
+        null -> "Zjišťuje se, kolik jich je"
+        0 -> "Všechny hovory jsou zpracované."
+        else -> "$calls bez přepisu nebo shrnutí"
+    }
     fun start() {
         busy = true
         scope.launch {
@@ -289,7 +316,7 @@ private fun OlderCalls(container: AppContainer) {
         }
     }
     SettingRow("Doplnit starší hovory", state, trailing = {
-        if (missing > 0) ActionText("Spustit", enabled = !busy) { if (cost != null) confirming = true else start() }
+        if ((missing ?: 0) > 0) ActionText("Spustit", enabled = !busy) { if (cost != null) confirming = true else start() }
     })
     if (confirming && cost != null) ConfirmDialog("Doplnit $calls?", cost, "Doplnit", onDismiss = { confirming = false }, danger = false) { start() }
 }
@@ -355,7 +382,7 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
                 InputChip(
                     selected = false, onClick = {
                         save { it.copy(vocabulary = it.vocabulary - item) }
-                        undo.show("$item je odebrané ze slovníku") { save { it.copy(vocabulary = (it.vocabulary + item).distinct()) } }
+                        undo.show("Odebráno ze slovníku: $item") { save { it.copy(vocabulary = (it.vocabulary + item).distinct()) } }
                     }, label = { Text(item) },
                     modifier = Modifier.semantics(mergeDescendants = true) {},
                     trailingIcon = { Icon(AppIcons.Close, "Odebrat", Modifier.size(18.dp)) },

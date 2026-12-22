@@ -52,14 +52,15 @@ fun ChoiceRow(title: String, explanation: String?, selected: Boolean, onSelect: 
     }
 }
 
-/** Co se má dít s hovory jednoho člověka. */
+/** Co se má dít s hovory jednoho člověka. [ruleOf] = pravidlo platí přes tento jiný kontakt se stejným číslem. */
 @Composable
-fun RuleDialog(who: String, current: PrivacyRule?, onDismiss: () -> Unit, onChoose: (PrivacyRule?) -> Unit) {
+fun RuleDialog(who: String, current: PrivacyRule?, ruleOf: String?, onDismiss: () -> Unit, onChoose: (PrivacyRule?) -> Unit) {
     var releasing by rememberSaveable { mutableStateOf(false) }
     // Zrušení soukromí pustí ven i dosavadní hovory, jedno omylem klepnuté políčko na to nestačí.
     if (releasing) return ConfirmDialog(
         "Zrušit soukromí?",
-        "I dosavadní hovory se budou moct přepisovat, shrnovat a zálohovat ve službách, které používáte.",
+        "I dosavadní hovory se budou moct přepisovat a shrnovat ve službách, které používáte. Se zapnutou zálohou se hned uloží i do cloudu." +
+            ruleOf?.let { " Zruší se i u kontaktu $it, který má stejné číslo." }.orEmpty(),
         "Zrušit soukromí", onDismiss = { releasing = false },
     ) { onChoose(null) }
     AlertDialog(

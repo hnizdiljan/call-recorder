@@ -165,6 +165,53 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(id), summarized)
     }
 
+    /** Hovory nahrané, než se model nebo jeho knihovna stáhne, se po stažení přepíšou samy. */
+    @Test
+    fun callRecordedBeforeModelIsReadyWaits() = runTest {
+        useLocal()
+        modelReady = false
+        val id = insertCall()
+        processor.startAfterRecording(id)
+        assertEquals(StepStatus.QUEUED, call(id).transcriptStatus)
+        assertTrue(queuedLocally.isEmpty())
+        modelReady = true
+        processor.reroute()
+        assertEquals(listOf(id), queuedLocally)
+    }
+
+    /** Dlouhý hovor jde i s Gemini do Azure, neplatný klíč ke Gemini se ho netýká. */
+    @Test
+    fun badGeminiKeyLeavesCallsForAzure() = runTest {
+        azure.update { it.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "g") }
+        val short = insertCall(duration = 60); val long = insertCall(duration = 3_600); val trial = insertCall(duration = 60)
+        listOf(short, long).forEach { transcripts.setStatus(it, StepStatus.QUEUED, null) }
+        processor.requestInPhone(trial)
+        answer = { throw ServiceException.BadKey("Klíč ke Gemini neplatí") }
+        processor.run(short)
+        assertEquals(StepStatus.FAILED, call(short).transcriptStatus)
+        assertEquals(StepStatus.QUEUED, call(long).transcriptStatus)
+        assertEquals("ruční pokus v telefonu klíč nepotřebuje", StepStatus.QUEUED, call(trial).transcriptStatus)
+        assertEquals(TranscriptService.GEMINI, azure.current().rejectedKey)
+        answer = { listOf(TranscribedPhrase(0, 0, 500, "Haló?")) }
+        assertEquals(Outcome.DONE, again(short))
+        assertNull("klíč zase platí", azure.current().rejectedKey)
+    }
+
+    /** Systém zastavil úlohu mezi uložením přepisu a tím, co na něj navazuje. */
+    @Test
+    fun repeatedJobFinishesWhatFollowsTheTranscript() = runTest {
+        val id = insertCall()
+        summaryError = IllegalStateException("zastaveno")
+        processor.run(id)
+        assertTrue(summarized.isEmpty())
+        summaryError = null
+        processor.run(id)
+        assertEquals(listOf(id), summarized)
+        processor.giveUp(id)
+        assertEquals("hotový přepis se nezmění na chybu", StepStatus.DONE, call(id).transcriptStatus)
+        assertTrue(failures.isEmpty())
+    }
+
     /** Jeden neplatný klíč = jedno upozornění, ne jedno za každý čekající hovor. */
     @Test
     fun badKeyStopsTheWholeQueue() = runTest {
@@ -295,7 +342,7 @@ class TranscriptionProcessorTest {
         assertEquals(Outcome.FAILED, processor.run(id))
         assertEquals("Nahrávka chybí", call(id).transcriptError)
         azure.update { AzureSettings() }
-        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Outcome.FAILED, again(id))
         assertEquals("Chybí připojení k Azure", call(id).transcriptError)
         assertTrue(sentFiles.isEmpty())
     }

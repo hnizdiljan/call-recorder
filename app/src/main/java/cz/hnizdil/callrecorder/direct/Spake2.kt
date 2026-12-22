@@ -126,8 +126,6 @@ internal object Ed25519 {
         return Point(x, y, BigInteger.ONE, (x * y).mod(P))
     }
 
-    /** Ověří, že 32bajtový skalár (little-endian) je kanonický (0 <= s < ORDER). */
-
     /** 64 bajtů zmenšených na číslo menší než řád. */
     fun scalar(bytes: ByteArray): BigInteger = number(bytes).mod(ORDER)
 

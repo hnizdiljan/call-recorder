@@ -25,17 +25,13 @@ fun memoryLines(run: LocalRun): List<String> = if (run.running) {
     listOf("Přepis v telefonu zabral nejvíc ${gigabytes(run.mostUsed)} paměti, volné zbylo nejméně ${gigabytes(run.lowestFree)}.")
 }
 
-/** Pokusný přepis v telefonu; [onTranscribe] null = teď nejde spustit, ukáže se jen paměť. */
-fun LazyListScope.inPhone(run: LocalRun?, modelReady: Boolean, onTranscribe: (() -> Unit)?, onModels: () -> Unit) {
-    if (run == null && onTranscribe == null) return
+/** Průběh přepisu v telefonu; po dokončení jsou údaje v okně „O nahrávce“. */
+fun LazyListScope.inPhone(run: LocalRun?) {
+    if (run?.running != true) return
     item(key = "in-phone") {
         Column(Modifier.padding(horizontal = EDGE, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            run?.let(::memoryLines)?.forEach {
+            memoryLines(run).forEach {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            onTranscribe?.let { transcribe ->
-                if (modelReady) OutlinedButton(transcribe) { Text("Přepsat v telefonu (pokus)") }
-                else OutlinedButton(onModels) { Text("Stáhnout model pro přepis v telefonu (pokus)") }
             }
         }
     }

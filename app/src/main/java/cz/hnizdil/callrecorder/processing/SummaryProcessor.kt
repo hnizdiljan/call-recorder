@@ -16,6 +16,7 @@ import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SummaryService
+import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.who
 import java.text.Normalizer
 import java.time.Instant
@@ -75,6 +76,8 @@ class SummaryProcessor(
     private val isTrial: suspend (Long) -> Boolean = { false },
     /** Hovor už má naplánované nebo běžící shrnutí (v jakékoli frontě). */
     private val hasWork: suspend (Long) -> Boolean = { false },
+    /** Výsledek je uložený, rozpracovaný text z telefonu už není potřeba. */
+    private val forgetProgress: (Long) -> Unit = {},
 ) : CallStep {
     private fun queueFor(settings: AzureSettings) = when {
         !settings.summarizesInPhone -> scheduler
@@ -107,7 +110,8 @@ class SummaryProcessor(
     /** Naplánuje hovor zařazený ke shrnutí; co čeká na model, pustí [reroute] po jeho stažení. */
     suspend fun enqueue(callId: Long, restart: Boolean) {
         val settings = azure.current()
-        if (!waitsForModel(settings)) queueFor(settings).enqueue(callId, restart)
+        // Přepis se mezitím zálohuje sám, shrnutí se doplní.
+        if (waitsForModel(settings)) backUp(callId) else queueFor(settings).enqueue(callId, restart)
     }
 
     /** Shrne jeden hovor v telefonu, i když se jinak shrnuje jinde. Souhlas s odesláním nepotřebuje ani nedává. */
@@ -179,7 +183,9 @@ class SummaryProcessor(
     private suspend fun attempt(callId: Long, inPhone: Boolean): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
         // Zopakovaná úloha, které systém nestihl zapsat výsledek; hotové shrnutí se nesmí platit podruhé.
-        if (call.summaryStatus == StepStatus.DONE) return Outcome.DONE
+        if (call.summaryStatus == StepStatus.DONE) return Outcome.DONE.also { forgetProgress(callId); backUp(callId) }
+        // Klíč mezitím odmítla služba u jiného hovoru; nový pokus by dopadl stejně.
+        if (call.summaryStatus == StepStatus.FAILED) return Outcome.FAILED
         return try {
             val settings = azure.current().let { if (inPhone) it.copy(summaryService = SummaryService.LOCAL) else it }
             if (forbidden(call, settings) || !inPhone && !settings.transcribes || settings.summaryService == SummaryService.NONE) {
@@ -187,7 +193,7 @@ class SummaryProcessor(
                 backUp(callId)
                 return Outcome.DONE
             }
-            if (waitsForModel(settings)) return Outcome.DONE.also { summaries.setStatus(callId, StepStatus.QUEUED, null) }
+            if (waitsForModel(settings)) return Outcome.DONE.also { summaries.setStatus(callId, StepStatus.QUEUED, null); backUp(callId) }
             if (!settings.summarizesInPhone && !settings.isConfigured) {
                 // Přepis v telefonu jde i bez Azure, jen shrnutí pak není.
                 if (!settings.transcribesLocally) return fail(callId, "Chybí připojení k Azure")
@@ -212,6 +218,7 @@ class SummaryProcessor(
                 vocabulary = settings.vocabulary,
             )
             save(call, phrases, (if (settings.summarizesInPhone) local else summarizer).summarize(request, settings))
+            if (!settings.summarizesInPhone && settings.rejectedKey == TranscriptService.AZURE) azure.update { it.copy(rejectedKey = null) }
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { summaries.requeue(callId) }
@@ -220,9 +227,11 @@ class SummaryProcessor(
             summaries.setStatus(callId, StepStatus.QUEUED, e.message)
             Outcome.RETRY
         } catch (e: ServiceException.BadKey) {
-            // Souběžný hovor už stejnou chybu ohlásil.
-            if (calls.getById(callId)?.summaryStatus != StepStatus.FAILED) fail(callId, e.message!!)
+            // Souběžný hovor už stejnou chybu ohlásil. Nejdřív všechny, ať je záloha spuštěná za tímto hovorem vezme taky.
+            val first = calls.getById(callId)?.summaryStatus != StepStatus.FAILED
             summaries.failAll(e.message!!)
+            azure.update { it.copy(rejectedKey = TranscriptService.AZURE) }
+            if (first) fail(callId, e.message!!)
             Outcome.FAILED
         } catch (e: ServiceException) {
             fail(callId, e.message!!)
@@ -234,14 +243,15 @@ class SummaryProcessor(
 
     override suspend fun giveUp(callId: Long) {
         val call = calls.getById(callId)
-        if (call != null) fail(callId, call.summaryError ?: "Shrnutí se nepodařilo dokončit")
+        // Systém mohl poslední pokus zastavit až po uložení výsledku.
+        if (call != null && call.summaryStatus != StepStatus.DONE) fail(callId, call.summaryError ?: "Shrnutí se nepodařilo dokončit")
         startNext()
     }
 
     private suspend fun save(call: CallEntity, phrases: List<PhraseEntity>, result: CallSummary) {
         val first = !summaries.hasSummary(call.id)
         val title = result.title.ifBlank { "Hovor" }
-        val corrections = result.corrections.mapNotNull { c ->
+        val corrections = result.corrections?.mapNotNull { c ->
             val phrase = phrases.getOrNull(c.index) ?: return@mapNotNull null
             when {
                 c.uncertain -> PhraseCorrection(phrase.id, null, true)
@@ -255,7 +265,14 @@ class SummaryProcessor(
             result.tasks.map { TaskEntity(callId = call.id, text = it.text, owner = it.owner, due = it.due, time = it.time) },
             corrections,
         )
-        if (!saved) return
+        forgetProgress(call.id)
+        if (!saved) {
+            // Mezitím se prohodili mluvčí nebo změnil přepis. Nové shrnutí si řeklo samo, jinak platí dosavadní.
+            if (calls.getById(call.id)?.summaryStatus == StepStatus.RUNNING) {
+                summaries.setStatus(call.id, if (first) StepStatus.NONE else StepStatus.DONE, null)
+            }
+            return
+        }
         backUp(call.id)
         if (!first) {
             notifier.clear(call.id)

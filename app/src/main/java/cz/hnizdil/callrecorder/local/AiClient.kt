@@ -14,6 +14,8 @@ import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -37,7 +39,11 @@ class AiCall(val id: Long) : AbstractCoroutineContextElement(Key) {
  * Přepis a shrnutí modelem v telefonu. Výpočet běží v procesu [AiService], vždy jen jeden: dva načtené modely by zabraly
  * dvojnásobek paměti. Během telefonování se zastaví a po hovoru naváže na hotové úseky.
  */
-class AiClient(private val context: Context) {
+class AiClient(
+    private val context: Context,
+    /** Smazaný hovor po sobě nesmí nechat rozpracovaný text. */
+    private val exists: suspend (Long) -> Boolean = { true },
+) {
     private val oneModel = Mutex()
     private val _run = MutableStateFlow<LocalRun?>(null)
     /** Probíhající nebo poslední přepis; null, dokud od startu aplikace žádný nebyl. */
@@ -57,6 +63,17 @@ class AiClient(private val context: Context) {
         Json.decodeFromString(invoke { AiInput(callId(), settings.summaryModel, request = request) })
     }
 
+    /** Po pádu aplikace uprostřed výpočtu zůstane na disku zadání s přepisem a převedený zvuk. */
+    suspend fun cleanUp() = withContext(Dispatchers.IO) {
+        if (!oneModel.tryLock()) return@withContext
+        try {
+            context.aiTransfers().deleteRecursively()
+            context.aiSound().deleteRecursively()
+        } finally {
+            oneModel.unlock()
+        }
+    }
+
     private suspend fun callId() = requireNotNull(currentCoroutineContext()[AiCall]).id
 
     private suspend fun invoke(input: suspend () -> AiInput): String = withContext(Dispatchers.IO) {
@@ -65,14 +82,20 @@ class AiClient(private val context: Context) {
             val token = UUID.randomUUID().toString()
             val dir = context.aiTransfer(token)
             // Běží vždy jen jeden výpočet; co tu je, zůstalo po pádu.
-            dir.parentFile?.listFiles()?.forEach { it.deleteRecursively() }
+            context.aiTransfers().deleteRecursively()
             check(dir.mkdirs())
+            val task = input()
             try {
-                File(dir, "input").writeText(Json.encodeToString(input()))
+                File(dir, "input").writeText(Json.encodeToString(task))
                 while (!runUntilCall(token)) callActive.first { !it }
                 File(dir, "output").readText()
             } finally {
                 dir.deleteRecursively()
+                // Ukončený proces po sobě převedený zvuk neuklidí.
+                context.aiSound().deleteRecursively()
+                withContext(NonCancellable) {
+                    if (!exists(task.callId)) File(aiProgress(context), "${task.callId}").deleteRecursively()
+                }
             }
         }
     }
@@ -90,6 +113,7 @@ class AiClient(private val context: Context) {
                 else result.completeExceptionally((Failure.entries.firstOrNull { it.name == kind } ?: Failure.REJECTED).toException(error))
             }
         }
+        val gone = CompletableDeferred<Unit>()
         val connection = object : ServiceConnection {
             @Volatile var remote: IAiService? = null
 
@@ -104,6 +128,7 @@ class AiClient(private val context: Context) {
             override fun onNullBinding(name: ComponentName) = interrupted()
 
             private fun interrupted() {
+                gone.complete(Unit)
                 result.completeExceptionally(ServiceException.Temporary("Systém zpracování v telefonu přerušil"))
             }
         }
@@ -121,13 +146,19 @@ class AiClient(private val context: Context) {
             call.cancel()
             if (!result.isCompleted) {
                 result.cancel()
-                runCatching { connection.remote?.cancel(token) }
+                val remote = connection.remote
+                // Proces s modelem skončí; dokud neskončí, zapisoval by dál a další výpočet by se připojil k umírajícímu.
+                if (remote != null && runCatching { remote.cancel(token) }.isSuccess) {
+                    withContext(NonCancellable) { withTimeoutOrNull(STOP_WAIT_MS) { gone.await() } }
+                }
             }
             context.unbindService(connection)
         }
     }
 
     companion object {
+        private const val STOP_WAIT_MS = 3_000L
+
         /** Právě se telefonuje. Výpočet by bral výkon nahrávání, proto počká. */
         val callActive = MutableStateFlow(false)
     }

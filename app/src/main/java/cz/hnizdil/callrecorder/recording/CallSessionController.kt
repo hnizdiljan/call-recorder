@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.recording
 
+import android.util.Log
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
@@ -14,6 +15,7 @@ import cz.hnizdil.callrecorder.ui.safeErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -151,6 +153,16 @@ class CallSessionController(
             .forEach { finalizer.enqueue(it.id) }
     }
 
+    private suspend fun optional(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("CallRecorder", "Údaj k nahrávce se neuložil: ${e.javaClass.simpleName}")
+        }
+    }
+
     private suspend fun startRecording() {
         val s = settings.current()
         if (!s.enabled) return
@@ -169,9 +181,9 @@ class CallSessionController(
         val id = dao.insert(row)
         // Hovor z aplikace ohlásila už při vyzvánění; starší upozornění patří jinému hovoru.
         // Než ho aplikace potvrdí, mohl i ten čerstvý odmítnutý hovor patřit někomu jinému.
-        pendingApp?.takeIf { (_, at) -> startedAt - at <= APP_CALL_MS }?.let { (call, _) ->
-            withApp(row.copy(id = id), call)?.let { dao.update(it.withAlsoCalled(UNCONFIRMED)) }
-        }
+        val app = pendingApp?.takeIf { (_, at) -> startedAt - at <= APP_CALL_MS }?.first
+        // Doplňující údaje nesmí nahrávání zastavit; jméno aplikace se zapíše i s dalším upozorněním.
+        if (app != null) optional { withApp(row.copy(id = id), app)?.let { dao.update(it.withAlsoCalled(UNCONFIRMED)) } }
         pendingApp = null
         notifier.showRecording(id)
         val usedMic = try {
@@ -188,7 +200,7 @@ class CallSessionController(
         }
         currentCallId = id
         // Přímý záznam se potvrdí až po hovoru; kdyby aplikace spadla, zůstane nahrávka z mikrofonu.
-        dao.getById(id)?.let { dao.update(it.copy(micMode = usedMic.takeUnless { mic -> mic == MicMode.DIRECT } ?: MicMode.STEREO)) }
+        optional { dao.getById(id)?.let { dao.update(it.copy(micMode = usedMic.takeUnless { mic -> mic == MicMode.DIRECT } ?: MicMode.STEREO)) } }
         headsetUsed = false
         // Přímý záznam slyší druhou stranu všude stejně; hlasitost, sluchátka ani reproduktor nehrají roli.
         val direct = usedMic == MicMode.DIRECT
@@ -226,7 +238,7 @@ class CallSessionController(
         runCatching { inCallAudio.stop() }
         val endedAt = clock()
         val interruption = result.error?.let { "Nahrávání se přerušilo: $it" }
-        dao.getById(id)?.let {
+        suspend fun save() = dao.getById(id)?.let {
             dao.update(
                 it.copy(
                     endedAt = endedAt,
@@ -240,6 +252,15 @@ class CallSessionController(
                 ),
             )
         }
+        // Bez zápisu by se nevědělo, co v nahrávce je; záznam už skončil, chvilkovou chybu databáze jde počkat.
+        try {
+            save()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            delay(SAVE_RETRY_MS)
+            save()
+        }
         currentCallId = null
         notifier.hideRecording()
         interruption?.let { notifier.showFailure(it, saved = true) }
@@ -247,6 +268,7 @@ class CallSessionController(
     }
 
     companion object {
+        private const val SAVE_RETRY_MS = 500L
         const val STATE_IDLE = 0
         const val STATE_OFFHOOK = 2
         /** Vyzvánění trvá nejvýš minutu, s rezervou. */

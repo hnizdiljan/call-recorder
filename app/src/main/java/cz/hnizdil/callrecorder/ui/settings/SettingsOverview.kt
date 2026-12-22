@@ -30,6 +30,8 @@ fun settingsProblems(
     Problem("Přímý záznam je potřeba jednou spustit znovu", SettingsPage.DIRECT).takeIf { directKeyExposed && !directStopped },
     Problem("Přepis nemá připojení k Azure", SettingsPage.PROCESSING)
         .takeIf { azure.transcribes && !azure.transcribesLocally && azure.autoTranscribe && !azure.isConfigured },
+    Problem("Klíč k Azure neplatí", SettingsPage.AZURE).takeIf { azure.transcribes && azure.isConfigured && azure.rejectedKey == TranscriptService.AZURE },
+    Problem("Klíč ke Gemini neplatí", SettingsPage.GEMINI).takeIf { azure.transcriptService == TranscriptService.GEMINI && azure.rejectedKey == TranscriptService.GEMINI },
     Problem("Model pro přepis v telefonu není stažený", SettingsPage.MODELS).takeIf { azure.transcribesLocally && !localReady },
     Problem("Model pro shrnutí v telefonu není stažený", SettingsPage.SUMMARY_MODELS).takeIf { azure.transcribes && azure.summarizesInPhone && !summaryReady },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
@@ -61,7 +63,7 @@ fun processingLine(s: AzureSettings, localReady: Boolean = false): String {
 private fun azurePrice(s: AzureSettings) =
     "asi 0,10 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,20 USD" else ""
 
-private const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
+const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
 
 private fun geminiPrice(s: AzureSettings) =
     "asi 0,19 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,38 USD" else ""
@@ -73,18 +75,31 @@ fun geminiText(s: AzureSettings): String = geminiPrice(s).replaceFirstChar(Char:
 /** Volba Azure: cena a kam nahrávky jdou. */
 fun azureText(s: AzureSettings): String = azurePrice(s).replaceFirstChar(Char::uppercase) + ". Nahrávky se posílají do vašeho účtu Azure."
 
-/** Kam jdou data při přepisu v telefonu; když shrnuje Azure, odchází z něj aspoň text. */
-fun inPhonePrivacy(s: AzureSettings): String =
-    if (s.isConfigured && s.summaryService == SummaryService.AZURE) "Nahrávky telefon neopustí, text přepisu se kvůli shrnutí pošle do Azure." else "Nahrávky telefon neopustí."
+/** Kolik stojí přepis službou [service]. */
+fun transcriptPrice(s: AzureSettings, service: TranscriptService): String = if (service == TranscriptService.GEMINI) geminiPrice(s) else azurePrice(s)
+
+/** Kam jdou data při přepisu v telefonu; když shrnuje Azure, odchází z něj aspoň text, a záloha odesílá i nahrávky. */
+fun inPhonePrivacy(s: AzureSettings, backup: BackupSettings): String {
+    val summary = if (s.isConfigured && s.summaryService == SummaryService.AZURE) ", text přepisu se kvůli shrnutí pošle do Azure" else ""
+    return if (backup.enabled) "Nahrávky se kvůli přepisu nikam neposílají$summary. Záloha je ale ukládá na ${backup.service}." else "Nahrávky telefon neopustí$summary."
+}
+
+/** Kam jde text hovoru při shrnutí v telefonu. */
+fun inPhoneSummaryPrivacy(backup: BackupSettings): String =
+    if (backup.enabled && backup.includeText) "Text hovoru se kvůli shrnutí nikam neposílá, záloha ho ale ukládá na ${backup.service}." else "Text hovoru telefon neopustí."
 
 /** Volba Azure pro shrnutí: model, cena a kam text jde. */
 fun summaryText(s: AzureSettings): String = when {
-    s.isConfigured -> "${s.deployment}, $SUMMARY_PRICE".replaceFirstChar(Char::uppercase) + ". Text přepisu se posílá do vašeho účtu Azure."
+    // Cenu jiného modelu aplikace nezná.
+    s.isConfigured && s.deployment != AzureSettings().deployment -> "Model ${s.deployment}. Text přepisu se posílá do vašeho účtu Azure."
+    s.isConfigured -> "Model ${s.deployment}, $SUMMARY_PRICE. Text přepisu se posílá do vašeho účtu Azure."
     else -> "${SUMMARY_PRICE.replaceFirstChar(Char::uppercase)}. Text přepisu se posílá do vašeho účtu Azure."
 }
 
 /** Kdy budou doplněné hovory hotové. */
 fun olderCallsWhen(s: AzureSettings): String = when {
+    !s.transcribesLocally && s.summarizesInPhone ->
+        "Přepisy budou za několik minut, shrnutí " + if (s.inPhoneWhenCharging) "se připraví, až bude telefon nabíjet." else "se připraví postupně v telefonu."
     !s.transcribesLocally -> "Během několika minut budou hotové."
     s.inPhoneWhenCharging -> "Přepíšou se, až bude telefon nabíjet."
     else -> "Přepíšou se postupně."

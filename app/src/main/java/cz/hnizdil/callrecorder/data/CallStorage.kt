@@ -46,8 +46,18 @@ class CallStorage(
 
     fun wavFor(derived: File): File = File(derived.parentFile, derived.nameWithoutExtension + ".wav")
 
+    /** Rozpracovaný text hovoru; po uložení výsledku by byl jen druhou čitelnou kopií. */
+    fun forgetProgress(callId: Long, step: String? = null) {
+        val dir = progress?.resolve("$callId") ?: return
+        (if (step == null) dir else File(dir, step)).deleteRecursively()
+        if (dir.list()?.isEmpty() == true) dir.delete()
+    }
+
+    /** Hovory, které mají rozpracovaný text. */
+    fun callsInProgress(): List<Long> = progress?.list().orEmpty().mapNotNull(String::toLongOrNull)
+
     fun deleteFiles(call: CallEntity) {
-        progress?.resolve("${call.id}")?.deleteRecursively()
+        forgetProgress(call.id)
         val wav = call.wavPath?.let(::File)
         // Během zpracování zná řádek jen WAV, odvozené soubory ale už mohou existovat.
         val outputs = wav?.let { listOf(m4aFor(it), flacFor(it), directFor(it)) }.orEmpty()

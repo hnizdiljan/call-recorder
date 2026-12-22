@@ -47,6 +47,8 @@ data class AzureSettings(
     val summaryService: SummaryService = SummaryService.AZURE,
     /** Model pro shrnutí v telefonu (id z LocalModels). */
     val summaryModel: String = "",
+    /** Služba, která naposledy odmítla klíč; null = o žádném problému se neví. */
+    val rejectedKey: TranscriptService? = null,
 ) {
     /** Bez Azure to nejde ani s Gemini: přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
@@ -114,6 +116,13 @@ class DataStoreAzureSettingsStore(
             val old = prefs.toSettings()
             val next = transform(old)
             prefs[ENDPOINT] = next.endpoint
+            // Nový klíč ještě nikdo neodmítl.
+            val changed = when (next.rejectedKey) {
+                TranscriptService.AZURE -> next.key != old.key || next.endpoint != old.endpoint
+                TranscriptService.GEMINI -> next.geminiKey != old.geminiKey
+                else -> true
+            }
+            prefs[REJECTED_KEY] = next.rejectedKey?.takeUnless { changed }?.name.orEmpty()
             if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key, AAD_KEY)
             if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey, AAD_GEMINI_KEY)
             prefs[SERVICE] = next.transcriptService.name
@@ -145,6 +154,7 @@ class DataStoreAzureSettingsStore(
             whisperAutoLanguage = this[WHISPER_AUTO_LANGUAGE] ?: defaults.whisperAutoLanguage,
             summaryService = SummaryService.entries.firstOrNull { it.name == this[SUMMARY_SERVICE] } ?: defaults.summaryService,
             summaryModel = this[SUMMARY_MODEL] ?: defaults.summaryModel,
+            rejectedKey = TranscriptService.entries.firstOrNull { it.name == this[REJECTED_KEY] },
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
@@ -184,6 +194,7 @@ class DataStoreAzureSettingsStore(
         val WHISPER_AUTO_LANGUAGE = booleanPreferencesKey("whisper_auto_language")
         val SUMMARY_SERVICE = stringPreferencesKey("summary_service")
         val SUMMARY_MODEL = stringPreferencesKey("summary_model")
+        val REJECTED_KEY = stringPreferencesKey("rejected_key")
         val IN_PHONE_WHEN_CHARGING = booleanPreferencesKey("in_phone_when_charging")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")

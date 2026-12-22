@@ -9,6 +9,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.local.AiService
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.isPlayable
@@ -82,8 +83,10 @@ class TranscriptionProcessor(
         try {
             val settings = azure.current()
             if (!settings.transcribes) return dropOriginal(call)
-            if (!settings.autoTranscribe || !canRun(settings)) return
-            if (transcripts.claimForAuto(callId, inPhone = settings.transcribesLocally) == 1) queueFor(settings).enqueue(callId, restart = false)
+            val ready = canRun(settings)
+            // Na model hovor počká ve frontě, pustí ho přeřazení po stažení. Bez připojené služby by nebylo na co čekat.
+            if (!settings.autoTranscribe || !ready && !settings.transcribesLocally) return
+            if (transcripts.claimForAuto(callId, inPhone = settings.transcribesLocally) == 1 && ready) queueFor(settings).enqueue(callId, restart = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -250,7 +253,9 @@ class TranscriptionProcessor(
     private suspend fun attempt(callId: Long, settings: AzureSettings, chosen: AzureSettings): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
         // Systém může zopakovat úlohu, které nestihl zapsat výsledek; hotový přepis se nesmí platit podruhé.
-        if (call.transcriptStatus == StepStatus.DONE) return Outcome.DONE
+        if (call.transcriptStatus == StepStatus.DONE) return Outcome.DONE.also { finishAfter(call) }
+        // Klíč mezitím odmítla služba u jiného hovoru; nový pokus by dopadl stejně.
+        if (call.transcriptStatus == StepStatus.FAILED) return Outcome.FAILED
         return try {
             if (forbidden(call, settings) || !settings.transcribes) return leaveAsIs(callId)
             if (!canRun(settings)) {
@@ -271,13 +276,29 @@ class TranscriptionProcessor(
         } catch (e: ServiceException.BadKey) {
             // Souběžný hovor už stejnou chybu ohlásil.
             if (calls.getById(callId)?.transcriptStatus != StepStatus.FAILED) fail(callId, e.message!!)
-            transcripts.failAll(e.message!!)
+            failSameService(settings, call, e.message!!)
+            azure.update { it.copy(rejectedKey = settings.recipient(call)) }
             Outcome.FAILED
         } catch (e: ServiceException) {
             fail(callId, e.message!!)
         } catch (e: Exception) {
             // Podrobnosti výjimky by mohly obsahovat části přepisu, stačí její druh.
             fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
+        }
+    }
+
+    /** Systém úlohu zastavil po uložení přepisu, ale před tím, co na něj navazuje. */
+    private suspend fun finishAfter(call: CallEntity) {
+        storage.forgetProgress(call.id, AiService.TRANSCRIPT)
+        if (call.summaryStatus == StepStatus.QUEUED) summaryScheduler.enqueue(call.id, restart = false) else backUp(call.id)
+    }
+
+    /** Ostatní hovory čekající na tutéž službu by dopadly stejně. Dlouhé hovory jdou i s Gemini do Azure. */
+    private suspend fun failSameService(settings: AzureSettings, failed: CallEntity, message: String) {
+        val service = settings.recipient(failed)
+        transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { id ->
+            val call = calls.getById(id) ?: return@forEach
+            if (settings.recipient(call) == service && !isTrial(id)) transcripts.failWaiting(id, message)
         }
     }
 
@@ -297,6 +318,8 @@ class TranscriptionProcessor(
             return fail(call.id, "V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis")
         }
         finishedSides.remove(call.id)
+        // Klíč, který služba dřív odmítla, zase platí.
+        if (settings.rejectedKey != null && settings.rejectedKey == settings.recipient(call)) azure.update { it.copy(rejectedKey = null) }
         val trial = settings.transcribesLocally && !chosen.transcribesLocally
         save(call, audio, heard, keepOriginal = trial, summarize = chosen.canSummarize(localReady) || chosen.summarizesInPhone && !trial, summarizesInPhone = chosen.summarizesInPhone)
         return Outcome.DONE
@@ -304,7 +327,8 @@ class TranscriptionProcessor(
 
     override suspend fun giveUp(callId: Long) {
         val call = calls.getById(callId) ?: return
-        fail(callId, call.transcriptError ?: "Služba pro přepis neodpovídá")
+        // Systém mohl poslední pokus zastavit až po uložení výsledku.
+        if (call.transcriptStatus != StepStatus.DONE) fail(callId, call.transcriptError ?: "Přepis se nepodařilo dokončit")
         startNext()
     }
 
@@ -405,6 +429,7 @@ class TranscriptionProcessor(
                 )
             },
         )
+        storage.forgetProgress(call.id, AiService.TRANSCRIPT.takeIf { saved })
         // Ke shrnutí je hovor zařazený už v databázi; kdyby se úloha nenaplánovala, naváže na něj recover().
         if (saved && phrases.isNotEmpty()) {
             // Soukromý hovor bez souhlasu shrne jen telefon, jinam by shrnutí poslalo jeho text; nabídne se „Přesto shrnout“.

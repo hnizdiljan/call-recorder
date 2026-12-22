@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -26,16 +28,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.ui.calls.CallRow
 import cz.hnizdil.callrecorder.ui.components.AppBar
+import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
+import cz.hnizdil.callrecorder.ui.components.EmptyState
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
 import cz.hnizdil.callrecorder.ui.components.SettingRow
+import cz.hnizdil.callrecorder.ui.components.rememberUndo
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.tasks.TaskRow
 import cz.hnizdil.callrecorder.ui.tasks.addToCalendar
-import cz.hnizdil.callrecorder.ui.components.AppIcons
-import cz.hnizdil.callrecorder.ui.components.EmptyState
-import cz.hnizdil.callrecorder.ui.components.rememberUndo
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
 import cz.hnizdil.callrecorder.ui.tasks.taskDoneText
 
@@ -50,7 +52,7 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
     val undo = rememberUndo()
     Scaffold(topBar = { AppBar(person?.who.orEmpty(), onBack) }, snackbarHost = { SnackbarHost(undo.host) }) { padding ->
         if (missing || person?.sections?.isEmpty() == true) {
-            return@Scaffold EmptyState(AppIcons.Phone, "Žádné hovory", "Hovory s tímto člověkem už v telefonu nejsou.", Modifier.padding(padding))
+            return@Scaffold EmptyState(AppIcons.Phone, "Žádné hovory", "Hovory s tímto člověkem už v telefonu nejsou.", Modifier.padding(padding).verticalScroll(rememberScrollState()))
         }
         val p = person ?: return@Scaffold
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -88,6 +90,6 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                 }
             }
         }
-        if (choosing) RuleDialog(p.who, p.rule, onDismiss = { choosing = false }) { choosing = false; viewModel.setRule(it) }
+        if (choosing) RuleDialog(p.who, p.rule, p.ruleOf, onDismiss = { choosing = false }) { choosing = false; viewModel.setRule(it) }
     }
 }
