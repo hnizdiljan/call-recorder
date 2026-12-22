@@ -7,24 +7,27 @@ import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.data.ContactSuggestion
 import cz.hnizdil.callrecorder.data.PhraseEntity
+import cz.hnizdil.callrecorder.data.RefusedContact
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.recording.FakeCallDao
 import cz.hnizdil.callrecorder.recording.FakeFinalizer
-import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -313,5 +316,35 @@ class CallDetailViewModelTest {
         assertNull("bez shrnutí schválně", progress(transcribed, true, false, summarizes = false, summaryService = SummaryService.NONE))
         val failed = transcribed.copy(summaryStatus = StepStatus.FAILED, summaryError = "Klíč k Azure neplatí")
         assertEquals("stejný klíč by dopadl stejně", Action.SET_UP, progress(failed, true, false, keyRejected = true)?.action)
+    }
+
+    @Test
+    fun contactIsOfferedUntilItIsSavedOrRefused() = runTest {
+        val unknown = call().copy(status = CallStatus.RECORDED, phoneNumber = "+420777123456")
+        val id = db.callDao().insert(unknown)
+        db.contactSuggestionDao().save(ContactSuggestion(id, ContactDetails(name = "Petr Malý")))
+        val settings = kotlinx.coroutines.flow.MutableStateFlow(AzureSettings())
+        val vm = CallDetailViewModel(
+            id, db.callDao(), CallStorage(tmp.root), FakeFinalizer(), transcripts, db.summaryDao(),
+            requestTranscript = { _, _ -> }, requestSummary = { _, _ -> }, clearNotifications = {}, settings = settings, suggestions = db.contactSuggestionDao(),
+        )
+        backgroundScope.launch { vm.offeredContact.collect {} }
+        assertEquals("Petr Malý", vm.offeredContact.first { it != null }!!.name)
+        settings.value = AzureSettings(suggestContacts = false)
+        vm.offeredContact.first { it == null }
+        settings.value = AzureSettings()
+        vm.offeredContact.first { it != null }
+        db.contactSuggestionDao().refuse(RefusedContact("777 123 456"))
+        vm.offeredContact.first { it == null }
+        db.openHelper.writableDatabase.execSQL("DELETE FROM refused_contacts")
+        db.contactSuggestionDao().save(ContactSuggestion(id, ContactDetails(name = "Petr Malý ml.")))
+        db.callDao().setContactName("+420777123456", "Petr Malý")
+        vm.offeredContact.first { it == null }
+    }
+
+    @Test
+    fun contactCardShowsOnlyWhatIsKnown() {
+        assertEquals(listOf("Petr Malý", "topenář, Teplo", "Opravuje kotel."), contactLines(ContactDetails("Petr Malý", "Teplo", "topenář", note = "Opravuje kotel.")))
+        assertEquals(listOf("Teplo"), contactLines(ContactDetails(company = "Teplo")))
     }
 }

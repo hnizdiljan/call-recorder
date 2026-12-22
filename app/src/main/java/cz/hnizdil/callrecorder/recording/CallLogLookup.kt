@@ -3,13 +3,18 @@ package cz.hnizdil.callrecorder.recording
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.provider.CallLog
 import android.provider.ContactsContract
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.sameNumber
 import kotlin.math.abs
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 
 data class CallLogEntry(val number: String?, val type: Int, val date: Long, val durationSec: Int)
 
@@ -129,6 +134,17 @@ class AndroidCallInfoProvider(private val context: Context) : CallInfoProvider {
         val UNKNOWN = CallInfo(null, null, CallDirection.UNKNOWN)
     }
 }
+
+/** Hned jednou a pak při každé změně kontaktů; víc změn najednou splyne. */
+fun contactChanges(context: Context): Flow<Unit> = callbackFlow {
+    val observer = object : ContentObserver(null) {
+        override fun onChange(selfChange: Boolean) { trySend(Unit) }
+    }
+    trySend(Unit)
+    // Bez přístupu ke kontaktům není co sledovat.
+    runCatching { context.contentResolver.registerContentObserver(ContactsContract.AUTHORITY_URI, true, observer) }
+    awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+}.conflate()
 
 /** Jméno z kontaktů; null, když číslo v kontaktech není nebo k nim aplikace nesmí. */
 fun contactName(context: Context, number: String): String? {

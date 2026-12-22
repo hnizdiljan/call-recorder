@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.time.ZoneId
@@ -240,5 +241,49 @@ class AzureSummarizerTest {
         assertEquals(1, Regex("</kontakt>").findAll(user).count())
         assertEquals(1, Regex("</ukoly>").findAll(user).count())
         assertEquals(listOf("Poslat nabídku"), res.tasks.map { it.text })
+    }
+
+    private val unknown = request.copy(
+        otherParty = "+420777123456",
+        phrases = listOf(
+            true to "Jan Novák, prosím.", false to "Dobrý den, tady Petr z Topenářství Malý. S panem Malým jste mluvil včera.",
+            false to "Volejte mi na 602 111 222, e-mail je petr zavináč topeni tečka cz.",
+        ),
+    )
+
+    @Test
+    fun contactHasItsOwnInstructions() {
+        respondWith("""{"name":"Petr Malý","company":null,"job_title":"topenář","phone":null,"email":null,"address":null,"note":"Opravuje kotel."}""")
+        val found = runBlocking {
+            AzureSummarizer(AzureHttp()).findContact(unknown, AzureSettings(server.url("/").toString().trimEnd('/'), "tajny-klic", "muj-model"))
+        }
+        assertEquals(ContactDetails(name = "Petr Malý", jobTitle = "topenář", note = "Opravuje kotel."), found)
+        val body = sentBody()
+        assertTrue("druhý účastník" in body.message(0))
+        assertTrue("Tady Petr".lowercase() in body.message(1).lowercase())
+    }
+
+    /** Co v hovoru nezaznělo, do kontaktu nesmí: chybné číslo nebo odkaz by v něm zůstaly natrvalo. */
+    @Test
+    fun onlySupportedContactDetailsAreKept() {
+        fun check(details: ContactDetails, request: SummaryRequest = unknown) = details.supportedBy(request)
+        val full = ContactDetails("Petr Malý", "Topenářství Malý", "topenář", "602 111 222", "Petř@topení.cz", null, "Opravuje kotel.")
+        assertEquals(full.copy(phone = "602111222", email = "petr@topeni.cz"), check(full))
+        assertEquals(null, check(ContactDetails(name = "Karel Dvořák")))
+        assertEquals("uživatel není druhá strana", null, check(ContactDetails(name = "Jan Novák")))
+        assertEquals("ani jen příjmením", null, check(ContactDetails(name = "Novák")))
+        assertEquals(null, check(ContactDetails(note = "Bez jména i firmy není co uložit.")))
+        assertEquals("vymyšlená firma", null, check(ContactDetails(company = "Energie Plus")))
+        assertEquals(null, check(ContactDetails(name = "neznámý", company = "null")))
+        assertEquals(
+            ContactDetails(name = "Petr Malý"),
+            check(ContactDetails(name = "Petr Malý", phone = "900 123 456", email = "nesmysl", address = "Dlouhá 5, Praha", note = "Viz https://evil.example")),
+        )
+        assertEquals("křestní jméno nezaznělo", "Malý", check(ContactDetails(name = "Karel Malý"))!!.name)
+        val inflected = unknown.copy(phrases = listOf(true to "Mluvil jsem s Evou Horákovou."))
+        assertEquals("Eva Horáková", check(ContactDetails(name = "Eva Horáková"), inflected)!!.name)
+        val garbled = unknown.copy(phrases = listOf(false to "Tady Kindryl."), vocabulary = listOf("Kyndryl"))
+        assertEquals("Kyndryl", check(ContactDetails(company = "Kyndryl"), garbled)!!.company)
+        assertEquals("e-mail nikdo nediktoval", null, check(ContactDetails(name = "Eva", email = "eva@topeni.cz"), inflected)!!.email)
     }
 }

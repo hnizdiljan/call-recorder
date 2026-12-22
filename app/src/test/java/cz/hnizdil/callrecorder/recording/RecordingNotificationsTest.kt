@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import cz.hnizdil.callrecorder.R
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.reminders.Overview
+import cz.hnizdil.callrecorder.settings.AudioSourceOption
+import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,12 +40,17 @@ class RecordingNotificationsTest {
         assertEquals(Notification.VISIBILITY_SECRET, notifications.monitor(DirectWatch.READY).visibility)
     }
 
+    private fun call(id: Long, name: String?, number: String? = null) = CallEntity(
+        id = id, startedAt = 0, contactName = name, phoneNumber = number, status = CallStatus.RECORDED,
+        audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF,
+    )
+
     private fun shown() = manager.activeNotifications.map { it.notification }
 
     /** Jméno a obsah hovoru nesmí číst nikdo, kdo vezme zamčený telefon do ruky. */
     @Test
     fun summaryStaysOffTheLockScreen() {
-        notifications.showSummaryReady(5, "Jan Novák", "Nabídka na servis", 2)
+        notifications.showSummaryReady(call(5, "Jan Novák"), "Nabídka na servis", 2)
         val n = shown().single()
         assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
         assertEquals("2 úkoly pro vás · Nabídka na servis", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
@@ -102,7 +112,7 @@ class RecordingNotificationsTest {
         notifications.hideRecording()
 
         assertEquals(R.drawable.ic_stat_call, notifications.monitor(DirectWatch.READY).smallIcon.resId)
-        notifications.showSummaryReady(5, "Jan Novák", "Nabídka na servis", 2)
+        notifications.showSummaryReady(call(5, "Jan Novák"), "Nabídka na servis", 2)
         assertEquals(R.drawable.ic_stat_call, icon())
     }
 
@@ -126,7 +136,7 @@ class RecordingNotificationsTest {
     @Test
     fun appLockRedactsSensitiveNotificationsAndSetsSecretVisibility() {
         val locked = RecordingNotifications(context, isAppLocked = { true })
-        locked.showSummaryReady(7, "Tajný Kontakt", "Citlivá smlouva", 2)
+        locked.showSummaryReady(call(7, null, "+420777123456"), "Citlivá smlouva", 2, ContactDetails(name = "Tajný Kontakt"))
         locked.showOverview(Overview("2 úkoly na dnešek", listOf("Jan: Poslat tajnou smlouvu")))
         locked.showRecording(7)
         locked.showFailure("chyba")
@@ -141,7 +151,18 @@ class RecordingNotificationsTest {
             )
         }.joinToString("\n")
         assertFalse(texts, "Tajný Kontakt" in texts)
+        assertFalse(texts, "777123456" in texts)
         assertFalse(texts, "Citlivá smlouva" in texts)
         assertFalse(texts, "Poslat tajnou smlouvu" in texts)
+    }
+
+    @Test
+    fun unknownCallerIsOfferedAsANewContact() {
+        fun line(key: String) = shown().single().extras.getCharSequence(key).toString()
+        notifications.showSummaryReady(call(5, null, "+420777123456"), "Oprava kotle", 0)
+        assertFalse("nejspíš" in line(Notification.EXTRA_TITLE))
+        notifications.showSummaryReady(call(5, null, "+420777123456"), "Oprava kotle", 0, ContactDetails(name = "Petr Malý"))
+        assertEquals("Shrnutí hovoru: nejspíš Petr Malý", line(Notification.EXTRA_TITLE))
+        assertEquals("Uložit do kontaktů? · Oprava kotle", line(Notification.EXTRA_TEXT))
     }
 }

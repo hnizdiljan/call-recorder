@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
@@ -44,6 +47,7 @@ import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
+import cz.hnizdil.callrecorder.ui.components.Panel
 import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.formatDuration
 import cz.hnizdil.callrecorder.ui.qualityWarning
@@ -168,6 +172,37 @@ private fun Warning(text: String, modifier: Modifier = Modifier) = Row(modifier,
     Icon(AppIcons.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
     Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 }
+
+/** Návrh nového kontaktu z neznámého čísla; uloží ho až uživatel v kontaktech. */
+fun LazyListScope.contact(details: ContactDetails, onDismiss: () -> Unit, onCreate: () -> Unit) = item(key = "contact") {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(AppIcons.Person, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text("Uložit do kontaktů?", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        }
+        SelectionContainer {
+            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                contactLines(details).forEachIndexed { i, line ->
+                    Text(
+                        line, style = if (i == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                        color = if (i == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onDismiss) { Text("Nenabízet") }
+            TextButton(onCreate) { Text("Vytvořit kontakt") }
+        }
+    }
+}
+
+/** Co se do kontaktu předvyplní, jméno první. */
+internal fun contactLines(details: ContactDetails): List<String> = listOfNotNull(
+    details.title,
+    listOfNotNull(details.jobTitle, details.company.takeIf { details.name != null }).joinToString(", ").ifEmpty { null },
+    details.phone, details.email, details.address, details.note,
+)
 
 fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
     SelectionContainer {

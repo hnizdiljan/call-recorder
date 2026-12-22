@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.local
 
 import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.processing.SummaryRequest
 import cz.hnizdil.callrecorder.processing.SummaryTask
@@ -129,5 +130,15 @@ class GemmaSummaryTest {
         for (answer in listOf("nevím", "}{", """{"title":"a","summary":" "}""")) {
             assertEquals("Model nevrátil platné shrnutí. Zkuste to znovu.", runCatching { summarizeParts(request) { answer } }.exceptionOrNull()?.message)
         }
+    }
+
+    @Test fun contactComesFromTheBeginningAndTheEnd() = runTest {
+        val call = request.copy(userName = "Jan Novák", phrases = listOf(false to "Tady Petr Malý, topenář.", true to "Výplň. ".repeat(900), false to "Pište na petr@x.cz."))
+        var asked = ""
+        val found = askForContact(call) { asked = it; """Zde: {"name":"Petr Malý","job_title":"topenář","phone":602111222}""" }
+        assertEquals(ContactDetails(name = "Petr Malý", jobTitle = "topenář", phone = "602111222"), found)
+        assertTrue("Tady Petr Malý" in asked && "petr@x.cz" in asked && "Jan Novák" in asked)
+        assertTrue("vejde se do modelu", asked.length < 7000)
+        assertNotNull("nečitelná odpověď je chyba, ne „nikdo“", runCatching { askForContact(call) { "nevím" } }.exceptionOrNull())
     }
 }

@@ -7,7 +7,11 @@ import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
+import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.data.PhraseEntity
+import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.data.RefusedContact
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.settings.Account
@@ -16,6 +20,7 @@ import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.ui.who
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -51,11 +56,15 @@ class SummaryProcessorTest {
     private val failures = mutableListOf<String>()
     private val cleared = mutableListOf<Long>()
     private val notifier = object : SummaryNotifier {
-        override fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int) { ready += "$who|$title|$myTasks" }
+        override fun showSummaryReady(call: CallEntity, title: String, myTasks: Int, contact: ContactDetails?) {
+            ready += "${call.who}|$title|$myTasks"
+            suggested = contact
+        }
         override fun clear(callId: Long) { cleared += callId }
         override fun showSummaryFailed(callId: Long, message: String) { failures += message }
     }
 
+    private var suggested: ContactDetails? = null
     private var sent: SummaryRequest? = null
     private val good = CallSummary(
         "Nabídka", "Shrnutí.", listOf("12 000 Kč"),
@@ -63,9 +72,13 @@ class SummaryProcessorTest {
         listOf(SummaryCorrection(0, "Je to bez DPH.", false)),
     )
     private var answer: suspend () -> CallSummary = { good }
+    private val rules = ContactRules(db.contactRuleDao(), calls)
     private val processor = SummaryProcessor(
         calls, transcripts, summaries, azure,
-        summarizer = { request, _ -> sent = request; answer() },
+        summarizer = object : Summarizer {
+            override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary { sent = request; return answer() }
+            override suspend fun findContact(request: SummaryRequest, azure: AzureSettings): ContactDetails { contactAsks++; return contact() }
+        },
         scheduler = { id, restart -> enqueued += id to restart },
         notifier = notifier,
         backUp = { backedUp += it },
@@ -77,7 +90,12 @@ class SummaryProcessorTest {
         trialScheduler = { id, _ -> trials += id },
         isTrial = { it in trials },
         openAi = { request, _ -> sentToOpenAi = request; answer() },
+        contacts = ContactSuggestions(calls, db.contactSuggestionDao(), canLookUp = { contactsAllowed }, nameOf = { phoneBook[it] }, nameCalls = rules::nameCalls),
     )
+    private var contactAsks = 0
+    private var contact: suspend () -> ContactDetails = { ContactDetails(name = "Petr Malý") }
+    private val phoneBook = mutableMapOf<String, String>()
+    private var contactsAllowed = true
     private var sentToOpenAi: SummaryRequest? = null
     private var sentLocally: SummaryRequest? = null
     private var modelReady = true
@@ -623,5 +641,132 @@ class SummaryProcessorTest {
             listOf("Stojí to 12 000 Kč.", "Otevřete https://a.cz prosím.", "Nabídka platí do pátku.", "Zaplatím 12000 Kč."),
             shown(id),
         )
+    }
+
+    private suspend fun insertUnknown(number: String? = "+420777123456", app: String? = null, others: String? = null): Long {
+        val id = calls.insert(
+            CallEntity(
+                startedAt = 1_797_585_300_000, phoneNumber = number, direction = CallDirection.INCOMING, status = CallStatus.RECORDED, app = app, otherCallers = others,
+                audioSource = AudioSourceOption.VOICE_RECOGNITION, speakerMethod = SpeakerMethod.OFF,
+            ),
+        )
+        transcripts.replace(id, phrases(id, listOf("Tady Malý.", "Dobrý den.")))
+        return id
+    }
+
+    private suspend fun suggestion(id: Long) = db.contactSuggestionDao().observe(id).first()?.details
+
+    @Test
+    fun unknownNumberGetsAContactSuggestion() = runTest {
+        val id = insertUnknown()
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals("Malý", suggestion(id)!!.name)
+        assertEquals("Malý", suggested!!.name)
+        assertEquals("shrnutí se ohlásí hned, návrh ho pak doplní", 2, ready.size)
+    }
+
+    /** Dotaz na kontakt stojí peníze a posílá přepis, proto jen tam, kde má smysl. */
+    @Test
+    fun contactIsLookedForOnlyWhereItMakesSense() = runTest {
+        suspend fun wanted(id: Long): Boolean { val before = contactAsks; processor.run(id); return contactAsks > before }
+        assertFalse("známý kontakt", wanted(insertCall()))
+        assertFalse("skryté číslo", wanted(insertUnknown(number = null)))
+        assertFalse("linka", wanted(insertUnknown(number = "1188")))
+        assertFalse("hovor z aplikace", wanted(insertUnknown(app = "com.whatsapp")))
+        assertFalse("v nahrávce je víc lidí", wanted(insertUnknown(others = "Jana")))
+        phoneBook["+420777123456"] = "Petr Malý"
+        assertFalse("číslo mezitím do kontaktů přibylo", wanted(insertUnknown()))
+        phoneBook.clear()
+        contactsAllowed = false
+        assertFalse("bez přístupu ke kontaktům se neví, kdo je neznámý", wanted(insertUnknown()))
+        contactsAllowed = true
+        azure.update { it.copy(suggestContacts = false) }
+        assertFalse("vypnuto v nastavení", wanted(insertUnknown()))
+        azure.update { it.copy(suggestContacts = true) }
+        assertTrue(wanted(insertUnknown()))
+    }
+
+    /** Shrnutí je v té chvíli hotové a zaplacené; dotaz navíc ho nesmí zkazit ani zopakovat. */
+    @Test
+    fun failedContactDoesNotSpoilTheSummary() = runTest {
+        for (error in listOf(ServiceException.Temporary("x"), ServiceException.BadKey("x"), IllegalStateException("x"))) {
+            contact = { throw error }
+            val id = insertUnknown()
+            assertEquals(Outcome.DONE, processor.run(id))
+            assertEquals(StepStatus.DONE, call(id).summaryStatus)
+        }
+        contact = { throw CancellationException() }
+        val id = insertUnknown()
+        assertTrue(runCatching { processor.run(id) }.exceptionOrNull() is CancellationException)
+        assertEquals(StepStatus.DONE, call(id).summaryStatus)
+        assertTrue(failures.isEmpty())
+        assertNull(azure.current().rejectedKey)
+    }
+
+    @Test
+    fun callMadePrivateMeanwhileIsNotSentAgain() = runTest {
+        val id = insertUnknown()
+        answer = { db.contactRuleDao().keepLocal(listOf(id)); good }
+        processor.run(id)
+        assertEquals(0, contactAsks)
+    }
+
+    @Test
+    fun refusedNumberIsNotOfferedAgain() = runTest {
+        val id = insertUnknown()
+        // Odmítnutí přišlo, zatímco se odpovědi čekalo.
+        contact = { db.contactSuggestionDao().refuse(RefusedContact("+420777123456")); ContactDetails(name = "Petr Malý") }
+        processor.run(id)
+        assertNull(suggestion(id))
+        calls.delete(call(id))
+        contactAsks = 0
+        processor.run(insertUnknown(number = "777 123 456"))
+        assertEquals("platí i po smazání hovoru a pro číslo bez předvolby", 0, contactAsks)
+    }
+
+    @Test
+    fun newRunReplacesOrRemovesTheOldSuggestion() = runTest {
+        val id = insertUnknown()
+        processor.run(id)
+        contact = { throw ServiceException.Temporary("x") }
+        again(id)
+        assertEquals("chyba návrh nezruší", "Malý", suggestion(id)!!.name)
+        contact = { ContactDetails() }
+        again(id)
+        assertNull(suggestion(id))
+        contact = { ContactDetails(name = "Petr Malý") }
+        again(id)
+        calls.delete(call(id))
+        assertNull("se smazaným hovorem mizí i návrh", suggestion(id))
+    }
+
+    @Test
+    fun savedContactNamesItsCalls() = runTest {
+        val id = insertUnknown()
+        val inApp = insertUnknown(app = "com.whatsapp")
+        val contacts = ContactSuggestions(calls, db.contactSuggestionDao(), { contactsAllowed }, { phoneBook[it] }, rules::nameCalls)
+        contacts.refreshNames()
+        assertNull(call(id).contactName)
+        phoneBook["+420777123456"] = "Petr Malý"
+        contactsAllowed = false
+        contacts.refreshNames()
+        assertNull(call(id).contactName)
+        contactsAllowed = true
+        contacts.refreshNames()
+        assertEquals("Petr Malý", call(id).contactName)
+        assertFalse(call(id).localOnly)
+        assertNull(call(inApp).contactName)
+    }
+
+    /** Číslo přidané k soukromému kontaktu: starší hovory se pod jeho jménem nesmí odeslat do zálohy. */
+    @Test
+    fun numberOfAPrivateContactMakesItsCallsPrivate() = runTest {
+        rules.set("Petr Malý", listOf("+420602111222"), PrivacyRule.LOCAL_ONLY)
+        val id = insertUnknown()
+        db.openHelper.writableDatabase.execSQL("UPDATE calls SET backupStatus = 'DONE' WHERE id = $id")
+        rules.nameCalls("+420777123456", "Petr Malý")
+        assertEquals("Petr Malý", call(id).contactName)
+        assertTrue(call(id).localOnly)
+        assertEquals(StepStatus.DONE, call(id).backupStatus)
     }
 }

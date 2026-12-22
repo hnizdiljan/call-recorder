@@ -8,6 +8,7 @@ import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.data.StepStatus
@@ -1230,7 +1231,7 @@ class TranscriptionProcessorTest {
             summarizer = { _, _ -> cloudCalled = true; error("nesmí se zavolat") },
             scheduler = { _, _ -> },
             notifier = object : SummaryNotifier {
-                override fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int) = Unit
+                override fun showSummaryReady(call: CallEntity, title: String, myTasks: Int, contact: ContactDetails?) = Unit
                 override fun showSummaryFailed(callId: Long, message: String) = Unit
                 override fun clear(callId: Long) = Unit
             },

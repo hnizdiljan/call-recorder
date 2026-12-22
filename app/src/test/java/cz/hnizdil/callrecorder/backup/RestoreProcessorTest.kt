@@ -337,7 +337,8 @@ class RestoreProcessorTest {
         drive.pageSize = 100
         (95L..99L).forEach { backedUpCall(it) }
         new.restore.start(new.restore.check())
-        drive.intercept = { now += 100_000; null }
+        // Stahuje se ve více vláknech, přičtení se nesmí ztratit.
+        drive.intercept = { synchronized(drive) { now += 100_000 }; null }
         assertEquals(Outcome.DONE, new.restore.run())
         assertEquals(listOf(BackupStart.RESTART, BackupStart.APPEND), enqueued)
         val here = new.calls().size

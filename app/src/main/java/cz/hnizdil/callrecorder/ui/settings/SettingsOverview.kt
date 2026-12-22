@@ -8,6 +8,7 @@ import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.counted
 
 /** Stránky nastavení a jejich adresy v navigaci. */
@@ -67,6 +68,10 @@ private fun azurePrice(s: AzureSettings) =
     "asi 0,10 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,20 USD" else ""
 
 private const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
+
+/** Co návrh kontaktu dělá a že u placené služby něco stojí. */
+fun contactsText(s: AzureSettings) = "U čísla, které nemáte v kontaktech, se z přepisu zjistí jméno, firma a další údaje. Kontakt uložíte až vy." +
+    if (s.summaryService.account != null) " Za každý takový hovor se zaplatí jeden dotaz navíc." else ""
 
 private const val LUNA_PRICE = "méně než 0,01 USD za hodinu hovoru"
 

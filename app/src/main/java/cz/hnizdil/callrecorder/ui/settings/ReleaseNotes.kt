@@ -17,6 +17,7 @@ val RELEASES = listOf(
             "Aplikace je o 22 MB menší. Knihovna pro model v telefonu se stáhne s ním; komu chybí, tomu se doplní přes Wi-Fi.",
             "Nový vzhled Studio: přehrávač s průběhem hlasitosti, iniciály lidí a časy u vět přepisu. Světlý i tmavý podle telefonu.",
             "Nová ikona: sluchátko se zvukovou vlnou místo mikrofonu. V oznámeních má při nahrávání sluchátko navíc bod.",
+            "Když volá neznámé číslo, aplikace zjistí z přepisu jméno, firmu a další údaje a navrhne nový kontakt. Vypnete to v Nastavení, Přepis a shrnutí.",
             "Hovor si označíte záložkou a najdete ho pod štítkem Oblíbené.",
             "Zálohovat a obnovit hovory jde i přes osobní OneDrive. Zálohu po připojení účtu zapnete přepínačem.",
             "Mikrofon nahoře v Hovorech ukazuje, jestli se nahrává, a otevře nastavení, kde nahrávání zapnete nebo vypnete.",

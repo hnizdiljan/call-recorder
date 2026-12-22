@@ -13,6 +13,8 @@ import android.provider.Settings
 import cz.hnizdil.callrecorder.MainActivity
 import cz.hnizdil.callrecorder.R
 import cz.hnizdil.callrecorder.backup.BackupNotifier
+import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.direct.DirectCodeReceiver
 import cz.hnizdil.callrecorder.direct.DirectNotifier
 import cz.hnizdil.callrecorder.processing.SummaryNotifier
@@ -21,6 +23,7 @@ import cz.hnizdil.callrecorder.reminders.Overview
 import cz.hnizdil.callrecorder.reminders.OverviewNotifier
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
+import cz.hnizdil.callrecorder.ui.who
 
 /** Notifikace nahrávání. showRecording/hideRecording potřebují [service] (popředí s mikrofonem). */
 class RecordingNotifications(
@@ -214,14 +217,18 @@ class RecordingNotifications(
         manager.notify(ID_TRANSCRIPT_BASE + callId.toInt(), alert("Shrnutí hovoru se nepodařilo", message, openApp(callId)))
     }
 
-    override fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int) {
+    override fun showSummaryReady(call: CallEntity, title: String, myTasks: Int, contact: ContactDetails?) {
+        val callId = call.id
+        val suggested = contact?.title
+        val who = if (suggested == null) call.who else "nejspíš $suggested"
         val locked = isAppLocked()
         val tasks = if (myTasks > 0) counted(myTasks, "úkol", "úkoly", "úkolů") + " pro vás" else null
         val contentTitle = if (locked) "Shrnutí hovoru je připraveno" else "Shrnutí hovoru: $who"
         val contentText = if (locked) {
             if (myTasks > 0) "Otevřete aplikaci (${counted(myTasks, "úkol", "úkoly", "úkolů")})" else "Otevřete aplikaci pro zobrazení"
         } else {
-            listOfNotNull(tasks, title).joinToString(" · ")
+            // Kontakt se zakládá až v hovoru, kde je vidět, co se do něj uloží.
+            listOfNotNull("Uložit do kontaktů?".takeIf { suggested != null }, tasks, title).joinToString(" · ")
         }
         val notification = Notification.Builder(context, CHANNEL_SUMMARIES)
             .setSmallIcon(R.drawable.ic_stat_call)

@@ -251,6 +251,9 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 selected = settings.summaryService == SummaryService.NONE, onSelect = { summarizeBy(SummaryService.NONE) },
             )
         }
+        if (settings.summaryService != SummaryService.NONE) SwitchRow(
+            "Navrhovat nové kontakty", contactsText(settings), settings.suggestContacts,
+        ) { on -> scope.launch { store.update { it.copy(suggestContacts = on) } } }
         if (settings.transcribesLocally || settings.summarizesInPhone) SwitchRow(
             "V telefonu jen při nabíjení",
             "Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte.",

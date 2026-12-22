@@ -25,6 +25,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
 - Ukáže historii s jedním člověkem, a když vám volá, o čem jste mluvili naposledy.
+- Když volá číslo, které nemáte v kontaktech, zjistí z přepisu jméno, firmu a další údaje a navrhne nový kontakt. Uložíte ho až vy a návrhy jdou vypnout.
 - Hovory se soukromými kontakty nenahrává, nebo je nechá jen v telefonu.
 - Umí se zamykat otiskem a mazat staré nahrávky; přepisy zůstanou.
 - Důležité hovory si označíte záložkou a najdete je pod štítkem Oblíbené.

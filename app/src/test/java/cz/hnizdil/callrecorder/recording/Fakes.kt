@@ -45,6 +45,8 @@ class FakeCallDao : CallDao {
     override fun observeAll(): Flow<List<CallEntity>> = flow.map { rows.values.sortedByDescending { it.startedAt } }
     override suspend fun people() = rows.values.sortedByDescending { it.startedAt }
         .map { CallPerson(it.id, it.startedAt, it.phoneNumber, it.contactName, it.localOnly) }
+    override suspend fun unnamedNumbers() = rows.values.filter { it.contactName == null && it.app == null }.mapNotNull { it.phoneNumber }.distinct()
+    override suspend fun setContactName(number: String, name: String) = Unit
     override fun observeForPerson(anchorId: Long, contactName: String?, hasPhone: Boolean): Flow<List<CallEntity>> = flow.map {
         rows.values.filter { it.id == anchorId || contactName != null && it.contactName == contactName || hasPhone && it.phoneNumber != null }
             .sortedByDescending { it.startedAt }

@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.time.DateTimeException
@@ -67,6 +68,9 @@ data class CallSummary(
 
 fun interface Summarizer {
     suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary
+
+    /** Kdo je na druhé straně, když jeho číslo není v kontaktech; prázdné = z přepisu se to nepozná. */
+    suspend fun findContact(request: SummaryRequest, azure: AzureSettings): ContactDetails = ContactDetails()
 }
 
 /** Shrnutí modelem nasazeným v Azure. */
@@ -96,6 +100,9 @@ open class ChatSummarizer(private val chat: ChatModel, private val errors: ChatE
             corrections = result.corrections.map { SummaryCorrection(it.index, it.text.trim(), it.uncertain) },
         )
     }
+
+    override suspend fun findContact(request: SummaryRequest, azure: AzureSettings): ContactDetails =
+        chat.ask(azure, CONTACT_PROMPT, describe(request.copy(doneTasks = emptyList())), "contact", CONTACT_SCHEMA, errors, ContactDetails.serializer())
 
     private fun describe(request: SummaryRequest) = buildString {
         val direction = when (request.direction) {

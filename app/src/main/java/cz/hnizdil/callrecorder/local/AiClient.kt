@@ -6,17 +6,20 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.RemoteException
+import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.processing.CallSummary
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.Summarizer
+import cz.hnizdil.callrecorder.processing.SummaryRequest
 import cz.hnizdil.callrecorder.processing.Transcriber
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -28,6 +31,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 /** Hovor, na kterém úloha pracuje; podle něj se ukládá a maže rozpracovaný výsledek. */
@@ -59,8 +63,12 @@ class AiClient(
         }
     }
 
-    val summarizer = Summarizer { request, settings ->
-        Json.decodeFromString(invoke { AiInput(callId(), settings.summaryModel, request = request) })
+    val summarizer = object : Summarizer {
+        override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary =
+            Json.decodeFromString(invoke { AiInput(callId(), azure.summaryModel, request = request) })
+
+        override suspend fun findContact(request: SummaryRequest, azure: AzureSettings): ContactDetails =
+            Json.decodeFromString(invoke { AiInput(callId(), azure.summaryModel, request = request, contact = true) })
     }
 
     /** Po pádu aplikace uprostřed výpočtu zůstane na disku zadání s přepisem a převedený zvuk. */

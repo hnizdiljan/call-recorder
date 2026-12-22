@@ -51,6 +51,7 @@ import androidx.navigation.compose.rememberNavController
 import cz.hnizdil.callrecorder.processing.checkConnection
 import cz.hnizdil.callrecorder.processing.checkTranscriber
 import cz.hnizdil.callrecorder.recording.DirectCallService
+import cz.hnizdil.callrecorder.recording.contactChanges
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.ui.AppTheme
 import cz.hnizdil.callrecorder.ui.LockScreen
@@ -87,6 +88,7 @@ import cz.hnizdil.callrecorder.ui.tasks.TasksViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -128,6 +130,16 @@ class MainActivity : ComponentActivity() {
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         val container = (application as CallRecorderApp).container
         loadLock(container)
+        lifecycleScope.launch {
+            // Nově uložený kontakt se do databáze kontaktů zapíše až po návratu do aplikace, proto se změny sledují.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                contactChanges(this@MainActivity).collect {
+                    withContext(Dispatchers.IO) { runCatching { container.contactSuggestions.refreshNames() } }
+                    // Synchronizace kontaktů hlásí změn hodně za sebou.
+                    delay(CONTACTS_PAUSE_MS)
+                }
+            }
+        }
         // Úvodní obrazovka počká na stav zámku, jinak by místo ní problikla prázdná plocha.
         splash.setKeepOnScreenCondition { lockState.value is LockState.Loading }
         if (savedInstanceState == null) {
@@ -249,6 +261,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_CALL_ID = "callId"
+        private const val CONTACTS_PAUSE_MS = 1_000L
         /** Jméno stránky nastavení ([SettingsPage]). */
         const val EXTRA_PAGE = "page"
         /** Otevřít úkoly. */
@@ -337,6 +350,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
                         container.azureStore.settings,
                         container.transcription::requestInPhone, container.summaries::requestInPhone, container.modelStore::isReady, container::cancelWork, container::resumeWork, container.localRun,
+                        container.database.contactSuggestionDao(),
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.

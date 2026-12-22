@@ -29,6 +29,24 @@ class ContactRules(
     private fun ContactRule.concerns(call: CallContact) =
         matches(call.phoneNumber, call.contactName) || alsoCalled(call.otherCallers).any { matches(it, it) }
 
+    /**
+     * Číslo mezitím dostalo jméno v kontaktech; dostanou ho i jeho starší hovory. Když patří soukromému kontaktu, platí
+     * jeho pravidlo i pro ně, a to dřív, než se kvůli jménu zařadí do zálohy.
+     */
+    suspend fun nameCalls(number: String, name: String) = withContext(NonCancellable) {
+        if (ruleFor(number, name) != null) {
+            val local = runCatching { inPhone() }.getOrDefault(InPhone())
+            val theirs = calls.contacts().filter { it.phoneNumber == number && it.contactName == null }.map { it.id }
+            theirs.chunked(MAX_IDS).forEach { dao.keepLocal(it, local.transcripts, local.summaries) }
+        }
+        calls.setContactName(number, name)
+    }
+
+    private companion object {
+        /** SQLite bere jen omezený počet hodnot najednou. */
+        const val MAX_IDS = 500
+    }
+
     /** Zruší soukromí člověka, i když platilo přes jiný kontakt se stejným číslem. */
     suspend fun release(name: String, numbers: List<String>) = withContext(NonCancellable) {
         dao.all().filter { it.concerns(name, numbers) }.map { it.name }.distinct().forEach { set(it, emptyList(), null) }

@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.CallDirection
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.cleanKey
 import java.time.ZonedDateTime
@@ -89,6 +90,9 @@ class LunaSummarizer(http: ServiceHttp, baseUrl: String = "https://api.openai.co
 ) {
     override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary =
         super.summarize(request.copy(otherParty = null, doneTasks = emptyList()), azure)
+
+    override suspend fun findContact(request: SummaryRequest, azure: AzureSettings): ContactDetails =
+        super.findContact(request.copy(otherParty = null), azure)
 
     /** Ověří klíč shrnutím jedné věty; vrací popis problému, nebo null. */
     suspend fun check(settings: AzureSettings): String? = try {

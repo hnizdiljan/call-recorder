@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
+import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.data.PhraseCorrection
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.StepStatus
@@ -17,7 +18,6 @@ import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.account
-import cz.hnizdil.callrecorder.ui.who
 import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
@@ -45,7 +45,8 @@ private const val MIN_PERCENT = 12
 private const val ENOUGH_SENTENCES = 8
 
 interface SummaryNotifier {
-    fun showSummaryReady(callId: Long, who: String, title: String, myTasks: Int)
+    /** [contact] = kdo nejspíš je na neznámém čísle; upozornění pak navrhne kontakt uložit. */
+    fun showSummaryReady(call: CallEntity, title: String, myTasks: Int, contact: ContactDetails? = null)
     fun showSummaryFailed(callId: Long, message: String)
     /** Zruší předchozí hlášení o zpracování hovoru, které už neplatí. */
     fun clear(callId: Long)
@@ -79,6 +80,7 @@ class SummaryProcessor(
     /** Výsledek je uložený, rozpracovaný text z telefonu už není potřeba. */
     private val forgetProgress: (Long) -> Unit = {},
     private val openAi: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected("Shrnutí přes OpenAI tu není") },
+    private val contacts: ContactSuggestions? = null,
 ) : CallStep {
     private fun queueFor(settings: AzureSettings) = when {
         !settings.summarizesInPhone -> scheduler
@@ -232,8 +234,11 @@ class SummaryProcessor(
                 voices = if (call.app == null) emptyList() else participants(phrases),
                 vocabulary = settings.vocabulary,
             )
-            save(call, phrases, summarizer(settings).summarize(request, settings))
+            val first = !summaries.hasSummary(callId)
+            val result = summarizer(settings).summarize(request, settings)
+            val saved = save(call, phrases, result, first)
             if (settings.isRejected(settings.summaryService.account)) azure.update { it.copy(rejectedKey = null) }
+            if (saved) suggestContact(callId, request, settings, result, first)
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { summaries.requeue(callId) }
@@ -269,9 +274,32 @@ class SummaryProcessor(
         startNext()
     }
 
-    private suspend fun save(call: CallEntity, phrases: List<PhraseEntity>, result: CallSummary) {
-        val first = !summaries.hasSummary(call.id)
-        val title = result.title.ifBlank { "Hovor" }
+    /**
+     * Kdo je neznámý člověk na druhé straně. Až po uložení shrnutí: hotové a zaplacené se nesmí ztratit, když tenhle
+     * dotaz navíc nevyjde nebo ho systém zastaví.
+     */
+    private suspend fun suggestContact(callId: Long, request: SummaryRequest, settings: AzureSettings, result: CallSummary, first: Boolean) {
+        val contacts = contacts ?: return
+        try {
+            // Hovor mezitím mohl zmizet nebo se stát soukromým.
+            val call = calls.getById(callId) ?: return
+            if (forbidden(call, settings) || !contacts.wanted(call, azure.current())) return
+            val details = summarizer(settings).findContact(request, settings).supportedBy(request)
+            if (contacts.save(call, details) && first) {
+                runCatching { beforeNotify() }
+                notifier.showSummaryReady(call, result.shownTitle, result.myTasks, details)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    private val CallSummary.shownTitle get() = title.ifBlank { "Hovor" }
+    private val CallSummary.myTasks get() = tasks.count { it.owner == TaskOwner.ME }
+
+    /** Vrací false, když shrnutí mezitím přestalo platit. */
+    private suspend fun save(call: CallEntity, phrases: List<PhraseEntity>, result: CallSummary, first: Boolean): Boolean {
         val corrections = result.corrections?.mapNotNull { c ->
             val phrase = phrases.getOrNull(c.index) ?: return@mapNotNull null
             when {
@@ -282,7 +310,7 @@ class SummaryProcessor(
         }
         val saved = summaries.replace(
             call.id, phrases,
-            SummaryEntity(call.id, title, result.summary, result.keyPoints),
+            SummaryEntity(call.id, result.shownTitle, result.summary, result.keyPoints),
             result.tasks.map { TaskEntity(callId = call.id, text = it.text, owner = it.owner, due = it.due, time = it.time) },
             corrections,
         )
@@ -292,18 +320,16 @@ class SummaryProcessor(
             if (calls.getById(call.id)?.summaryStatus == StepStatus.RUNNING) {
                 summaries.setStatus(call.id, if (first) StepStatus.NONE else StepStatus.DONE, null)
             }
-            return
+            return false
         }
         backUp(call.id)
         if (!first) {
             notifier.clear(call.id)
         } else {
             runCatching { beforeNotify() }
-            notifier.showSummaryReady(
-                call.id, call.who, title,
-                result.tasks.count { it.owner == TaskOwner.ME },
-            )
+            notifier.showSummaryReady(call, result.shownTitle, result.myTasks)
         }
+        return true
     }
 
     private suspend fun fail(callId: Long, message: String): Outcome {

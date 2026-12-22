@@ -32,6 +32,8 @@ internal data class AiInput(
     val autoLanguage: Boolean = false,
     val previous: LocalRun? = null,
     val request: SummaryRequest? = null,
+    /** Místo shrnutí zjistit, kdo je na druhé straně. */
+    val contact: Boolean = false,
 )
 
 /** Jaká chyba se má v hlavním procesu vyhodit. */
@@ -122,9 +124,14 @@ class AiService : Service() {
             }
         } else {
             val request = requireNotNull(input.request)
-            // Jiný přepis nebo model = jiný průběh.
-            val key = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(input).toByteArray()).toHexString()
-            Json.encodeToString(GemmaSummarizer(store, model, onLowMemory).summarize(request, File(progress, "$SUMMARY/$key")))
+            val gemma = GemmaSummarizer(store, model, onLowMemory)
+            if (input.contact) {
+                Json.encodeToString(gemma.findContact(request))
+            } else {
+                // Jiný přepis nebo model = jiný průběh.
+                val key = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(input).toByteArray()).toHexString()
+                Json.encodeToString(gemma.summarize(request, File(progress, "$SUMMARY/$key")))
+            }
         }
         File(dir, "output").writeText(output)
     }

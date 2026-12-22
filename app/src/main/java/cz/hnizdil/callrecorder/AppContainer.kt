@@ -1,6 +1,8 @@
 package cz.hnizdil.callrecorder
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.room.Room
 import androidx.work.ExistingWorkPolicy
@@ -46,6 +48,7 @@ import cz.hnizdil.callrecorder.processing.AzureTranscriber
 import cz.hnizdil.callrecorder.processing.BackupWorker
 import cz.hnizdil.callrecorder.processing.CallArchive
 import cz.hnizdil.callrecorder.processing.CallStepWorker
+import cz.hnizdil.callrecorder.processing.ContactSuggestions
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
 import cz.hnizdil.callrecorder.processing.LocalSummarizeWorker
 import cz.hnizdil.callrecorder.processing.LocalTranscribeWorker
@@ -74,6 +77,7 @@ import cz.hnizdil.callrecorder.recording.FlacEncoder
 import cz.hnizdil.callrecorder.recording.RecordingFinalizer
 import cz.hnizdil.callrecorder.recording.RecordingNotifications
 import cz.hnizdil.callrecorder.recording.audioSeconds
+import cz.hnizdil.callrecorder.recording.contactName
 import cz.hnizdil.callrecorder.reminders.Reminders
 import cz.hnizdil.callrecorder.settings.AppSettingsStore
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
@@ -194,6 +198,15 @@ class AppContainer(val context: Context) {
             hasWork = { CallStepWorker.isWaiting(context, SUMMARIZE, it) },
             forgetProgress = { storage.forgetProgress(it, AiService.SUMMARY) },
             openAi = luna,
+            contacts = contactSuggestions,
+        )
+    }
+    val contactSuggestions by lazy {
+        ContactSuggestions(
+            callDao, database.contactSuggestionDao(),
+            canLookUp = { context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED },
+            nameOf = { contactName(context, it) },
+            nameCalls = contactRules::nameCalls,
         )
     }
 

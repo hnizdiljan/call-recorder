@@ -72,6 +72,7 @@ import cz.hnizdil.callrecorder.ui.components.Initials
 import cz.hnizdil.callrecorder.ui.components.conversation
 import cz.hnizdil.callrecorder.ui.components.peaks
 import cz.hnizdil.callrecorder.ui.components.rememberLevels
+import cz.hnizdil.callrecorder.ui.createContact
 import cz.hnizdil.callrecorder.ui.friendlyDuration
 import cz.hnizdil.callrecorder.ui.label
 import cz.hnizdil.callrecorder.ui.momentLabel
@@ -103,6 +104,8 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val phrases by viewModel.phrases.collectAsStateWithLifecycle()
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val suggestion by viewModel.suggestion.collectAsStateWithLifecycle()
+    val offered by viewModel.offeredContact.collectAsStateWithLifecycle()
     val transcribes by viewModel.transcribes.collectAsStateWithLifecycle()
     val inPhone by viewModel.inPhone.collectAsStateWithLifecycle()
     val waitsForCharger by viewModel.waitsForCharger.collectAsStateWithLifecycle()
@@ -228,6 +231,10 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 Menu { close ->
                     fun action(block: () -> Unit): () -> Unit = { close(); block() }
                     if (call.phoneNumber != null || call.contactName != null) DropdownMenuItem({ Text("Historie s tímto člověkem") }, action(onOpenPerson))
+                    val number = call.phoneNumber
+                    if (number != null && call.contactName == null && call.app == null) {
+                        DropdownMenuItem({ Text("Vytvořit kontakt") }, action { context.createContact(number, suggestion?.details, call.startedAt) })
+                    }
                     if (summary != null) DropdownMenuItem({ Text("Sdílet shrnutí") }, action { share() })
                     // Sdílí se vždy celý hovor, ne jen strana, která se zrovna poslouchá.
                     (if (playOriginal) original ?: file else file)?.let { f -> DropdownMenuItem({ Text("Sdílet nahrávku") }, action { context.shareAudio(f) }) }
@@ -310,6 +317,9 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 keyRejected = keyRejected, serviceRejected = serviceRejected,
             )
             inPhone(localRun)
+            offered?.let { details ->
+                contact(details, onDismiss = viewModel::dismissContact) { call.phoneNumber?.let { context.createContact(it, details, call.startedAt) } }
+            }
             summary?.let { summary(it) }
             tasks(tasks, call.who, today, onCalendar = { context.addToCalendar(it, call.who, call.startedAt) }) { id, done -> viewModel.setTaskDone(id, done) }
             if (sides != null && player != null && phrases.isNotEmpty()) item(key = "listening") {

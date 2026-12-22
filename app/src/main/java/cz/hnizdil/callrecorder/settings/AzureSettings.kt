@@ -70,6 +70,8 @@ data class AzureSettings(
     val rejectedKey: Account? = null,
     /** Klíč k OpenAI, jen pro shrnutí. */
     val openAiKey: String = "",
+    /** U neznámého čísla zjistit z přepisu, kdo volal, a navrhnout nový kontakt. */
+    val suggestContacts: Boolean = true,
 ) {
     /** Bez Azure to nejde ani s Gemini: přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
@@ -172,6 +174,7 @@ class DataStoreAzureSettingsStore(
             prefs[SUMMARY_MODEL] = next.summaryModel
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
             prefs[USER_NAME] = next.userName
+            prefs[SUGGEST_CONTACTS] = next.suggestContacts
         }
     }
 
@@ -193,6 +196,7 @@ class DataStoreAzureSettingsStore(
             rejectedKey = Account.entries.firstOrNull { it.name == this[REJECTED_KEY] },
             openAiKey = openAiKeyCache.decrypt(this[OPENAI_KEY], cipher, AAD_OPENAI_KEY),
             userName = this[USER_NAME] ?: defaults.userName,
+            suggestContacts = this[SUGGEST_CONTACTS] ?: defaults.suggestContacts,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
     }
@@ -235,6 +239,7 @@ class DataStoreAzureSettingsStore(
         val REJECTED_KEY = stringPreferencesKey("rejected_key")
         val IN_PHONE_WHEN_CHARGING = booleanPreferencesKey("in_phone_when_charging")
         val USER_NAME = stringPreferencesKey("user_name")
+        val SUGGEST_CONTACTS = booleanPreferencesKey("suggest_contacts")
         val VOCABULARY = stringPreferencesKey("vocabulary")
         const val AAD_KEY = "azure:key"
         const val AAD_GEMINI_KEY = "azure:gemini_key"

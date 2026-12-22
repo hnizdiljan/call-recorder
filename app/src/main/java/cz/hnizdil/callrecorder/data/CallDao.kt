@@ -69,6 +69,20 @@ interface CallDao {
     @Query("SELECT id, phoneNumber, contactName, otherCallers FROM calls")
     suspend fun contacts(): List<CallContact>
 
+    /** Čísla běžných hovorů bez jména, od posledního; starší už do kontaktů sotva přibydou. */
+    @Query(
+        "SELECT phoneNumber FROM calls WHERE phoneNumber IS NOT NULL AND contactName IS NULL AND app IS NULL " +
+            "GROUP BY phoneNumber ORDER BY MAX(startedAt) DESC LIMIT 100",
+    )
+    suspend fun unnamedNumbers(): List<String>
+
+    /** Číslo dostalo jméno v kontaktech; do zálohy se dostane s tou příští. */
+    @Query(
+        "UPDATE calls SET contactName = :name, backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') AND NOT localOnly THEN 'QUEUED' ELSE backupStatus END " +
+            "WHERE phoneNumber = :number AND contactName IS NULL AND app IS NULL",
+    )
+    suspend fun setContactName(number: String, name: String)
+
     @Query("SELECT * FROM calls WHERE id = :id")
     fun observeById(id: Long): Flow<CallEntity?>
 }

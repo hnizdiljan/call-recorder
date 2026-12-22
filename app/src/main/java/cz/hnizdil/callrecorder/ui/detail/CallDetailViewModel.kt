@@ -5,13 +5,18 @@ import androidx.lifecycle.viewModelScope
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.data.ContactSuggestion
+import cz.hnizdil.callrecorder.data.ContactSuggestionDao
 import cz.hnizdil.callrecorder.data.PhraseEntity
+import cz.hnizdil.callrecorder.data.RefusedContact
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mayRead
+import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.local.LocalRun
 import cz.hnizdil.callrecorder.processing.mayHear
 import cz.hnizdil.callrecorder.processing.usesGemini
@@ -71,6 +76,7 @@ class CallDetailViewModel(
     private val resumeWork: suspend () -> Unit = {},
     /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
     runs: StateFlow<LocalRun?> = MutableStateFlow(null),
+    private val suggestions: ContactSuggestionDao? = null,
 ) : ViewModel() {
     /** false = hovory se jen nahrávají, přepis se nenabízí. */
     val transcribes: StateFlow<Boolean> = settings.map { it.transcribes }
@@ -161,6 +167,20 @@ class CallDetailViewModel(
     val tasks: StateFlow<List<TaskEntity>> = summaries.observeTasks(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Kdo je nejspíš na neznámém čísle. Zůstává i po odmítnutí, nový kontakt se z něj předvyplní. */
+    val suggestion: StateFlow<ContactSuggestion?> = (suggestions?.observe(callId) ?: flowOf(null))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Návrh kontaktu k zobrazení: číslo pořád nemá jméno a uživatel ho neodmítl ani návrhy nevypnul. */
+    val offeredContact: StateFlow<ContactDetails?> = combine(
+        suggestion, callRow, settings, suggestions?.observeRefused() ?: flowOf(emptyList()),
+    ) { found, call, now, refused ->
+        val number = call?.phoneNumber
+        found?.details?.takeIf { now.suggestContacts && number != null && call.contactName == null && refused.none { sameNumber(it, number) } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun dismissContact() { viewModelScope.launch { dao.getById(callId)?.phoneNumber?.let { suggestions?.refuse(RefusedContact(it)) } } }
+
     /** Jemná hlasitost nahrávky, pokud je uložená. */
     suspend fun levels(audio: File): ChannelLevels? = withContext(Dispatchers.IO) { ChannelLevels.read(storage.levelsFor(audio)) }
 
@@ -192,6 +212,8 @@ class CallDetailViewModel(
         val expected = summaries.hasSummary(callId) || call?.summaryStatus == StepStatus.QUEUED || call?.summaryStatus == StepStatus.RUNNING
         val summarize = expected && withContext(Dispatchers.IO) { now.canSummarize(localReady) } && call?.mayRead(now.summaryService) != false
         transcripts.swapSpeakers(callId, summarize)
+        // Mohl by to být uživatel sám.
+        suggestions?.delete(callId)
         if (summarize) requestSummary(callId, false)
     }
 
