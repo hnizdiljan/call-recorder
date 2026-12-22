@@ -1,5 +1,7 @@
 package cz.hnizdil.callrecorder.ui.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -12,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.reminders.Reminders
 import cz.hnizdil.callrecorder.settings.AppSettings
@@ -58,7 +61,8 @@ fun NoticesPage(store: AppSettingsStore, reminders: Reminders, onBack: () -> Uni
         AlertDialog(
             onDismissRequest = { choosingTime = false },
             title = { Text("Čas přehledu") },
-            text = { TimePicker(time) },
+            // Na šířku se ciferník do okna nevejde.
+            text = { TimePicker(time, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton({ choosingTime = false; save { it.copy(reminderMinute = time.hour * 60 + time.minute) } }) { Text("Uložit") } },
             dismissButton = { TextButton({ choosingTime = false }) { Text("Zrušit") } },
         )

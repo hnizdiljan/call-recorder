@@ -73,7 +73,7 @@ class RecordingFinalizerTest {
         return buf.copyOf(read(buf))
     }
     private val finalizer by lazy {
-        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, name -> listOfNotNull(rules[number], nameRules[name]).minOrNull() }, { rules.isNotEmpty() || nameRules.isNotEmpty() }, sideEncoder, { split }, openEnhanced = { wav, direct -> enhancerError?.let { e -> throw e }; SpeechEnhancer.open(wav, direct) }, clock = { 9_999L })
+        RecordingFinalizer(dao, CallStorage(tmp.root), encoder, backup, { _, _, _ -> onLookup(); lookupError?.let { throw it }; info }, notifier, { number, name -> listOfNotNull(rules[number], nameRules[name]).minOrNull() }, { rules.isNotEmpty() || nameRules.isNotEmpty() }, sideEncoder, { split }, enhance = { wav, powers, direct, sides -> enhancerError?.let { e -> throw e }; SpeechEnhancer.prepareAll(wav, powers, direct, sides) }, clock = { 9_999L })
     }
 
     private suspend fun insertCall(wav: File, levels: String?, status: CallStatus = CallStatus.FINALIZING, endedAt: Long? = 61_000L) =
@@ -142,6 +142,39 @@ class RecordingFinalizerTest {
         val id = insertCall(loudWav(), "-20,-20")
         finalizer.finalize(id)
         assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+    }
+
+    private fun directWav(wav: File, other: Int = 8_000, seconds: Int = 2) = File(tmp.root, wav.nameWithoutExtension + ".direct").also { f ->
+        WavWriter(f, 16_000, 2).use { out ->
+            val mine = sine(16_000 * seconds, amplitude = 8_000)
+            out.write(ShortArray(mine.size * 2) { if (it % 2 == 0) mine[it / 2] else (mine[it / 2] * other / 8_000).toShort() }, mine.size * 2)
+        }
+    }
+
+    /** Aplikace spadla uprostřed hovoru: přímý záznam má obě strany, mikrofon byl jen záloha. */
+    @Test
+    fun directRecordingLeftByCrashReplacesMicrophone() = runTest {
+        val wav = loudWav()
+        directWav(wav)
+        val id = insertCall(wav, null, CallStatus.RECORDING, endedAt = null)
+        finalizer.finalize(id)
+        val row = dao.getById(id)!!
+        assertEquals(CallStatus.RECORDED, row.status)
+        assertEquals(MicMode.DIRECT, row.micMode)
+        assertFalse(File(tmp.root, "a.direct").exists())
+    }
+
+    @Test
+    fun shortOrOneSidedDirectRecordingIsNotUsedAfterCrash() = runTest {
+        for ((other, seconds) in listOf(8_000 to 1, 0 to 2)) {
+            val wav = loudWav()
+            directWav(wav, other, seconds)
+            val id = insertCall(wav, null, CallStatus.RECORDING, endedAt = null)
+            finalizer.finalize(id)
+            assertEquals(CallStatus.RECORDED, dao.getById(id)!!.status)
+            assertNull(dao.getById(id)!!.micMode)
+            assertFalse(File(tmp.root, "a.direct").exists())
+        }
     }
 
     @Test

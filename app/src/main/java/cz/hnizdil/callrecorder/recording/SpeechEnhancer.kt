@@ -34,7 +34,7 @@ object SpeechEnhancer {
     private const val LIMITER_RELEASE = 0.05f
 
     /** Připravené zesílení společné nahrávky (a případně i obou stran přímého záznamu) z jednoho průchodu. */
-    internal class Prepared(
+    class Prepared(
         val openMain: () -> PcmSource,
         val openSide: (channel: Int) -> PcmSource,
     )

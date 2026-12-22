@@ -127,7 +127,6 @@ internal object Ed25519 {
     }
 
     /** Ověří, že 32bajtový skalár (little-endian) je kanonický (0 <= s < ORDER). */
-    fun isCanonicalScalar(bytes: ByteArray): Boolean = bytes.size == 32 && number(bytes) < ORDER
 
     /** 64 bajtů zmenšených na číslo menší než řád. */
     fun scalar(bytes: ByteArray): BigInteger = number(bytes).mod(ORDER)

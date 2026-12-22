@@ -236,7 +236,7 @@ class CallListViewModel(
         viewModelScope.launch {
             val call = dao.getById(callId) ?: return@launch
             when {
-                call.status == CallStatus.FAILED -> finalizer.enqueue(callId)
+                call.status == CallStatus.FAILED -> if (dao.retryRecording(callId) == 1) finalizer.enqueue(callId)
                 call.transcriptStatus == StepStatus.FAILED -> requestTranscript(callId)
                 call.summaryStatus == StepStatus.FAILED -> requestSummary(callId)
             }

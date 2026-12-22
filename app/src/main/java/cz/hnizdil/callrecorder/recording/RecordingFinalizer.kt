@@ -12,6 +12,8 @@ import cz.hnizdil.callrecorder.data.withAlsoCalled
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.ui.safeErrorMessage
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
@@ -31,7 +33,7 @@ class RecordingFinalizer(
     private val anyRules: suspend () -> Boolean = { false },
     private val sideEncoder: AudioEncoder = encoder,
     private val splitSides: suspend () -> Boolean = { false },
-    private val openEnhanced: ((wav: File, direct: Boolean) -> PcmSource)? = null,
+    private val enhance: (File, WavBlockPowers, direct: Boolean, withSides: Boolean) -> SpeechEnhancer.Prepared = SpeechEnhancer::prepareAll,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Označí hovor jako nezpracovaný (např. po vyčerpání pokusů workeru); hotový hovor nemění. */
@@ -51,6 +53,10 @@ class RecordingFinalizer(
         // Varování z nahrávání (přerušení) zůstává; chyba předchozího pokusu o zpracování ne.
         val keptWarning = call.errorMessage.takeIf { call.status != CallStatus.FAILED }
         val wav = call.wavPath?.let(::File)
+        if (wav != null && rescueDirect(wav)) {
+            call = call.copy(micMode = MicMode.DIRECT, levelsCsv = null)
+            if (dao.update(call) == 0) return storage.deleteFiles(call)
+        }
         val m4a = wav?.let(storage::m4aFor)
         val flac = wav?.let(storage::flacFor)
         val endedAt = call.endedAt ?: wav?.lastModified()?.takeIf { it > 0 } ?: clock()
@@ -66,7 +72,6 @@ class RecordingFinalizer(
         }
         if (!WavWriter.repairHeader(wav)) {
             wav.delete()
-            storage.directFor(wav).delete()
             dao.update(call.copy(endedAt = endedAt, wavPath = null, status = CallStatus.FAILED, errorMessage = "Nahrávka je prázdná"))
             return
         }
@@ -82,8 +87,6 @@ class RecordingFinalizer(
             call = call.with(info).copy(localOnly = rule != null)
             if (dao.update(call) == 0) return storage.deleteFiles(call)
         }
-        // Zůstane jen po pádu uprostřed hovoru; platí nahrávka z mikrofonu.
-        storage.directFor(wav).delete()
         val direct = call.micMode == MicMode.DIRECT
         val needLevels = call.levelsCsv == null
         // Jeden průchod WAV změří výkon po 50 ms pro mix, strany, ChannelLevels i případný LevelMeter.
@@ -119,25 +122,35 @@ class RecordingFinalizer(
         if (original != wav) wav.delete()
     }
 
+    /**
+     * Po pádu uprostřed hovoru zůstane přímý záznam vedle nahrávky z mikrofonu. Když je stejně dlouhý a slyšet jsou obě
+     * strany, nahradí ji: mikrofon při něm nahrává jen jako záloha.
+     */
+    private fun rescueDirect(wav: File): Boolean {
+        val direct = storage.directFor(wav)
+        if (!direct.exists()) return false
+        val better = runCatching {
+            WavWriter.repairHeader(direct) && (seconds(wav) == 0.0 || seconds(direct) >= seconds(wav) * 0.9 &&
+                SpeechAnalysis.measureBlockPowers(direct).powers.all { side -> side.any { it > AUDIBLE_POWER } })
+        }.getOrDefault(false)
+        val moved = better && runCatching { Files.move(direct.toPath(), wav.toPath(), StandardCopyOption.REPLACE_EXISTING) }.isSuccess
+        if (!moved) direct.delete()
+        return moved
+    }
+
+    private fun seconds(wav: File): Double {
+        val bytes = wav.length() - WavWriter.HEADER_SIZE
+        return if (bytes <= 0) 0.0 else WavSource(wav).use { bytes / (2.0 * it.channels * it.sampleRate) }
+    }
+
     /** Převede upravený zvuk; když úprava selže, použije původní. */
     private suspend fun encodeForListening(
         wav: File, m4a: File, direct: Boolean, analysis: WavBlockPowers?, withSides: Boolean,
     ): SpeechEnhancer.Prepared? {
         val job = currentCoroutineContext().job
         fun encodePlain() = MonoSource(WavSource(wav)).use { encoder.encode(it.whileActive(job), m4a) }
-        val custom = openEnhanced
-        if (custom != null) {
-            try {
-                custom(wav, direct).use { encoder.encode(it.whileActive(job), m4a) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                encodePlain()
-            }
-            return null
-        }
         val prepared = try {
-            analysis?.let { SpeechEnhancer.prepareAll(wav, it, direct, withSides) }
+            analysis?.let { enhance(wav, it, direct, withSides) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -285,5 +298,10 @@ class RecordingFinalizer(
         )
         if (updated == 0) return deleteOutputs()
         if (silent) notifier.showSilent(callId)
+    }
+
+    private companion object {
+        /** Výkon zvuku asi −50 dB; řeč ho překročí vždy, šum linky ne. */
+        const val AUDIBLE_POWER = 1e-5f
     }
 }

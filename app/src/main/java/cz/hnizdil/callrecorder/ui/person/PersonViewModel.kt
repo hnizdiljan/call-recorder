@@ -29,6 +29,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -47,29 +51,33 @@ data class Person(
     val tasks: List<OpenTask>,
     val sections: List<CallDaySection>,
     val rule: PrivacyRule?,
+    /** Pravidlo platí kvůli společnému číslu s jiným kontaktem; ruší se u něj. */
+    val ruleOf: String?,
     /** Pravidlo jde nastavit, jen když je podle čeho člověka příště poznat. */
     val canHaveRule: Boolean,
 )
 
-/** [anchor] je hovor, ze kterého uživatel přišel; podle něj se pozná člověk. Null, když hovor už není. */
+/** Podle [from], hovoru, ze kterého uživatel přišel, se pozná člověk; mezi [calls] už být nemusí. */
 fun person(
-    anchor: Long, calls: List<CallEntity>, summaries: List<SummaryEntity>, tasks: List<OpenTask>, rules: List<ContactRule>, today: LocalDate, zone: ZoneId,
-): Person? {
-    val from = calls.firstOrNull { it.id == anchor } ?: return null
+    from: CallEntity, calls: List<CallEntity>, summaries: List<SummaryEntity>, tasks: List<OpenTask>, rules: List<ContactRule>, today: LocalDate, zone: ZoneId,
+    transcribes: Boolean = true,
+): Person {
     val theirs = calls.filter { samePerson(from, it) }.sortedByDescending { it.startedAt }
     val ids = theirs.mapTo(mutableSetOf()) { it.id }
     val byCall = summaries.filter { it.callId in ids }.associateBy { it.callId }
     val open = tasks.filter { it.task.callId in ids }
     val length = theirs.sumOf { it.durationSec ?: 0 }
+    val applied = rules.filter { it.matches(from.phoneNumber, from.contactName) }.minByOrNull { it.rule }
     return Person(
         who = from.who,
         totals = counted(theirs.size, "hovor", "hovory", "hovorů") + if (length > 0) ", celkem ${friendlyDuration(length)}" else "",
         last = theirs.firstNotNullOfOrNull { call -> byCall[call.id]?.let { call to it } },
         tasks = open,
         // Jméno je v nadpisu stránky, řádek proto začíná tím, o čem hovor byl.
-        sections = groupCalls(theirs, today, zone, byCall.mapValues { it.value.title }, open.groupingBy { it.task.callId }.eachCount())
+        sections = groupCalls(theirs, today, zone, byCall.mapValues { it.value.title }, open.groupingBy { it.task.callId }.eachCount(), transcribes)
             .map { day -> day.copy(items = day.items.map { it.copy(title = it.summaryTitle ?: "Hovor bez shrnutí", summaryTitle = null) }) },
-        rule = rules.filter { it.matches(from.phoneNumber, from.contactName) }.minOfOrNull { it.rule },
+        rule = applied?.rule,
+        ruleOf = applied?.name?.takeIf { it != from.who },
         canHaveRule = from.phoneNumber != null || from.contactName != null,
     )
 }
@@ -84,9 +92,17 @@ class PersonViewModel(
     private val transcripts: TranscriptDao,
     private val rules: ContactRules,
     private val levels: (String) -> ChannelLevels? = { null },
+    transcribes: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
+    /** Hovor, ze kterého uživatel přišel; platí i po jeho smazání, ostatní hovory s člověkem nezmizí. */
+    private val anchor = calls.observeById(callId).scan(null as CallEntity?) { last, now -> now ?: last }.drop(1)
+        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
+
+    /** Hovor zmizel dřív, než se stránka otevřela (třeba po návratu do ukončené aplikace). */
+    val missing: StateFlow<Boolean> = anchor.map { it == null }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** Jen hovory, které mohou být s tímhle člověkem; celý archiv se kvůli jedné stránce nečte. */
-    private val theirs = calls.observeById(callId)
+    private val theirs = anchor
         .distinctUntilChangedBy { Triple(it?.id, it?.contactName, it?.phoneNumber) }
         .flatMapLatest { from ->
             if (from == null) flowOf(emptyList())
@@ -101,10 +117,10 @@ class PersonViewModel(
 
     val person: StateFlow<Person?> =
         combine(
-            theirs, ids.flatMapLatest { ofCalls(it, summaries::observeSummariesForCalls) }, ids.flatMapLatest { ofCalls(it, summaries::observeOpenTasksForCalls) }, rules.all,
-        ) { calls, summaries, tasks, rules ->
+            combine(anchor.filterNotNull(), theirs, transcribes, ::Triple), ids.flatMapLatest { ofCalls(it, summaries::observeSummariesForCalls) }, ids.flatMapLatest { ofCalls(it, summaries::observeOpenTasksForCalls) }, rules.all,
+        ) { (from, calls, transcribes), summaries, tasks, rules ->
             val ordered = tasks.sortedWith(compareBy<OpenTask>({ it.task.due == null }, { it.task.due }, { -it.startedAt }, { it.task.id }))
-            person(callId, calls, summaries, ordered, rules, LocalDate.now(), ZoneId.systemDefault())
+            person(from, calls, summaries, ordered, rules, LocalDate.now(), ZoneId.systemDefault(), transcribes)
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val strips = SpeechStrips(calls::getById, levels, transcripts::observeSegments)
@@ -114,7 +130,7 @@ class PersonViewModel(
     fun setDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 
     fun setRule(rule: PrivacyRule?) = viewModelScope.launch {
-        val call = calls.getById(callId) ?: return@launch
+        val call = anchor.first() ?: return@launch
         rules.set(call.contactName ?: call.phoneNumber ?: return@launch, listOfNotNull(call.phoneNumber), rule)
     }
 }

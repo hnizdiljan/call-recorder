@@ -132,9 +132,16 @@ class MainActivity : ComponentActivity() {
             pendingRoute.value = intent.route()
             afterFirstDraw { container.appScope.launch(Dispatchers.IO) { container.recoverProcessing() } }
         }
+        // Zamčená aplikace cíl z upozornění ještě neotevřela.
+        savedInstanceState?.getString(STATE_ROUTE)?.let { pendingRoute.value = it }
         setContent {
             AppTheme { Locked(container, lockState, onRetry = { loadLock(container) }) { App(container, pendingRoute, ::setScreenSecure) } }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_ROUTE, pendingRoute.value)
     }
 
     private fun loadLock(container: AppContainer) {
@@ -241,6 +248,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_PAGE = "page"
         /** Otevřít úkoly. */
         const val EXTRA_TASKS = "tasks"
+        private const val STATE_ROUTE = "route"
         private const val LOCK_TIMEOUT_MS = 3_000L
     }
 }
@@ -265,9 +273,11 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
         combine(container.azureStore.settings, container.database.summaryDao().observeHasOpenTasks()) { settings, open -> settings.transcribes || open }
     }.collectAsStateWithLifecycle(true)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    fun open(page: SettingsPage) = nav.navigate(page.route) { launchSingleTop = true }
-    // Druhé klepnutí během přechodu by zavřelo i obrazovku pod tím.
-    fun back() { if (nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) nav.popBackStack() }
+    // Druhé klepnutí během přechodu by obrazovku otevřelo dvakrát nebo zavřelo i tu pod ní.
+    fun settled() = nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED
+    fun go(target: String) { if (settled()) nav.navigate(target) { launchSingleTop = true } }
+    fun open(page: SettingsPage) = go(page.route)
+    fun back() { if (settled()) nav.popBackStack() }
     Scaffold(
         // Vložené obrazovky mají vlastní lištu, okraje řeší ony.
         contentWindowInsets = WindowInsets(0),
@@ -276,7 +286,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                 val scheme = MaterialTheme.colorScheme
                 HorizontalDivider(color = scheme.outlineVariant)
                 NavigationBar(containerColor = scheme.surfaceContainerLow, tonalElevation = 0.dp) {
-                    TopLevel.entries.filter { it != TopLevel.TASKS || showTasks }.forEach { item ->
+                    TopLevel.entries.filter { it != TopLevel.TASKS || showTasks || route == it.route }.forEach { item ->
                         NavigationBarItem(
                             selected = route == item.route, onClick = { nav.goTop(item.route) },
                             icon = { Icon(item.icon, null) }, label = {
@@ -307,10 +317,10 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                         container.modelStore::isReady, container::levelsOf,
                     )
                 }
-                CallListScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onAsk = { nav.navigate("ask") }, onFix = ::open)
+                CallListScreen(vm, onOpenCall = { go("call/$it") }, onAsk = { go("ask") }, onFix = ::open)
             }
             composable("ask") {
-                AskScreen(viewModel { AskViewModel(container.archive::ask) }, onOpen = { id, at -> nav.navigate("call/$id" + at?.let { "?at=$it" }.orEmpty()) }, onBack = ::back)
+                AskScreen(viewModel { AskViewModel(container.archive::ask) }, onOpen = { id, at -> go("call/$id" + at?.let { "?at=$it" }.orEmpty()) }, onBack = ::back)
             }
             composable("call/{id}?at={at}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
@@ -325,20 +335,20 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
-                key(id) { CallDetailScreen(vm, at, onOpenPerson = { nav.navigate("person/$id") }, onOpenModels = { open(SettingsPage.MODELS) }, onSetUp = { open(SettingsPage.PROCESSING) }, onBack = ::back) }
+                key(id) { CallDetailScreen(vm, at, onOpenPerson = { go("person/$id") }, onOpenModels = { open(SettingsPage.MODELS) }, onSetUp = { open(SettingsPage.PROCESSING) }, onBack = ::back) }
             }
             composable("person/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull() ?: return@composable
                 val vm = viewModel(key = "person-$id") {
                     PersonViewModel(
                         id, container.callDao, container.database.summaryDao(), container.database.transcriptDao(), container.contactRules,
-                        container::levelsOf,
+                        container::levelsOf, container.azureStore.settings.map { it.transcribes },
                     )
                 }
-                PersonScreen(vm, onOpenCall = { nav.navigate("call/$it") }, onBack = ::back)
+                PersonScreen(vm, onOpenCall = { go("call/$it") }, onBack = ::back)
             }
             composable(TopLevel.TASKS.route) {
-                TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, onOpenCall = { nav.navigate("call/$it") })
+                TasksScreen(viewModel { TasksViewModel(container.database.summaryDao()) }, onOpenCall = { go("call/$it") })
             }
             composable(TopLevel.SETTINGS.route) { SettingsScreen(container, ::open) }
             composable(SettingsPage.RECORDING.route) { RecordingPage(container.settingsStore, container.direct, ::open, ::back) }

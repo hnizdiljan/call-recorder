@@ -100,6 +100,11 @@ class CallDetailViewModel(
     // Jeden dotaz pro hovor i pro přepis; odvozené stavy z nich jen čtou.
     private val callRow = dao.observeById(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
     private val phraseRows = transcripts.observePhrases(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
+    private val summaryRow = summaries.observeSummary(callId).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    /** Ví se, jestli hovor přepis a shrnutí má; do té doby by obrazovka na okamžik nabídla to, co už je hotové. */
+    val contentLoaded: StateFlow<Boolean> = combine(phraseRows, summaryRow) { _, _ -> true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val call: StateFlow<CallEntity?> = callRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -137,8 +142,7 @@ class CallDetailViewModel(
     val withoutTranscript: StateFlow<Boolean> = phraseRows.map { it.isEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val summary: StateFlow<SummaryEntity?> = summaries.observeSummary(callId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val summary: StateFlow<SummaryEntity?> = summaryRow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val tasks: StateFlow<List<TaskEntity>> = summaries.observeTasks(callId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -154,8 +158,8 @@ class CallDetailViewModel(
 
     /** [approve] = uživatel potvrdil odeslání soukromého hovoru. */
     fun transcribe(approve: Boolean = false) { viewModelScope.launch { requestTranscript(callId, approve) } }
-    fun toggleFavorite() { viewModelScope.launch { dao.toggleFavorite(callId) } }
 
+    fun toggleFavorite() { viewModelScope.launch { dao.toggleFavorite(callId) } }
 
     fun transcribeInPhone() { viewModelScope.launch { requestInPhone(callId) } }
 
@@ -175,7 +179,7 @@ class CallDetailViewModel(
     }
 
     /** Znovu spustí dokončení nahrávky (např. po chybě převodu). */
-    fun retry() = finalizer.enqueue(callId)
+    fun retry() { viewModelScope.launch { if (dao.retryRecording(callId) == 1) finalizer.enqueue(callId) } }
 
     fun delete(onDeleted: () -> Unit) {
         viewModelScope.launch {

@@ -83,7 +83,7 @@ class DirectSetupTest {
 
     private fun setup(phone: PhoneDebugging, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), codeWaitMs: Long = 60_000) = DirectSetup(
         store, phone, notifier, scope, { "/data/app/x/base.apk" }, auto, switch, ping = { running },
-        allow = { if (!oldHelper) switch.allowed = true; !oldHelper }, codeWaitMs = codeWaitMs, wifiSettleMs = 0,
+        allow = { if (!oldHelper) switch.allowed = true; !oldHelper }, codeWaitMs = codeWaitMs, wifiSettleMs = 0, settleMs = 0,
     )
 
     private suspend inline fun <reified S : DirectState> DirectSetup.reach(): S = withTimeout(5_000) { state.first { it is S } as S }
@@ -165,6 +165,19 @@ class DirectSetupTest {
         setup.start()
         setup.reach<DirectState.Running>()
         assertEquals(listOf(true, false), switch.changes)
+    }
+
+    /** Bez ladění přes USB pomocník skončí s vypnutím bezdrátového; úspěch se nesmí ohlásit předem. */
+    @Test
+    fun manualStartReportsHelperThatDidNotSurvive() = runBlocking {
+        switch.allowed = true
+        val setup = DirectSetup(
+            store, Phone(), notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, switch,
+            ping = { running && switch.isOn }, allow = { true }, settleMs = 0,
+        )
+        setup.start()
+        assertTrue(setup.reach<DirectState.Failed>().hopeless)
+        assertFalse("běží" in events)
     }
 
     /** Zrušené čekání na Wi-Fi pomocníka po připojení nespustí. */

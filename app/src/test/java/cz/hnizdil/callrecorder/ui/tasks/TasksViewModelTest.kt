@@ -72,12 +72,12 @@ class TasksViewModelTest {
         val vm = TasksViewModel(db.summaryDao())
         vm.setToday(today)
 
-        val openSections = vm.sections.first { !it.isNullOrEmpty() }!!
+        val openSections = vm.uiState.first { !it.sections.isNullOrEmpty() }.sections!!
         assertEquals(listOf("Dnes"), openSections.map { it.title })
         assertEquals(listOf("Dnešní úkol"), openSections.single().tasks.map { it.task.text })
 
         vm.setToday(today.plusDays(1))
-        val overdueSections = vm.sections.first { it != null && it.any { s -> s.title == "Po termínu" } }!!
+        val overdueSections = vm.uiState.first { it.sections.orEmpty().any { s -> s.title == "Po termínu" } }.sections!!
         assertEquals(listOf("Po termínu"), overdueSections.map { it.title })
 
         vm.setShowDone(true)
@@ -90,7 +90,7 @@ class TasksViewModelTest {
     fun emptyDoneTabEmitsEmptySections() = runTest {
         val vm = TasksViewModel(db.summaryDao())
         vm.setShowDone(true)
-        val doneSections = vm.sections.first { it != null }!!
+        val doneSections = vm.uiState.first { it.showDone && it.sections != null }.sections!!
         assertTrue(doneSections.isEmpty())
     }
 }

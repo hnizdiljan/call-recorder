@@ -15,8 +15,10 @@ import kotlin.math.max
 
 class CaptureException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/** [micDetail] popisuje mikrofony, které systém při záznamu opravdu použil; [direct] = výsledkem je přímý záznam hovoru. */
-/** [micMode]: jak skutečně nahrával mikrofon, když se přímý záznam nepoužil; null = jak řekl start. */
+/**
+ * [micDetail] popisuje mikrofony, které systém při záznamu opravdu použil; [direct] = výsledkem je přímý záznam hovoru.
+ * [micMode]: jak skutečně nahrával mikrofon, když se přímý záznam nepoužil; null = jak řekl start.
+ */
 data class CaptureResult(
     val levels: List<Int>, val error: String? = null, val micDetail: String? = null, val direct: Boolean = false, val micMode: MicMode? = null,
 )
@@ -30,7 +32,6 @@ interface AudioCapture {
 
     /** Zastaví záznam a zavře WAV. Idempotentní. */
     fun stop(): CaptureResult
-
 }
 
 /** Záznam přes AudioRecord ve vlastním vlákně; ve smyčce bez alokací. */
@@ -46,7 +47,7 @@ class AudioRecordCapture(
 ) : AudioCapture {
     @Volatile private var running = false
     @Volatile private var error: String? = null
-    private var record: AudioRecord? = null
+    @Volatile private var record: AudioRecord? = null
     private var thread: Thread? = null
     private var writer: WavWriter? = null
     private var meter: LevelMeter? = null
@@ -85,7 +86,7 @@ class AudioRecordCapture(
         error = null
         record = rec; writer = w; meter = m
         running = true
-        thread = Thread({ loop(rec, w, m, channels) }, "call-capture").apply { start() }
+        thread = Thread({ loop(w, m, channels) }, "call-capture").apply { start() }
     }
 
     @SuppressLint("MissingPermission")
@@ -107,12 +108,15 @@ class AudioRecordCapture(
         return rec
     }
 
-    private fun loop(rec: AudioRecord, w: WavWriter, m: LevelMeter, channels: Int) {
+    private fun loop(w: WavWriter, m: LevelMeter, channels: Int) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val buf = ShortArray(sampleRate / 10 * channels)
+        var reopened = 0
         try {
             while (running) {
-                val n = rec.read(buf, 0, buf.size)
+                val n = record?.read(buf, 0, buf.size) ?: break
+                // Restart zvukové služby telefonu; mikrofon jde většinou hned otevřít znovu.
+                if (n == AudioRecord.ERROR_DEAD_OBJECT && reopened++ < MAX_REOPENS && reopen(channels)) continue
                 if (n < 0) {
                     error = "mikrofon přestal dodávat zvuk (kód $n)"
                     break
@@ -130,13 +134,20 @@ class AudioRecordCapture(
         }
     }
 
+    private fun reopen(channels: Int): Boolean {
+        record?.release()
+        Thread.sleep(REOPEN_WAIT_MS)
+        return running && runCatching { record = open(channels).also { it.startRecording() } }.isSuccess
+    }
+
     override fun stop(): CaptureResult {
         val rec = record ?: return CaptureResult(emptyList())
         val micDetail = runCatching { describeMicrophones(rec) }.getOrNull()
         running = false
         runCatching { rec.stop() }
         thread?.join(2_000)
-        rec.release()
+        // Vlákno mohlo mikrofon mezitím otevřít znovu.
+        record?.release()
         try {
             writer?.close()
         } catch (e: Throwable) {
@@ -162,6 +173,8 @@ class AudioRecordCapture(
             return mics.firstOrNull { it.address == "bottom" } ?: mics.firstOrNull()
         }
 
+        private const val MAX_REOPENS = 3
+        private const val REOPEN_WAIT_MS = 200L
         private const val START_FAILED = "Mikrofon se nepodařilo spustit"
     }
 }

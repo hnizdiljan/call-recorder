@@ -137,6 +137,9 @@ class DirectSetup(
     private val codeWaitMs: Long = 3 * 60_000L,
     /** Než po připojení k Wi-Fi začne ladění poslouchat. */
     private val wifiSettleMs: Long = 3_000L,
+    private val settleMs: Long = 2_000L,
+    /** Během hovoru se pomocník nesmí vyměnit, nahrávání by se přerušilo. */
+    private val inCall: () -> Boolean = { false },
 ) {
     private val mutableState = MutableStateFlow<DirectState>(DirectState.Unknown)
     val state: StateFlow<DirectState> = mutableState
@@ -192,7 +195,18 @@ class DirectSetup(
      * Bez Wi-Fi počká, až se k ní telefon připojí, a pak to zkusí znovu samo. S právem měnit nastavení
      * zapne ladění sama jen na dobu spuštění, uživatel ho pak zapínat nemusí.
      */
-    fun start() = launch(waitForWifi = true) { if (switch.allowed) withDebugging { startHelper() } else startHelper() }
+    fun start() = launch(waitForWifi = true) {
+        if (!switch.allowed) return@launch startHelper()
+        withDebugging { startHelper(alone = true) }
+        checkSurvived()
+        announce()
+    }
+
+    /** Bez ladění USB ukončí Android pomocníka, jakmile se bezdrátové ladění vypne. */
+    private suspend fun checkSurvived() {
+        delay(settleMs)
+        if (!answersNow()) throw NeedsUsbDebugging()
+    }
 
     /**
      * Zapne nebo vypne spouštění po restartu. Právo k tomu dá aplikaci běžící pomocník; po vypnutí ho aplikace má dál,
@@ -276,7 +290,7 @@ class DirectSetup(
      * Android ji při bezdrátovém ladění počítá od zadání kódu, ne od posledního spojení.
      */
     suspend fun checkUp() {
-        if (!mayStartAlone || !aloneLock.tryLock()) return
+        if (inCall() || !mayStartAlone || !aloneLock.tryLock()) return
         try {
             refresh()
             // Klíč, který mohl skončit v systémovém logu, se vymění novým spuštěním pomocníka.
@@ -289,9 +303,7 @@ class DirectSetup(
 
     private suspend fun startOnce() = launch(alone = true) {
         withDebugging { startHelper(alone = true) }
-        // Bez ladění USB ukončí Android pomocníka, jakmile se bezdrátové ladění vypne.
-        delay(SETTLE_MS)
-        if (!answersNow()) throw NeedsUsbDebugging()
+        checkSurvived()
         notifier.clearDirect()
     }.join()
 
@@ -358,12 +370,14 @@ class DirectSetup(
         askForPermission()
         mutableAutoStart.value = autoStartState()
         mutableState.value = DirectState.Running
-        if (!alone) notifier.showDirectResult(
-            true,
-            if (switch.usbOn != false) "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit."
-            else "Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.",
-        )
+        if (!alone) announce()
     }
+
+    private fun announce() = notifier.showDirectResult(
+        true,
+        if (switch.usbOn != false) "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit."
+        else "Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.",
+    )
 
     /**
      * [alone]: spouští se bez uživatele, neúspěch se ohlásí, až když dojdou pokusy.
@@ -413,7 +427,6 @@ class DirectSetup(
         private const val OPEN_WAIT_MS = 10_000L
         /** Po restartu chvíli trvá, než telefon ladění v síti ohlásí. */
         private val RETRY_MS = listOf(3_000L, 20_000L, 60_000L, 10 * 60_000L)
-        private const val SETTLE_MS = 2_000L
         private val READY = Regex(DirectHelper.READY + "(\\d+)\\s")
 
         fun answers(endpoint: DirectEndpoint): Boolean = try {

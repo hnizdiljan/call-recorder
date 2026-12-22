@@ -54,6 +54,7 @@ import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.ui.components.rememberUndo
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Badge
@@ -326,7 +327,8 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
         word = ""
         if (added.isNotEmpty()) save { it.copy(vocabulary = (it.vocabulary + added).distinct()) }
     }
-    FormPage("Moje jméno a slovník", onBack) {
+    val undo = rememberUndo()
+    FormPage("Moje jméno a slovník", onBack, undo) {
         OutlinedTextField(
             name, { name = it },
             Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), label = { Text("Moje jméno") }, singleLine = true,
@@ -351,7 +353,10 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
         FlowRow(Modifier.padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             settings.vocabulary.forEach { item ->
                 InputChip(
-                    selected = false, onClick = { save { it.copy(vocabulary = it.vocabulary - item) } }, label = { Text(item) },
+                    selected = false, onClick = {
+                        save { it.copy(vocabulary = it.vocabulary - item) }
+                        undo.show("$item je odebrané ze slovníku") { save { it.copy(vocabulary = (it.vocabulary + item).distinct()) } }
+                    }, label = { Text(item) },
                     modifier = Modifier.semantics(mergeDescendants = true) {},
                     trailingIcon = { Icon(AppIcons.Close, "Odebrat", Modifier.size(18.dp)) },
                 )

@@ -25,10 +25,11 @@
 <h2>Komu se data posílají</h2>
 <p>Jen službám, které sami připojíte (data do cloudových služeb přenášíme přes HTTPS):</p>
 <ul>
-<li><strong>Přepis v telefonu (volitelně):</strong> jednorázově se stáhne vybraný řečový model; samotný zvuk hovoru během rozpoznávání řeči telefon neopouští. Pokud máte zároveň připojené shrnutí přes Azure nebo zálohu na Google Disk (a hovor není označen jako soukromý), přepis či nahrávka se těmto vámi nastaveným službám dál posílají.</li>
+<li><strong>Přepis a shrnutí v telefonu (volitelně):</strong> jednorázově se stáhne vybraný model (Hugging Face) a knihovna pro jeho spuštění (Maven Central nebo Google Maven); zvuk ani text hovoru se při tom neposílají a zpracování v telefonu je nikam nepředává. Pokud máte zároveň zvolené shrnutí přes Azure nebo zapnutou zálohu do cloudu (a hovor není označen jako soukromý), přepis či nahrávka se těmto vámi nastaveným službám dál posílají.</li>
 <li><strong>Microsoft Azure</strong> (váš vlastní účet): nahrávka, slovník a jméno volajícího kvůli přepisu; přepis, jméno nebo číslo druhé strany, vaše jméno, čas a směr hovoru kvůli shrnutí.</li>
 <li><strong>Google Gemini</strong> (váš vlastní klíč), jen pokud ho vyberete pro přepis: nahrávka, slovník a jméno volajícího. Aplikace žádá Google, aby nahrávku neukládal.</li>
 <li><strong>Google Disk</strong> (váš účet), jen pokud zapnete zálohu: nahrávky, textové soubory se shrnutím, úkoly a přepisem a údaje pro obnovu hovorů (jméno, telefonní číslo, čas a délka).</li>
+<li><strong>Microsoft OneDrive</strong> (váš osobní účet), jen pokud ho místo Google Disku připojíte a zapnete zálohu: stejné soubory jako u Google Disku. Aplikace má přístup jen do vlastní složky a přihlášení si ukládá v telefonu zašifrované.</li>
 </ul>
 <p>Tyto služby data zpracovávají podle vašich smluv s nimi. Nahrávku nebo text můžete také sami sdílet do jiné aplikace.</p>
 
@@ -44,8 +45,8 @@
 <h2>Jak data smazat a přístup zrušit</h2>
 <ul>
 <li>Smazáním hovoru v aplikaci zmizí jeho nahrávka, přepis, shrnutí i úkoly z telefonu. Odinstalováním zmizí všechno, co je v aplikaci.</li>
-<li>Záloha na Disku zůstává, dokud ji tam nesmažete sami.</li>
-<li>Zálohu vypnete v Nastavení, Záloha, Odpojit účet. Oprávnění zrušíte na <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+<li>Záloha v cloudu zůstává, dokud ji tam nesmažete sami.</li>
+<li>Zálohu vypnete v Nastavení, Záloha, Odpojit účet. Oprávnění zrušíte na <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, u Microsoftu na <a href="https://account.live.com/consent/Manage">account.live.com/consent/Manage</a>.</li>
 </ul>
 
 <h2>Nahrávání druhé strany</h2>
@@ -60,7 +61,7 @@
 <h2>Data the app uses</h2>
 <p>Call audio from the microphone (or direct call recording if you set it up); call number, contact name, time, length and direction; the resulting transcript, summary and tasks; and your settings (your name, vocabulary and service keys, with keys stored encrypted via Android Keystore AES-GCM). The accessibility service is needed for recording, optionally turns on speakerphone in the Google Phone app, reads only call notifications from supported calling apps (app and caller name; all other notifications are immediately discarded), and can display a caller reminder card (disabled when App Lock is enabled, where notifications also hide call details).</p>
 <h2>Who receives data</h2>
-<p>Only services you connect yourself (transfers to cloud services use HTTPS): optional on-device transcription downloads a speech model once and keeps audio on the phone during speech recognition (optional Azure summarization and optional Google Drive backup still receive transcripts or recordings if you enable them, unless a contact is marked private); Microsoft Azure (your own account) for transcription and summaries, Google Gemini (your own key) if you select it for transcription, and Google Drive if you turn on backup. Azure receives the recording, your vocabulary, the other party's name or number, your name, the call time and direction, and the transcript. Gemini receives the recording, your vocabulary and the contact name. You can also share a recording or text to another app yourself.</p>
+<p>Only services you connect yourself (transfers to cloud services use HTTPS): optional on-device transcription and summarization download a model (Hugging Face) and its runtime library (Maven Central or Google Maven) once and keep audio and text on the phone (optional Azure summarization and optional cloud backup still receive transcripts or recordings if you enable them, unless a contact is marked private); Microsoft Azure (your own account) for transcription and summaries, Google Gemini (your own key) if you select it for transcription, and Google Drive or your personal Microsoft OneDrive (app folder only) if you turn on backup. Azure receives the recording, your vocabulary, the other party's name or number, your name, the call time and direction, and the transcript. Gemini receives the recording, your vocabulary and the contact name. You can also share a recording or text to another app yourself.</p>
 <h2>Google user data</h2>
 <ul>
 <li><strong>Access:</strong> the app requests only the <code>drive.file</code> scope. It can see only files and folders it created and the folder you pick for the backup.</li>

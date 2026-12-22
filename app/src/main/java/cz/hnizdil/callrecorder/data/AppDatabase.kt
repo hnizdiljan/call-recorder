@@ -46,15 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE VIRTUAL TABLE IF NOT EXISTS `summaries_fts` USING FTS4(" +
                         "`title` TEXT NOT NULL, `summary` TEXT NOT NULL, `keyPoints` TEXT NOT NULL, tokenize=unicode61, content=`summaries`)",
                 )
-                // Stejné spouštěče si Room zakládá sám u nové databáze; bez nich by se hledání po převodu neaktualizovalo.
-                val sync = "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_summaries_fts_"
-                val remove = "BEGIN DELETE FROM `summaries_fts` WHERE `docid`=OLD.`rowid`; END"
-                val add = "BEGIN INSERT INTO `summaries_fts`(`docid`, `title`, `summary`, `keyPoints`) " +
-                    "VALUES (NEW.`rowid`, NEW.`title`, NEW.`summary`, NEW.`keyPoints`); END"
-                db.execSQL("${sync}BEFORE_UPDATE BEFORE UPDATE ON `summaries` $remove")
-                db.execSQL("${sync}BEFORE_DELETE BEFORE DELETE ON `summaries` $remove")
-                db.execSQL("${sync}AFTER_UPDATE AFTER UPDATE ON `summaries` $add")
-                db.execSQL("${sync}AFTER_INSERT AFTER INSERT ON `summaries` $add")
+                // Spouštěče, které hledání aktualizují, založí Room po převodu sám.
                 db.execSQL("INSERT INTO `summaries_fts`(`summaries_fts`) VALUES('rebuild')")
             }
         }

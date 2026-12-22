@@ -29,7 +29,11 @@ interface DirectAudio {
     fun stop(): DirectRecording?
 }
 
-class DirectRecording(val file: File, /** Hlasitost po sekundách. */ val levels: List<Int>)
+/**
+ * [levels]: hlasitost po sekundách. [complete] = celý hovor a slyšet jsou obě strany; jinak je lepší nahrávka z mikrofonu,
+ * pokud nějaká je. [cut] = záznam skončil dřív než hovor.
+ */
+class DirectRecording(val file: File, val levels: List<Int>, val complete: Boolean = true, val cut: Boolean = false)
 
 /** Abstrakce místního spojení s pomocníkem (v produkci TCP 127.0.0.1, v testech přímý kanál). */
 interface DirectConnection : Closeable {
@@ -45,6 +49,7 @@ interface DirectTransport {
 /** Spojení aplikace s pomocníkem. */
 class DirectLink private constructor(private val connection: DirectConnection, val input: DataInputStream) : Closeable {
     override fun close() = connection.close()
+    fun setTimeout(ms: Int) = connection.setTimeout(ms)
 
     companion object {
         private const val LOOPBACK_IPV4 = "127.0.0.1"
@@ -108,6 +113,8 @@ class DirectCapture(
     override fun start(file: File): Boolean {
         val target = endpoint() ?: return false
         val link = try { DirectLink.open(target, DirectProtocol.Command.RECORD, transport) } catch (e: IOException) { return false }
+        // Krátké zaváhání pomocníka nesmí ukončit záznam celého hovoru.
+        link.setTimeout(READ_TIMEOUT_MS)
         val s = Session(link, file)
         s.thread = thread(name = "call-direct") { receive(s) }
         session = s
@@ -120,9 +127,9 @@ class DirectCapture(
         s.stopping = true
         s.link.close()
         s.thread.join(2_000)
-        // Ticho v jednom směru nebo chyba zápisu/uzavření WAV znamená nepoužitelný záznam; zůstane mikrofon.
-        if (s.thread.isAlive || s.interrupted || s.loudest.any { it < AUDIBLE }) { s.file.delete(); return null }
-        return DirectRecording(s.file, s.meter.levels())
+        val levels = if (s.thread.isAlive) emptyList() else s.meter.levels()
+        if (levels.isEmpty()) { s.file.delete(); return null }
+        return DirectRecording(s.file, levels, complete = !s.interrupted && s.loudest.all { it >= AUDIBLE }, cut = s.interrupted)
     }
 
     private fun receive(s: Session) {
@@ -174,5 +181,6 @@ class DirectCapture(
     private companion object {
         /** Asi −40 dBFS ve špičce; řeč ji překročí vždy, šum linky ne. */
         const val AUDIBLE = 330
+        const val READ_TIMEOUT_MS = 10_000
     }
 }

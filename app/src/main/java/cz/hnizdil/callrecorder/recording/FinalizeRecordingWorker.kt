@@ -19,6 +19,8 @@ import kotlinx.coroutines.withContext
  * Převod zvuku běží v procesu vždy jen jeden, čekání na retry neblokuje další hovory. */
 class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        // Dlouhé zpracování i čekání na předchozí hovor běží na popředí; když to systém nedovolí, pokračuje na pozadí.
+        runCatching { setForeground(applicationContext.foreground(NOTIFICATION_ID, "Zpracovává se nahrávka hovoru", processing = true)) }
         serially { processRecording() }
     }
 
@@ -28,8 +30,6 @@ class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : Coroutin
         val container = (applicationContext as CallRecorderApp).container
         val finalizer = container.finalizer
         return try {
-            // Dlouhé zpracování převádíme na popředí; při omezení systému na pozadí bezpečně pokračuje normálně.
-            runCatching { setForeground(applicationContext.foreground(NOTIFICATION_ID, "Zpracovává se nahrávka hovoru", processing = true)) }
             finalizer.finalize(callId, again = runAttemptCount > 0)
             container.transcription.startAfterRecording(callId)
             container.backup.startAfter(callId)

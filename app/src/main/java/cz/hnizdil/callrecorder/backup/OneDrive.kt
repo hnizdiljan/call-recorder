@@ -61,10 +61,12 @@ class OneDrive(private val http: ServiceHttp, baseUrl: String = "https://graph.m
         (checked(get(token, "special/approot")).json()["parentReference"] as? JsonObject)?.string("driveId") ?: malformedResponse()
 
     suspend fun save(token: String, time: Long, audio: File?, data: String, text: String?, checkConsent: suspend () -> Unit) {
-        suspend fun put(name: String, body: RequestBody, preserve: (JsonObject) -> Boolean) {
+        suspend fun put(name: String, body: RequestBody, preserve: ((JsonObject) -> Boolean)?) {
             val path = "special/approot:/$time.$name"
-            val old = get(token, path)
-            if (old.code != 404 && preserve(checked(old).json())) return
+            if (preserve != null) {
+                val old = get(token, path)
+                if (old.code != 404 && preserve(checked(old).json())) return
+            }
             if (body.contentLength() > 250_000_000) throw ServiceException.Rejected("Soubor přesahuje limit 250 MB pro OneDrive")
             checkConsent()
             checked(http.send(ONEDRIVE, request(token, "$path:/content").put(body).build()))
@@ -74,8 +76,8 @@ class OneDrive(private val http: ServiceHttp, baseUrl: String = "https://graph.m
             put(extension, audio.asRequestBody(audioMimeType(audio).toMediaType())) { it.number("size") == audio.length() }
         }
         // I při obnově z jiného zařízení může být místní přepis dosud prázdný.
-        put("json", data.toRequestBody("application/json".toMediaType())) { text == null }
-        if (text != null) put("txt", text.toRequestBody("text/plain".toMediaType())) { false }
+        put("json", data.toRequestBody("application/json".toMediaType()), { _: JsonObject -> true }.takeIf { text == null })
+        if (text != null) put("txt", text.toRequestBody("text/plain".toMediaType()), preserve = null)
     }
 
     override suspend fun inventory(token: String): BackupInventory {

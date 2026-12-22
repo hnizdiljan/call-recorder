@@ -12,11 +12,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +33,11 @@ import cz.hnizdil.callrecorder.ui.components.SettingRow
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.tasks.TaskRow
 import cz.hnizdil.callrecorder.ui.tasks.addToCalendar
+import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.ui.components.EmptyState
+import cz.hnizdil.callrecorder.ui.components.rememberUndo
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
+import cz.hnizdil.callrecorder.ui.tasks.taskDoneText
 
 /** Historie s jedním člověkem: o čem byla řeč naposledy, co je mezi vámi otevřené a všechny hovory. */
 @Composable
@@ -40,12 +45,17 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
     val context = LocalContext.current
     val person by viewModel.person.collectAsStateWithLifecycle()
     val today = rememberToday()
-    var choosing by remember { mutableStateOf(false) }
-    Scaffold(topBar = { AppBar(person?.who.orEmpty(), onBack) }) { padding ->
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val missing by viewModel.missing.collectAsStateWithLifecycle()
+    val undo = rememberUndo()
+    Scaffold(topBar = { AppBar(person?.who.orEmpty(), onBack) }, snackbarHost = { SnackbarHost(undo.host) }) { padding ->
+        if (missing || person?.sections?.isEmpty() == true) {
+            return@Scaffold EmptyState(AppIcons.Phone, "Žádné hovory", "Hovory s tímto člověkem už v telefonu nejsou.", Modifier.padding(padding))
+        }
         val p = person ?: return@Scaffold
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "totals") { Explanation(p.totals) }
-            if (p.canHaveRule) item(key = "rule") { SettingRow("Soukromí", p.rule.label, onClick = { choosing = true }) }
+            if (p.canHaveRule) item(key = "rule") { SettingRow("Soukromí", p.rule.label + p.ruleOf?.let { ", podle kontaktu $it se stejným číslem" }.orEmpty(), onClick = { choosing = true }) }
             p.last?.let { (call, summary) ->
                 item(key = "last") {
                     SectionTitle("Naposledy, ${momentLabel(call.startedAt, today)}")
@@ -66,7 +76,7 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                     TaskOwner.UNKNOWN -> "Není jasné, čí"
                 }
                 TaskRow(
-                    item.task, owner, today, Modifier.animateItem().padding(horizontal = 8.dp), onDone = { viewModel.setDone(item.task.id, it) },
+                    item.task, owner, today, Modifier.animateItem().padding(horizontal = 8.dp), onDone = { done -> viewModel.setDone(item.task.id, done); undo.show(taskDoneText(done)) { viewModel.setDone(item.task.id, !done) } },
                     onCalendar = { context.addToCalendar(item.task, p.who, item.startedAt) }, onClick = { onOpenCall(item.task.callId) },
                 )
             }

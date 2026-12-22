@@ -48,11 +48,11 @@ interface TranscriptDao {
     @Query("SELECT id FROM calls WHERE transcriptStatus IN (:status)")
     suspend fun findCallIds(vararg status: StepStatus): List<Long>
 
+    /** Hovory bez přepisu; [inPhone] = přepisuje se v telefonu, takže smějí i ty, které telefon nesmí opustit. */
     @Query(
         "SELECT id FROM calls WHERE transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
             "AND audioPath IS NOT NULL AND NOT silentWarning AND (:inPhone OR NOT localOnly) ORDER BY startedAt DESC",
     )
-    /** [inPhone] = přepisuje se v telefonu, takže smějí i hovory, které telefon nesmí opustit. */
     suspend fun findMissing(inPhone: Boolean = false): List<Long>
 
     /** Smaže chybu staré fronty, jen když hovor pořád čeká; vrací 0, když se mezitím rozběhl nebo skončil. */
@@ -62,6 +62,10 @@ interface TranscriptDao {
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET transcriptStatus = 'QUEUED' WHERE id = :callId AND transcriptStatus = 'RUNNING'")
     suspend fun requeue(callId: Long)
+
+    /** Služba odmítla klíč: všechny rozdělané přepisy by dopadly stejně. */
+    @Query("UPDATE calls SET transcriptStatus = 'FAILED', transcriptError = :error WHERE transcriptStatus IN ('QUEUED', 'RUNNING')")
+    suspend fun failAll(error: String)
 
     @Query("SELECT COUNT(*) FROM phrases WHERE callId = :callId")
     suspend fun countPhrases(callId: Long): Int
@@ -81,7 +85,12 @@ interface TranscriptDao {
         swapPhrases(callId)
         swapTaskOwners(callId)
         if (summarize) setSummaryStatus(callId, StepStatus.QUEUED)
+        backUpAgain(callId)
     }
+
+    /** Zálohovaný hovor se změněným textem odejde s další zálohou. */
+    @Query("UPDATE calls SET backupStatus = 'QUEUED' WHERE id = :callId AND backupStatus IN ('DONE', 'RUNNING') AND NOT localOnly")
+    suspend fun backUpAgain(callId: Long)
 
     @Query("UPDATE calls SET originalPath = NULL WHERE id = :callId")
     suspend fun clearOriginal(callId: Long)

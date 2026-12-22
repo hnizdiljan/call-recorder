@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 /** Poslední shrnutý hovor ze zadaných. */
 data class LatestCallTitle(val callId: Long, val startedAt: Long, val title: String)
 
+private const val OPEN_TASK = "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
+    "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId "
+
 /** Shrnutí, úkoly a jejich stav. */
 @Dao
 interface SummaryDao {
@@ -18,9 +21,6 @@ interface SummaryDao {
 
     @Query("SELECT * FROM tasks WHERE callId = :callId ORDER BY id")
     fun observeTasks(callId: Long): Flow<List<TaskEntity>>
-
-    @Query("SELECT * FROM summaries")
-    fun observeSummaries(): Flow<List<SummaryEntity>>
 
     @Query("SELECT * FROM summaries")
     suspend fun getAllSummaries(): List<SummaryEntity>
@@ -53,9 +53,7 @@ interface SummaryDao {
 
     /** Nejbližší termíny první, úkoly bez termínu na konci od nejnovějšího hovoru. */
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
-            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
-            "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
+        OPEN_TASK + "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
     )
     fun observeOpenTasks(): Flow<List<OpenTask>>
 
@@ -64,24 +62,18 @@ interface SummaryDao {
     fun observeHasOpenTasks(): Flow<Boolean>
 
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
-            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
-            "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
+        OPEN_TASK + "WHERE NOT tasks.done ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
     )
     suspend fun openTasks(): List<OpenTask>
 
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
-            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
-            "WHERE NOT tasks.done AND tasks.callId IN (:callIds) " +
+        OPEN_TASK + "WHERE NOT tasks.done AND tasks.callId IN (:callIds) " +
             "ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id",
     )
     fun observeOpenTasksForCalls(callIds: List<Long>): Flow<List<OpenTask>>
 
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
-            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
-            "WHERE NOT tasks.done AND tasks.callId IN (:callIds) " +
+        OPEN_TASK + "WHERE NOT tasks.done AND tasks.callId IN (:callIds) " +
             "ORDER BY tasks.due IS NULL, tasks.due, calls.startedAt DESC, tasks.id LIMIT :limit",
     )
     suspend fun findOpenTasksForCalls(callIds: List<Long>, limit: Int): List<OpenTask>
@@ -98,9 +90,7 @@ interface SummaryDao {
     }
 
     @Query(
-        "SELECT tasks.*, calls.contactName, calls.phoneNumber, calls.startedAt, summaries.title AS callTitle, calls.app " +
-            "FROM tasks JOIN calls ON calls.id = tasks.callId LEFT JOIN summaries ON summaries.callId = tasks.callId " +
-            "WHERE tasks.done ORDER BY calls.startedAt DESC, tasks.id",
+        OPEN_TASK + "WHERE tasks.done ORDER BY calls.startedAt DESC, tasks.id",
     )
     fun observeDoneTasks(): Flow<List<OpenTask>>
 
@@ -137,6 +127,10 @@ interface SummaryDao {
     /** Vrací 0, když hovor mezitím někdo smazal. */
     @Query("UPDATE calls SET summaryStatus = :status, summaryError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
+
+    /** Služba odmítla klíč, viz [TranscriptDao.failAll]. */
+    @Query("UPDATE calls SET summaryStatus = 'FAILED', summaryError = :error WHERE summaryStatus IN ('QUEUED', 'RUNNING')")
+    suspend fun failAll(error: String)
 
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET summaryStatus = 'QUEUED' WHERE id = :callId AND summaryStatus = 'RUNNING'")

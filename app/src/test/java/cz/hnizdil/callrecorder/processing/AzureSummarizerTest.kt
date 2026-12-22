@@ -180,7 +180,7 @@ class AzureSummarizerTest {
         respond(404, """{"error":{"code":"DeploymentNotFound"}}""")
         assertEquals("Model „muj-model“ v Azure není", assertThrows(ServiceException.Rejected::class.java) { summarize() }.message)
         respond(401, "")
-        assertEquals("Klíč k Azure neplatí", assertThrows(ServiceException.Rejected::class.java) { summarize() }.message)
+        assertEquals("Klíč k Azure neplatí", assertThrows(ServiceException.BadKey::class.java) { summarize() }.message)
         respond(429, "")
         assertThrows(ServiceException.Temporary::class.java) { summarize() }
     }

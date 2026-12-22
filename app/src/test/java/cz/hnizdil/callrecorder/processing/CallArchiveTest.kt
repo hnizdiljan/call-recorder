@@ -42,11 +42,13 @@ class CallArchiveTest {
     private val archive = CallArchive(
         db.callDao(), db.transcriptDao(), db.summaryDao(), azure,
         object : Assistant {
-            override suspend fun choose(question: Question, index: String, azure: AzureSettings) = lead.also { asked = question; this@CallArchiveTest.index = index }
+            override suspend fun choose(question: Question, index: String, azure: AzureSettings) = lead.also { asked = question; this@CallArchiveTest.index = index; onChoose() }
             override suspend fun answer(question: Question, transcripts: String, azure: AzureSettings) = reply.also { read = transcripts }
         },
         now = { ZonedDateTime.of(2026, 12, 19, 20, 0, 0, 0, ZoneId.of("Europe/Prague")) },
     )
+
+    private var onChoose: suspend () -> Unit = {}
 
     @After fun close() = db.close()
 
@@ -103,6 +105,16 @@ class CallArchiveTest {
         assertFalse("Lékař" in index)
         assertEquals(null, read)
         assertEquals(emptyList<Source>(), answer.sources)
+    }
+
+    /** Uživatel hovor označil za soukromý, zatímco model vybíral, kam se podívat. */
+    @Test
+    fun callMadePrivateBetweenQuestionsIsNotSent() = runTest {
+        val doctor = call("Lékař", "Výsledky jsou dobré.")
+        lead = Lead(listOf(doctor), emptyList(), null)
+        onChoose = { db.callDao().keepInPhone(doctor) }
+        assertEquals("V hovorech o tom nic není.", archive.ask("Jak dopadly výsledky?", emptyList()).text)
+        assertEquals(null, read)
     }
 
     @Test

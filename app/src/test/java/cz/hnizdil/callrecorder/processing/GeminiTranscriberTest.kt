@@ -137,10 +137,10 @@ class GeminiTranscriberTest {
             """[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}]""",
         )) {
             respond(400, body)
-            assertEquals("Klíč ke Gemini neplatí", assertThrows(ServiceException.Rejected::class.java) { transcribe() }.message)
+            assertEquals("Klíč ke Gemini neplatí", assertThrows(ServiceException.BadKey::class.java) { transcribe() }.message)
         }
         respond(403, "")
-        assertEquals("Klíč ke Gemini neplatí", assertThrows(ServiceException.Rejected::class.java) { transcribe() }.message)
+        assertEquals("Klíč ke Gemini neplatí", assertThrows(ServiceException.BadKey::class.java) { transcribe() }.message)
     }
 
     @Test
@@ -153,7 +153,7 @@ class GeminiTranscriberTest {
 
     @Test
     fun missingKeyNeverLeavesPhone() {
-        val e = assertThrows(ServiceException.Rejected::class.java) { transcribe(with = settings.copy(geminiKey = "")) }
+        val e = assertThrows(ServiceException.BadKey::class.java) { transcribe(with = settings.copy(geminiKey = "")) }
         assertTrue("Klíč ke Gemini neplatí" == e.message && server.requestCount == 0)
     }
 }

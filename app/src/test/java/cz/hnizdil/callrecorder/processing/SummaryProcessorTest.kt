@@ -85,6 +85,18 @@ class SummaryProcessorTest {
     private suspend fun summarizeInPhone(charging: Boolean = false) =
         azure.update { it.copy(summaryService = SummaryService.LOCAL, summaryModel = "gemma", inPhoneWhenCharging = charging) }
 
+    /** Uživatel požádal o nové shrnutí. */
+    private suspend fun again(id: Long): Outcome { processor.request(id); return processor.run(id) }
+
+    @Test
+    fun finishedSummaryIsNotPaidTwice() = runTest {
+        val id = insertCall()
+        processor.run(id)
+        sent = null
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+    }
+
     /** Soukromý hovor shrnutý v telefonu nikam neodešel a souhlas s odesláním tím nevznikl. */
     @Test
     fun privateCallIsSummarizedInPhoneWithoutConsent() = runTest {
@@ -202,7 +214,7 @@ class SummaryProcessorTest {
     fun repeatedSummaryIsQuietAndStartsFromOriginalText() = runTest {
         val id = insertCall()
         processor.run(id)
-        processor.run(id)
+        again(id)
         assertEquals(1, ready.size)
         // Případné staré hlášení o nezdaru už neplatí.
         assertEquals(listOf(id), cleared)
@@ -215,7 +227,7 @@ class SummaryProcessorTest {
         processor.run(id)
         assertTrue(sent!!.doneTasks.isEmpty())
         summaries.setTaskDone(summaries.observeTasks(id).first()[0].id, true)
-        processor.run(id)
+        again(id)
         assertEquals(listOf(true to "Poslat fotku"), sent!!.doneTasks.map { (it.owner == TaskOwner.ME) to it.text })
     }
 

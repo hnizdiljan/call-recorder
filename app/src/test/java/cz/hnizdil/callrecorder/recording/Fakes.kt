@@ -34,7 +34,7 @@ class FakeCallDao : CallDao {
             endedAt = endedAt, durationSec = durationSec, phoneNumber = phoneNumber, contactName = contactName,
             direction = direction, wavPath = wavPath, audioPath = audioPath, originalPath = originalPath,
             speakerApplied = speakerApplied, status = status, errorMessage = errorMessage, silentWarning = silentWarning,
-            levelsCsv = levelsCsv, micMode = micMode, micDetail = micDetail, headsetWarning = headsetWarning, localOnly = localOnly, app = app, otherCallers = otherCallers,
+            levelsCsv = levelsCsv, micMode = micMode, micDetail = micDetail, headsetWarning = headsetWarning, app = app, otherCallers = otherCallers,
         )
         flow.value++
         1
@@ -51,6 +51,12 @@ class FakeCallDao : CallDao {
     }
     override suspend fun findTranscribedPublic() =
         rows.values.filter { it.transcriptStatus == StepStatus.DONE && !it.localOnly }.sortedByDescending { it.startedAt }
+    override suspend fun keepInPhone(id: Long) { rows[id]?.let { rows[id] = it.copy(localOnly = true); flow.value++ } }
+    override suspend fun retryRecording(id: Long): Int {
+        val failed = rows[id]?.takeIf { it.status == CallStatus.FAILED } ?: return 0
+        rows[id] = failed.copy(status = CallStatus.FINALIZING, errorMessage = null); flow.value++
+        return 1
+    }
     override suspend fun contacts() = rows.values.map { CallContact(it.id, it.phoneNumber, it.contactName, it.otherCallers) }
     /** Kolikrát se někdo začal dívat na hovor; každé sledování je v aplikaci jeden dotaz do databáze. */
     var observers = 0

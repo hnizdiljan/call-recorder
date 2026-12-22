@@ -49,7 +49,6 @@ class TasksViewModel(private val summaries: SummaryDao) : ViewModel() {
     val uiState: StateFlow<TasksUiState> = showDone
         .flatMapLatest { done ->
             flow {
-                emit(TasksUiState(done, null))
                 val source = if (done) {
                     summaries.observeDoneTasks().map { listOf(TaskSection("", it)).filter { s -> s.tasks.isNotEmpty() } }
                 } else {
@@ -60,11 +59,6 @@ class TasksViewModel(private val summaries: SummaryDao) : ViewModel() {
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksUiState())
-
-    /** null, dokud se úkoly aktuální záložky nenačtou. */
-    val sections: StateFlow<List<TaskSection>?> = uiState
-        .map { it.sections }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setShowDone(done: Boolean) { showDone.value = done }
 

@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.data.audioMimeType
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -29,7 +30,7 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
         val definition = Definition(phraseList = if (phrases.isEmpty()) null else PhraseList(phrases))
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("definition", JSON.encodeToString(definition))
-            .addFormDataPart("audio", "audio.${audio.extension}", audio.asRequestBody(audioType(audio).toMediaType()))
+            .addFormDataPart("audio", "audio.${audio.extension}", audio.asRequestBody(audioMimeType(audio).toMediaType()))
             .build()
         val text = http.post(
             azure, "/speechtotext/transcriptions:transcribe?api-version=2025-10-15", "Ocp-Apim-Subscription-Key", body,
@@ -44,12 +45,6 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
             val phrase = TranscribedPhrase(p.speaker, p.offsetMilliseconds, p.durationMilliseconds, text)
             LongPhrases.byWords(phrase, p.words.map { TimedWord(it.offsetMilliseconds, it.durationMilliseconds) }) ?: listOf(phrase)
         }
-    }
-
-    private fun audioType(file: File) = when (file.extension) {
-        "flac" -> "audio/flac"
-        "wav" -> "audio/wav"
-        else -> "audio/mp4"
     }
 
     @Serializable

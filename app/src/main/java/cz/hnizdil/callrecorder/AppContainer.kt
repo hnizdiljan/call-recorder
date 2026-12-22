@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Room
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -17,6 +18,7 @@ import cz.hnizdil.callrecorder.backup.RestoreProcessor
 import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.AudioCleaner
 import cz.hnizdil.callrecorder.data.CallDao
+import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.data.StepStatus
@@ -59,6 +61,7 @@ import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
 import cz.hnizdil.callrecorder.processing.driveScheduler
 import cz.hnizdil.callrecorder.recording.AacEncoder
 import cz.hnizdil.callrecorder.recording.AndroidCallInfoProvider
+import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeRecordingWorker
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
@@ -78,6 +81,7 @@ import cz.hnizdil.callrecorder.settings.importAzureSettings
 import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -96,10 +100,13 @@ private const val TRANSCRIBE = "transcribe"
 private const val SUMMARIZE = "summarize"
 private const val LEGACY_IN_PHONE = "transcribe-local"
 
+/** Chyba práce na pozadí (třeba databáze) nesmí shodit aplikaci uprostřed hovoru. Do logu jde jen její druh. */
+val logErrors = CoroutineExceptionHandler { _, e -> Log.w("CallRecorder", "Práce na pozadí selhala: ${e.javaClass.simpleName}") }
+
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
 class AppContainer(val context: Context) {
     /** Práce na pozadí, která nepatří žádné obrazovce. */
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + logErrors)
 
     val database: AppDatabase by lazy {
         Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").addMigrations(AppDatabase.MIGRATION_9_10).build()
@@ -113,7 +120,7 @@ class AppContainer(val context: Context) {
     private val appSettingsStore: DataStoreAppSettingsStore by lazy { DataStoreAppSettingsStore(context) }
     val appSettings: AppSettingsStore get() = appSettingsStore
     val isAppLocked: Boolean get() = appSettingsStore.isLockedFailClosed
-    val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao) }
+    val contactRules by lazy { ContactRules(database.contactRuleDao(), callDao, onReleased = { backup.requestMissing() }) }
     val reminders by lazy { Reminders(context, appSettings, database.summaryDao(), notifications) }
     val notifications: RecordingNotifications by lazy { RecordingNotifications(context, isAppLocked = ::isAppLocked) }
     val finalizer: RecordingFinalizer by lazy {
@@ -146,6 +153,7 @@ class AppContainer(val context: Context) {
             trialScheduler = CallStepWorker.scheduler<TrialTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
             hasWork = { CallStepWorker.isWaiting(context, TRANSCRIBE, it) },
             isTrial = { CallStepWorker.isWaiting(context, TRANSCRIBE, it, TrialTranscribeWorker::class.java) },
+            backUp = { backup.startAfter(it) },
         ).also(::startRerouting)
     }
 
@@ -154,10 +162,10 @@ class AppContainer(val context: Context) {
      * prvního použití přepisu, ať proces vznikl jakkoli.
      */
     private fun startRerouting(processor: TranscriptionProcessor) {
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        appScope.launch {
             azureStore.settings.map(processor::route).distinctUntilChanged().drop(1).collect { runCatching { processor.reroute() } }
         }
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        appScope.launch {
             azureStore.settings.map(summaries::route).distinctUntilChanged().drop(1).collect { runCatching { summaries.reroute() } }
         }
     }
@@ -172,6 +180,7 @@ class AppContainer(val context: Context) {
             chargingScheduler = CallStepWorker.scheduler<LocalSummarizeWorker>(context, SUMMARIZE, needsNetwork = false, charging = true),
             trialScheduler = CallStepWorker.scheduler<TrialSummarizeWorker>(context, SUMMARIZE, needsNetwork = false),
             isTrial = { CallStepWorker.isWaiting(context, SUMMARIZE, it, TrialSummarizeWorker::class.java) },
+            hasWork = { CallStepWorker.isWaiting(context, SUMMARIZE, it) },
         )
     }
 
@@ -205,6 +214,7 @@ class AppContainer(val context: Context) {
             directStore, LocalDebugging(AdbPorts(context)), notifications, appScope,
             apkPath = { context.applicationInfo.sourceDir }, DirectAuto(context.noBackupFilesDir), PhoneDebuggingSwitch(context),
             scheduleCheckUp = { DirectWorker.schedule(context, it) },
+            inCall = { AiClient.callActive.value },
         )
     }
     val directAudio by lazy { DirectCapture(endpoint = directStore::load) }
@@ -213,6 +223,12 @@ class AppContainer(val context: Context) {
     suspend fun recoverProcessing() {
         recoverStep { appSettings.current() }
         recoverStep { direct.recover() }
+        // Bez zapnuté služby usnadnění by hovor přerušený pádem zůstal navždy „Nahrává se“.
+        recoverStep {
+            if (!CallRecorderAccessibilityService.handlesRecordings) {
+                callDao.findByStatus(CallStatus.RECORDING, CallStatus.FINALIZING).forEach { finalizeScheduler.enqueue(it.id) }
+            }
+        }
         // Bez rozpracovaných hovorů se nemusí vytvářet klienti služeb ani číst klíče.
         recoverStep {
             val waiting = database.transcriptDao().findCallIds(StepStatus.QUEUED, StepStatus.RUNNING)

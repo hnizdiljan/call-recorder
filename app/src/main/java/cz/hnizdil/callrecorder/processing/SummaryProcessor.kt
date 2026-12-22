@@ -73,6 +73,8 @@ class SummaryProcessor(
     private val trialScheduler: StepScheduler = localScheduler,
     /** Čekající úloha hovoru je ruční shrnutí v telefonu. */
     private val isTrial: suspend (Long) -> Boolean = { false },
+    /** Hovor už má naplánované nebo běžící shrnutí (v jakékoli frontě). */
+    private val hasWork: suspend (Long) -> Boolean = { false },
 ) : CallStep {
     private fun queueFor(settings: AzureSettings) = when {
         !settings.summarizesInPhone -> scheduler
@@ -122,7 +124,10 @@ class SummaryProcessor(
     suspend fun reroute() {
         val settings = azure.current()
         if (waitsForModel(settings)) return
-        summaries.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.forEach { queueFor(settings).enqueue(it, restart = true) }
+        summaries.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.forEachIndexed { i, id ->
+            // Hovory bez úlohy pouští postupně ty dokončené.
+            if (i < maxActive(settings) || hasWork(id)) queueFor(settings).enqueue(id, restart = true)
+        }
     }
 
     /** Doplní shrnutí všem přepsaným hovorům, které ho nemají. Vrací jejich počet. Soukromé hovory tím neschválí. */
@@ -130,8 +135,6 @@ class SummaryProcessor(
         val settings = azure.current()
         var left = maxActive(settings)
         summaries.findMissing(settings.summarizesInPhone).onEach { id ->
-            val call = calls.getById(id) ?: return@onEach
-            if (forbidden(call, settings) || transcripts.countPhrases(id) == 0) return@onEach
             // Naplánuje se jen pár hovorů, další pouští ty dokončené.
             if (summaries.setStatus(id, StepStatus.QUEUED, null) == 1 && left > 0) {
                 queueFor(settings).enqueue(id, restart = true)
@@ -153,7 +156,13 @@ class SummaryProcessor(
             val settings = azure.current()
             if (waitsForModel(settings)) return@runCatching
             val queue = queueFor(settings)
-            summaries.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.take(maxActive(settings)).forEach { queue.enqueue(it, restart = false) }
+            var left = maxActive(settings)
+            for (id in summaries.findCallIds(StepStatus.QUEUED)) {
+                if (left == 0) break
+                if (isTrial(id)) continue
+                queue.enqueue(id, restart = false)
+                left--
+            }
         }
     }
 
@@ -169,10 +178,13 @@ class SummaryProcessor(
 
     private suspend fun attempt(callId: Long, inPhone: Boolean): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
+        // Zopakovaná úloha, které systém nestihl zapsat výsledek; hotové shrnutí se nesmí platit podruhé.
+        if (call.summaryStatus == StepStatus.DONE) return Outcome.DONE
         return try {
             val settings = azure.current().let { if (inPhone) it.copy(summaryService = SummaryService.LOCAL) else it }
             if (forbidden(call, settings) || !inPhone && !settings.transcribes || settings.summaryService == SummaryService.NONE) {
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
+                backUp(callId)
                 return Outcome.DONE
             }
             if (waitsForModel(settings)) return Outcome.DONE.also { summaries.setStatus(callId, StepStatus.QUEUED, null) }
@@ -180,6 +192,7 @@ class SummaryProcessor(
                 // Přepis v telefonu jde i bez Azure, jen shrnutí pak není.
                 if (!settings.transcribesLocally) return fail(callId, "Chybí připojení k Azure")
                 summaries.setStatus(callId, StepStatus.NONE, null)
+                backUp(callId)
                 return Outcome.DONE
             }
             // Stav se mění před načtením vět: pozdější nový přepis ho vrátí do fronty a naplánuje nový pokus.
@@ -206,6 +219,11 @@ class SummaryProcessor(
         } catch (e: ServiceException.Temporary) {
             summaries.setStatus(callId, StepStatus.QUEUED, e.message)
             Outcome.RETRY
+        } catch (e: ServiceException.BadKey) {
+            // Souběžný hovor už stejnou chybu ohlásil.
+            if (calls.getById(callId)?.summaryStatus != StepStatus.FAILED) fail(callId, e.message!!)
+            summaries.failAll(e.message!!)
+            Outcome.FAILED
         } catch (e: ServiceException) {
             fail(callId, e.message!!)
         } catch (e: Exception) {

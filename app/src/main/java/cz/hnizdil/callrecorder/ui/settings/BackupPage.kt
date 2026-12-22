@@ -152,8 +152,12 @@ class BackupViewModel(
         if (backups.startTimes().isEmpty()) missing.value = restore.check().takeIf { it.total > 0 }
     }
 
+    /** Prochází se záloha v cloudu; u velké to trvá i desítky sekund. */
+    val checking = MutableStateFlow(false)
+
     fun checkMissing() = attempt {
-        val found = restore.check()
+        checking.value = true
+        val found = try { restore.check() } finally { checking.value = false }
         if (found.total > 0) missing.value = found else nothingMissing.value = true
     }
 
@@ -286,7 +290,8 @@ fun BackupPage(viewModel: BackupViewModel, onLeaving: () -> Unit, onBack: () -> 
 
 @Composable
 private fun Restore(settings: BackupSettings, busy: Boolean, viewModel: BackupViewModel) = if (settings.restore == null) {
-    SettingRow("Obnovit hovory ze zálohy", "Doplní do telefonu, co v něm chybí", onClick = { if (!busy) viewModel.checkMissing() })
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    SettingRow("Obnovit hovory ze zálohy", if (checking) "Zjišťuji, co v telefonu chybí…" else "Doplní do telefonu, co v něm chybí", onClick = { if (!busy) viewModel.checkMissing() })
 } else {
     SettingRow(
         "Obnovuji hovory ze zálohy", restoreLeftText(settings.restoreLeft) + if (settings.wifiOnly) ", stahuje se jen přes Wi-Fi" else "",

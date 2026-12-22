@@ -93,10 +93,15 @@ class CallDetailViewModelTest {
     }
 
     @Test
-    fun retryEnqueuesFinalization() {
+    fun retryEnqueuesFinalizationOnce() = runTest {
         val finalizer = FakeFinalizer()
-        viewModel(7, finalizer).retry()
-        assertEquals(listOf(7L), finalizer.enqueued)
+        val dao = FakeCallDao()
+        val id = dao.insert(CallEntity(startedAt = 1, audioSource = AudioSourceOption.MIC, speakerMethod = SpeakerMethod.OFF, status = CallStatus.FAILED, errorMessage = "Převod zvuku se nepovedl"))
+        val vm = viewModel(id, finalizer, dao)
+        vm.retry(); vm.retry()
+        assertEquals(listOf(id), finalizer.enqueued)
+        assertEquals(CallStatus.FINALIZING, dao.getById(id)!!.status)
+        assertNull(dao.getById(id)!!.errorMessage)
     }
 
     @Test

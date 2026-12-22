@@ -18,6 +18,7 @@ import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -91,8 +92,11 @@ class TranscriptionProcessorTest {
             trialScheduler = { id, _ -> queuedLocally += id; trials += id },
             hasWork = { it in queuedLocally },
             isTrial = { it in trials },
+            backUp = { backedUp += it },
         )
     }
+
+    private val backedUp = mutableListOf<Long>()
 
     private suspend fun useLocal(model: String = "parakeet-ultra") =
         azure.update { AzureSettings(transcriptService = TranscriptService.LOCAL, localModel = model) }
@@ -126,6 +130,61 @@ class TranscriptionProcessorTest {
         assertNull(call(id).originalPath)
         assertFalse(File(tmp.root, "a.flac").exists())
         assertTrue(File(tmp.root, "a.m4a").exists())
+    }
+
+    /** Uživatel požádal o nový přepis. */
+    private suspend fun again(id: Long): Outcome { processor.request(id); return processor.run(id) }
+
+    /** Úloha skončila, ale systém její výsledek nezapsal a spustil ji znovu; podruhé se neplatí. */
+    @Test
+    fun finishedTranscriptIsNotPaidTwice() = runTest {
+        val id = insertCall()
+        processor.run(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentFiles)
+    }
+
+    /** Bez shrnutí by se text do zálohy nikdy nedostal a hovor by navždy čekal na shrnutí. */
+    @Test
+    fun transcriptWithoutSummaryIsBackedUp() = runTest {
+        useLocal()
+        val id = insertCall()
+        processor.run(id)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        assertEquals(listOf(id), backedUp)
+        assertTrue(summarized.isEmpty())
+    }
+
+    @Test
+    fun privateCallIsSummarizedAutomaticallyOnlyInPhone() = runTest {
+        useLocal()
+        azure.update { it.copy(summaryService = SummaryService.LOCAL) }
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.run(id)
+        assertEquals(listOf(id), summarized)
+    }
+
+    /** Jeden neplatný klíč = jedno upozornění, ne jedno za každý čekající hovor. */
+    @Test
+    fun badKeyStopsTheWholeQueue() = runTest {
+        val ids = List(3) { insertCall().also { id -> transcripts.setStatus(id, StepStatus.QUEUED, null) } }
+        answer = { throw ServiceException.BadKey("Klíč k Azure neplatí") }
+        assertEquals(Outcome.FAILED, processor.run(ids[0]))
+        assertEquals(listOf("Klíč k Azure neplatí"), failures)
+        assertTrue(ids.all { call(it).transcriptStatus == StepStatus.FAILED && call(it).transcriptError == "Klíč k Azure neplatí" })
+        assertTrue(enqueued.isEmpty())
+    }
+
+    /** Soukromí zapnuté během přepisu zastaví další odesílání, tady původní zvuk místo nečitelného. */
+    @Test
+    fun callMadePrivateDuringTranscriptionIsNotSentAgain() = runTest {
+        val id = insertCall()
+        answer = { calls.keepInPhone(id); throw ServiceException.BadAudio() }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a"), sentFiles)
+        assertEquals(StepStatus.NONE, call(id).transcriptStatus)
+        assertTrue(failures.isEmpty())
     }
 
     @Test
@@ -196,7 +255,7 @@ class TranscriptionProcessorTest {
         val id = insertCall()
         processor.run(id)
         answer = { throw ServiceException.Rejected("Klíč k Azure neplatí") }
-        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Outcome.FAILED, again(id))
         assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
         assertEquals(listOf("Klíč k Azure neplatí"), failures)
         assertEquals(2, texts(id).size)
@@ -333,7 +392,7 @@ class TranscriptionProcessorTest {
         val id = insertCall()
         processor.run(id)
         answer = { emptyList() }
-        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Outcome.FAILED, again(id))
         assertEquals(2, texts(id).size)
         assertEquals("V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis", call(id).transcriptError)
     }
@@ -499,10 +558,10 @@ class TranscriptionProcessorTest {
         assertEquals("nedokončená strana", listOf("a.m4a"), sentFiles)
         sides("me", "other"); sentFiles.clear()
         answer = { audio -> if (audio.name == "a.m4a") listOf(TranscribedPhrase(0, 0, 500, "Haló?")) else throw ServiceException.BadAudio() }
-        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(Outcome.DONE, again(id))
         assertEquals("nečitelné strany", "a.m4a", sentFiles.last())
         azure.update { it.copy(splitSides = false) }; sentFiles.clear()
-        processor.run(id)
+        again(id)
         assertEquals("vypnuté v nastavení", listOf("a.m4a"), sentFiles)
     }
 
@@ -982,7 +1041,7 @@ class TranscriptionProcessorTest {
         assertEquals(1, sentFiles.count { it == "a.me.m4a" })
         assertEquals(2, sentFiles.count { it == "a.other.m4a" })
         // Ruční nový přepis už zase platí za obě.
-        processor.run(id)
+        again(id)
         assertEquals(2, sentFiles.count { it == "a.me.m4a" })
     }
 

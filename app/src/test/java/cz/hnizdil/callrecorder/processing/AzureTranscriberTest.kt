@@ -106,7 +106,7 @@ class AzureTranscriberTest {
     fun wrongKeyIsRejected() {
         for (code in listOf(401, 403)) {
             respond(code, "tajny text serveru")
-            val e = assertThrows(ServiceException.Rejected::class.java) { transcribe() }
+            val e = assertThrows(ServiceException.BadKey::class.java) { transcribe() }
             assertEquals("Klíč k Azure neplatí", e.message)
         }
     }
@@ -175,7 +175,7 @@ class AzureTranscriberTest {
     /** OkHttp by jinak dal celý klíč do textu výjimky. */
     @Test
     fun unusableKeyIsRejectedWithoutLeakingIt() {
-        val e = assertThrows(ServiceException.Rejected::class.java) {
+        val e = assertThrows(ServiceException.BadKey::class.java) {
             runBlocking { transcriber.transcribe(audio, azure.copy(key = "tajny\u200Bklic"), emptyList()) }
         }
         assertEquals("Klíč k Azure neplatí", e.message)

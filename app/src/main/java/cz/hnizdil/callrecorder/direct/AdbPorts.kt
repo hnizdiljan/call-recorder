@@ -11,7 +11,7 @@ import java.net.ServerSocket
 import java.util.concurrent.Executor
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Telefon chvíli ohlašuje i port, který už zavřel; živý port pozná to, že si ho nejde zabrat. */
@@ -29,7 +29,7 @@ class AdbPorts(context: Context) {
     suspend fun pairing(timeoutMs: Long): Int? = find("_adb-tls-pairing._tcp", timeoutMs)
     suspend fun connection(timeoutMs: Long): Int? = find("_adb-tls-connect._tcp", timeoutMs)
 
-    private suspend fun find(type: String, timeoutMs: Long): Int? = withTimeoutOrNull(timeoutMs) { ports(type).first() }
+    private suspend fun find(type: String, timeoutMs: Long): Int? = withTimeoutOrNull(timeoutMs) { ports(type).firstOrNull() }
 
     private fun ports(type: String) = callbackFlow {
         // Bez vlastního vlákna: systém posílá poslední zprávu ještě po odhlášení a ukončené vlákno by shodilo aplikaci.

@@ -6,7 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
 /** Soukromé kontakty: co se s jejich hovory smí dít. */
-class ContactRules(private val dao: ContactRuleDao, private val calls: CallDao) {
+class ContactRules(
+    private val dao: ContactRuleDao, private val calls: CallDao,
+    /** Hovory přestaly být soukromé, může je převzít záloha. */
+    private val onReleased: suspend () -> Unit = {},
+) {
     val all: Flow<List<ContactRule>> = dao.observeAll()
 
     /** Nejpřísnější z pravidel, která člověku odpovídají. Jméno může být i z názvu souboru v záloze. */
@@ -33,5 +37,6 @@ class ContactRules(private val dao: ContactRuleDao, private val calls: CallDao) 
             person.concerns(call) && (rule != null || others.none { it.concerns(call) || "" in alsoCalled(call.otherCallers) })
         }
         dao.replace(old, person.takeIf { rule != null }, theirs.map { it.id })
+        if (rule == null && theirs.isNotEmpty()) runCatching { onReleased() }
     }
 }

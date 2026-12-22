@@ -47,7 +47,8 @@ class CallArchive(
 
         val found = lead.words.mapNotNull(::ftsQuery).flatMap { transcripts.searchCalls(it) }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }
-        val read = (chosen + found).distinct().take(MAX_CALLS)
+        // Mezi dvěma dotazy mohl uživatel hovor označit za soukromý nebo ho smazat.
+        val read = (chosen + found).distinct().filter { calls.getById(it.id)?.localOnly == false }.take(MAX_CALLS)
         if (read.isEmpty()) return ArchiveAnswer("V hovorech o tom nic není.", emptyList())
         val phrases = read.associate { it.id to transcripts.getPhrases(it.id) }
         val reply = assistant.answer(question, transcripts(read, phrases, lead.words.flatMap(::searchWords)), settings)

@@ -81,12 +81,6 @@ class AdbPairingTest {
         val zeroXNegSign = ByteArray(32).apply { this[0] = 1; this[31] = 0x80.toByte() }
         assertNull(Ed25519.decode(zeroXNegSign))
 
-        // Skalár >= ORDER není kanonický, skalár = 1 je kanonický.
-        val oneScalar = ByteArray(32).apply { this[0] = 1 }
-        assertTrue(Ed25519.isCanonicalScalar(oneScalar))
-        val nonCanonicalScalar = ByteArray(32) { 0xff.toByte() }
-        assertFalse(Ed25519.isCanonicalScalar(nonCanonicalScalar))
-
         // Zpráva rovnající se N * w dá (point - N*w) = neutrální bod → sharedPoint je identita → odmítnuto.
         val password = "123456".toByteArray()
         val client = Spake2(Spake2.Role.CLIENT, a, b, password)

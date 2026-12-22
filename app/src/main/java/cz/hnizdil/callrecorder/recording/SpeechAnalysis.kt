@@ -10,7 +10,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /** Výkon každého kanálu po 50ms blocích (po horní propusti) z jednoho průchodu WAV. */
-internal class WavBlockPowers(
+class WavBlockPowers(
     val sampleRate: Int,
     val channels: Int,
     val block: Int,

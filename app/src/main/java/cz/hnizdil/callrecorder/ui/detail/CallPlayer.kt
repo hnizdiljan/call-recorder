@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -79,6 +80,9 @@ class CallPlayer(private val exo: ExoPlayer) : Player.Listener, RememberObserver
 
     var speed by mutableFloatStateOf(1f)
         private set
+    /** Soubor nejde přečíst (poškozený nebo smazaný). */
+    var failed by mutableStateOf(false)
+        private set
     private var released = false
 
     init {
@@ -92,18 +96,26 @@ class CallPlayer(private val exo: ExoPlayer) : Player.Listener, RememberObserver
 
     override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
 
+    override fun onPlayerError(error: PlaybackException) { failed = true }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (released) return
         duration = exo.duration.coerceAtLeast(0)
         if (playbackState == Player.STATE_ENDED) { exo.pause(); exo.seekTo(0) }
     }
 
-    fun toggle() { if (!released) if (playing) exo.pause() else exo.play() }
+    fun toggle() { if (!released) if (playing) exo.pause() else play() }
     fun seekTo(ms: Long) { if (!released) { exo.seekTo(ms); position = ms } }
-    fun playFrom(ms: Long) { if (!released) { seekTo(ms); exo.play() } }
+    fun playFrom(ms: Long) { if (!released) { seekTo(ms); play() } }
+    private fun play() {
+        // Po chybě přehrávač stojí, nový pokus ho musí připravit znovu.
+        if (failed) exo.prepare()
+        failed = false
+        exo.play()
+    }
     fun skip(ms: Long) { if (!released) seekTo((exo.currentPosition + ms).coerceIn(0, duration)) }
-    fun nextSpeed() = play(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size])
-    private fun play(atSpeed: Float) {
+    fun nextSpeed() = changeSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size])
+    fun changeSpeed(atSpeed: Float) {
         if (released) return
         speed = atSpeed
         exo.setPlaybackSpeed(atSpeed)
@@ -111,7 +123,6 @@ class CallPlayer(private val exo: ExoPlayer) : Player.Listener, RememberObserver
     /** Pokračuje tam, kde hrál [previous]: stejný hovor, jen jiná podoba zvuku. */
     fun takeOver(previous: CallPlayer) {
         if (released) return
-        play(previous.speed)
         if (previous.playing) exo.play()
     }
     fun pause() { if (!released) exo.pause() }
@@ -143,11 +154,13 @@ fun rememberCallPlayer(file: File?): CallPlayer? {
     val context = LocalContext.current
     // Přežije otočení displeje i přepnutí mezi upraveným a původním zvukem.
     val savedPosition = rememberSaveable { mutableLongStateOf(0L) }
+    val savedSpeed = rememberSaveable { mutableFloatStateOf(1f) }
     val previous = remember { arrayOfNulls<CallPlayer>(1) }
     val player = remember(file) {
         file?.let {
             CallPlayer(audioPlayer(context, it)).apply {
                 if (savedPosition.longValue > 0) seekTo(savedPosition.longValue)
+                changeSpeed(savedSpeed.floatValue)
                 previous[0]?.let(::takeOver)
                 previous[0] = this
             }
@@ -162,6 +175,7 @@ fun rememberCallPlayer(file: File?): CallPlayer? {
                 player.refreshPosition()
             }
         }
+        launch { snapshotFlow { player.speed }.collect { savedSpeed.floatValue = it } }
         snapshotFlow { player.position }.collect { savedPosition.longValue = it }
     }
     return player
@@ -184,6 +198,7 @@ fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>
         }
         ConversationSeekBar(conversation, levels, seek,
             if (compact) Modifier.height(48.dp) else Modifier)
+        if (player.failed) Text("Nahrávku se nepodařilo přehrát.", color = scheme.error, style = MaterialTheme.typography.bodyMedium)
         // Na šířku by lišta s časem zabrala půlku obrazovky.
         if (!compact || LocalConfiguration.current.screenHeightDp >= 480) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             // Samostatná část: každou čtvrtsekundu se překreslí jen čas, ne celá lišta.

@@ -88,8 +88,9 @@ class DirectAudioTest {
 
     @Test
     fun silentSideOrInterruptionIsNotUsable() {
-        helper(other = 20); assertNull(record())
-        helper(dies = true); assertNull(record())
+        helper(other = 20); record()!!.let { assertFalse(it.complete); assertFalse(it.cut) }
+        helper(dies = true); record()!!.let { assertFalse(it.complete); assertTrue(it.cut) }
+        helper(seconds = 0); assertNull(record())
         assertFalse(File(tmp.root, "a.direct").exists())
     }
 
@@ -117,10 +118,10 @@ class DirectAudioTest {
         override fun stop() = CaptureResult(listOf(-40), micDetail = "vstup bottom")
     }
 
-    private class Direct(val starts: Boolean = true, val usable: Boolean = true) : DirectAudio {
+    private class Direct(val starts: Boolean = true, val usable: Boolean = true, val cut: Boolean = false) : DirectAudio {
         lateinit var file: File
         override fun start(file: File): Boolean { if (starts) file.writeText("přímý"); this.file = file; return starts }
-        override fun stop() = if (starts && usable) DirectRecording(file, listOf(-20)) else null
+        override fun stop() = if (starts && usable) DirectRecording(file, listOf(-20), complete = !cut, cut = cut) else null
     }
 
     private var missing = 0
@@ -139,7 +140,7 @@ class DirectAudioTest {
 
     @Test
     fun microphoneStaysWhenDirectFails() {
-        for (direct in listOf(Direct(starts = false), Direct(usable = false))) {
+        for (direct in listOf(Direct(starts = false), Direct(usable = false), Direct(cut = true))) {
             val wav = File(tmp.root, "c.wav"); val capture = safe(Microphone(), direct)
             capture.start(wav)
             val result = capture.stop()
@@ -156,6 +157,32 @@ class DirectAudioTest {
         assertEquals(MicMode.DIRECT, capture.start(wav))
         assertNotNull(capture.stop()); assertEquals("přímý", wav.readText())
         assertThrows(CaptureException::class.java) { safe(Microphone(fails = true), Direct(starts = false)).start(wav) }
+    }
+
+    /** Mikrofon nic nenahrál, i useknutý přímý záznam je lepší než přijít o celý hovor. */
+    @Test
+    fun cutDirectRecordingIsKeptWithoutMicrophone() {
+        val wav = File(tmp.root, "c.wav"); val capture = safe(Microphone(fails = true), Direct(cut = true))
+        capture.start(wav)
+        val result = capture.stop()
+        assertTrue(result.direct)
+        assertEquals("přímý záznam skončil dřív než hovor", result.error)
+        assertEquals("přímý", wav.readText())
+    }
+
+    /** Pomocník měl běžet, ale neozval se: mikrofon přejde z úsporné zálohy na plný záznam. */
+    @Test
+    fun microphoneRestartsInFullWhenHelperIsGone() {
+        var backup = true
+        val modes = mutableListOf<Boolean>()
+        val microphone = object : AudioCapture {
+            override fun start(wav: File): MicMode { modes += backup; return if (backup) MicMode.DEFAULT else MicMode.STEREO }
+            override fun stop() = CaptureResult(listOf(-40))
+        }
+        val capture = SafeCapture(microphone, Direct(starts = false), { File(it.path + ".direct") }, { backup = false }, { backup })
+        assertEquals(MicMode.STEREO, capture.start(File(tmp.root, "c.wav")))
+        assertEquals(listOf(true, false), modes)
+        assertEquals(MicMode.STEREO, capture.stop().micMode)
     }
 
     @Test

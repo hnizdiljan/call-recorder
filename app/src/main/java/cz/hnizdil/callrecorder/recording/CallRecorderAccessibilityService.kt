@@ -15,6 +15,7 @@ import android.telephony.TelephonyManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.logErrors
 import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.PairingPad
@@ -45,7 +46,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Mimo hovor nepřijímá žádné události; čeká jen na změnu stavu telefonu.
  */
 class CallRecorderAccessibilityService : AccessibilityService(), DialerClickAction {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + logErrors)
     private val callStates = Channel<Int>(Channel.UNLIMITED)
     private val windowEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val car by lazy { CarConnection(this) }
@@ -61,6 +62,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     /** Během hovoru se zjistilo, že pomocník neběží; spouští se až po něm. */
     @Volatile private var directMissing = false
     private var inCall = false
+    @Volatile private var ringing = false
     private val numbers = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = onPhoneState(intent)
     }
@@ -70,6 +72,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         notifications = RecordingNotifications(this, this, isAppLocked = container::isAppLocked)
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
+        // Mikrofon je při přímém záznamu jen záloha a stačí mu jeden kanál.
+        val backupOnly = { container.direct.state.value == DirectState.Running && !directMissing }
         controller = CallSessionController(
             onRecording = { AiClient.callActive.value = it },
             settings = container.settingsStore,
@@ -80,7 +84,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
                     preferredMic = {
                         if (car.isConnected()) AudioRecordCapture.phoneMic(getSystemService(AudioManager::class.java)) else null
                     },
-                    backupOnly = { container.direct.state.value == DirectState.Running },
+                    backupOnly = backupOnly,
                 ),
                 container.directAudio, container.storage::directFor,
                 onDirectMissing = {
@@ -89,6 +93,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
                         showDirectStopped()
                     }
                 },
+                backupOnly = backupOnly,
             ),
             speaker = AndroidSpeakerphoneController(this, car::isConnected),
             notifier = notifications,
@@ -165,6 +170,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     private fun onPhoneState(intent: Intent) {
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE)
         inCall = state != TelephonyManager.EXTRA_STATE_IDLE
+        ringing = state == TelephonyManager.EXTRA_STATE_RINGING
         // Číselnice by překryla obrazovku hovoru.
         (application as CallRecorderApp).container.direct.let { if (inCall && it.state.value == DirectState.EnterCode) it.cancel() }
         if (state != TelephonyManager.EXTRA_STATE_RINGING) card.hide()
@@ -189,8 +195,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         if (!shouldShowCallerCard(settings, card.isPhoneLocked)) return
         val last = lastTime(who, container.callDao, container.database.summaryDao(), LocalDate.now(), ZoneId.systemDefault()) ?: return
         withContext(Dispatchers.Main) {
-            // Mezitím mohl hovor skončit nebo ho uživatel zvedl.
-            if (getSystemService(TelephonyManager::class.java).callStateForSubscription == TelephonyManager.CALL_STATE_RINGING) card.show(last)
+            // Mezitím mohl hovor skončit nebo ho uživatel zvedl. Dotaz na stav telefonu by vynechal druhou SIM.
+            if (ringing) card.show(last)
         }
     }
 
@@ -297,5 +303,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
         @Volatile var instance: CallRecorderAccessibilityService? = null
             private set
+
+        /** Služba běží nebo ještě ukládá poslední nahrávku; rozdělané hovory si pak hlídá sama. */
+        val handlesRecordings: Boolean get() = instance != null || pendingShutdown?.isActive == true
     }
 }

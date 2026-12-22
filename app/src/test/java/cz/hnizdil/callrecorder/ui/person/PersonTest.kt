@@ -27,7 +27,7 @@ class PersonTest {
         call(1, "+420777123456", "Jan"), call(2, "777123456"), call(3, "+420111", "Jan", 3_600), call(4, "+420999999999", "Petr"), call(5, null), call(6, null),
     )
     private fun person(anchor: Long, rules: List<ContactRule> = emptyList()) = person(
-        anchor, calls, listOf(SummaryEntity(1, "Nabídka", "Shrnutí.", emptyList()), SummaryEntity(4, "Jiné", "", emptyList())),
+        calls.single { it.id == anchor }, calls, listOf(SummaryEntity(1, "Nabídka", "Shrnutí.", emptyList()), SummaryEntity(4, "Jiné", "", emptyList())),
         listOf(task(1), task(4)), rules, LocalDate.of(2026, 12, 19), ZoneId.of("UTC"),
     )
 
@@ -53,6 +53,7 @@ class PersonTest {
     @Test
     fun ruleOfThePersonIsShown() {
         assertEquals(PrivacyRule.LOCAL_ONLY, person(1, listOf(ContactRule(name = "Doma", numbers = listOf("777 123 456"), rule = PrivacyRule.LOCAL_ONLY)))!!.rule)
-        assertNull(person(99))
+        assertEquals("Doma", person(1, listOf(ContactRule(name = "Doma", numbers = listOf("777 123 456"), rule = PrivacyRule.LOCAL_ONLY))).ruleOf)
+        assertNull("vlastní pravidlo", person(1, listOf(ContactRule(name = "Jan", numbers = emptyList(), rule = PrivacyRule.LOCAL_ONLY))).ruleOf)
     }
 }

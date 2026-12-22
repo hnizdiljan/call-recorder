@@ -26,6 +26,8 @@ sealed class ServiceException(message: String) : Exception(message) {
     class BadAudio : ServiceException("Azure nepřečetl nahrávku")
     /** Opakování nepomůže (klíč, adresa, požadavek). */
     class Rejected(message: String) : ServiceException(message)
+    /** Klíč neplatí; do opravy by stejně dopadl každý další hovor. */
+    class BadKey(message: String) : ServiceException(message)
     /** Přístup ke Google Disku vypršel nebo ho uživatel odvolal. */
     class SignedOut(message: String = "Přihlaste se znovu ke Google Disku") : ServiceException(message)
     /** V telefonu došlo volné místo; opakování nepomůže. */
@@ -64,7 +66,7 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
         throw explain(answer.code, answer.text) ?: failure(service, answer.code)
     }
 
-    fun badKey(service: Service) = ServiceException.Rejected("Klíč ${service.dative} neplatí")
+    fun badKey(service: Service) = ServiceException.BadKey("Klíč ${service.dative} neplatí")
 
     fun failure(service: Service, code: Int): ServiceException = when {
         code == 401 || code == 403 -> badKey(service)

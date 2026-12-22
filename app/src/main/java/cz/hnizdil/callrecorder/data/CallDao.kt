@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import cz.hnizdil.callrecorder.settings.MicMode
 import kotlinx.coroutines.flow.Flow
@@ -15,14 +16,25 @@ interface CallDao {
 
     @Insert suspend fun insert(call: CallEntity): Long
 
-    /** Zapíše jen údaje nahrávače. Vrací 0, když hovor mezitím někdo smazal. */
+    /**
+     * Zapíše jen údaje nahrávače. Vrací 0, když hovor mezitím někdo smazal. Soukromí jen přidává: starší kopie nesmí
+     * zrušit pravidlo, které uživatel mezitím nastavil.
+     */
+    @Transaction
     suspend fun update(call: CallEntity): Int = updateRecording(
         RecordingUpdate(
             call.id, call.endedAt, call.durationSec, call.phoneNumber, call.contactName, call.direction,
             call.wavPath, call.audioPath, call.originalPath, call.speakerApplied, call.status, call.errorMessage,
-            call.silentWarning, call.levelsCsv, call.micMode, call.micDetail, call.headsetWarning, call.localOnly, call.app, call.otherCallers,
+            call.silentWarning, call.levelsCsv, call.micMode, call.micDetail, call.headsetWarning, call.app, call.otherCallers,
         ),
-    )
+    ).also { if (it > 0 && call.localOnly) keepInPhone(call.id) }
+
+    @Query("UPDATE calls SET localOnly = 1 WHERE id = :id")
+    suspend fun keepInPhone(id: Long)
+
+    /** Nepovedené zpracování nahrávky se zkusí znovu; vrací 0, když už se zpracovává nebo je hotové. */
+    @Query("UPDATE calls SET status = 'FINALIZING', errorMessage = NULL WHERE id = :id AND status = 'FAILED'")
+    suspend fun retryRecording(id: Long): Int
 
     @Update(entity = CallEntity::class)
     suspend fun updateRecording(recording: RecordingUpdate): Int
@@ -65,7 +77,7 @@ data class CallContact(val id: Long, val phoneNumber: String?, val contactName: 
 
 data class CallPerson(val id: Long, val startedAt: Long, val phoneNumber: String?, val contactName: String?, val localOnly: Boolean)
 
-/** Nahrávač nesmí starší kopií hovoru přepsat oblíbené, souhlas ani stav zpracování a zálohy. */
+/** Nahrávač nesmí starší kopií hovoru přepsat oblíbené, soukromí, souhlas ani stav zpracování a zálohy. */
 data class RecordingUpdate(
     val id: Long,
     val endedAt: Long?,
@@ -84,7 +96,6 @@ data class RecordingUpdate(
     val micMode: MicMode?,
     val micDetail: String?,
     val headsetWarning: Boolean,
-    val localOnly: Boolean,
     val app: String?,
     val otherCallers: String?,
 )

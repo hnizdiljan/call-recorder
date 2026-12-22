@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -71,8 +72,8 @@ fun BackButton(onBack: () -> Unit) = IconButton(onBack) { Icon(AppIcons.ArrowLef
 
 /** Stránka nastavení: lišta a posouvací obsah. */
 @Composable
-fun FormPage(title: String, onBack: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
-    Scaffold(topBar = { AppBar(title, onBack) }) { padding ->
+fun FormPage(title: String, onBack: (() -> Unit)?, undo: Undo? = null, content: @Composable ColumnScope.() -> Unit) {
+    Scaffold(topBar = { AppBar(title, onBack) }, snackbarHost = { undo?.let { SnackbarHost(it.host) } }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             content = content,
