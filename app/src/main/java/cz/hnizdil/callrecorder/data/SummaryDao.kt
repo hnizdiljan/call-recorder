@@ -132,13 +132,13 @@ interface SummaryDao {
     @Query("SELECT COUNT(*) FROM calls WHERE summaryStatus = 'QUEUED' AND transcriptStatus = 'DONE' AND NOT localOnly")
     suspend fun countWaiting(): Int
 
-    /** Služba odmítla klíč, další hovory by dopadly stejně. Na shrnutí už záloha nečeká, přepis se doplní bez něj. */
+    /** Služba odmítla klíč, další čekající hovor by dopadl stejně. Na shrnutí už záloha nečeká, přepis se doplní bez něj. */
     @Query(
         "UPDATE calls SET summaryStatus = 'FAILED', summaryError = :error, " +
             "backupStatus = CASE WHEN backupStatus IN ('DONE', 'RUNNING') AND NOT localOnly THEN 'QUEUED' ELSE backupStatus END " +
-            "WHERE summaryStatus IN ('QUEUED', 'RUNNING')",
+            "WHERE id = :callId AND summaryStatus IN ('QUEUED', 'RUNNING')",
     )
-    suspend fun failAll(error: String)
+    suspend fun failWaiting(callId: Long, error: String)
 
     /** Přerušený pokus vrátí do fronty; hotový nebo mezitím změněný stav nechá být. */
     @Query("UPDATE calls SET summaryStatus = 'QUEUED' WHERE id = :callId AND summaryStatus = 'RUNNING'")

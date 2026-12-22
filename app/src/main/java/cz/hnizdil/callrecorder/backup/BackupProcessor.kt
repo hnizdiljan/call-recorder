@@ -365,6 +365,7 @@ class BackupProcessor(
             // Bez přihlášení neprojde ani žádný další hovor.
             backups.finish(call.id, StepStatus.FAILED, e.message)
             backups.failQueue(e.message!!)
+            batch.reported = true
             report(e.message!!, needsSignIn = true)
         } catch (e: Exception) {
             val message = if (e is ServiceException) e.message!! else "Záloha selhala (${e.javaClass.simpleName})"

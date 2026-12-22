@@ -157,12 +157,19 @@ class CallDetailViewModelTest {
     fun swapSpeakersChangesPhrases() = runTest {
         val id = db.callDao().insert(call())
         transcripts.replace(id, listOf(phrase(0, isMe = true)))
+        db.summaryDao().replace(id, transcripts.getPhrases(id), SummaryEntity(id, "T", "S", emptyList()), emptyList(), emptyList())
         viewModel(id).swapSpeakers().join()
         assertEquals(false, transcripts.observePhrases(id).first { !it.single().isMe }.single().isMe)
         // „Moje“ úkoly a úkoly druhé strany se tím také prohodily.
         assertEquals(listOf(id), summaryRequested)
         // Bez Azure by hotové shrnutí jen nahradila chyba.
         viewModel(id, settings = AzureSettings()).swapSpeakers().join()
+        assertEquals(listOf(id), summaryRequested)
+        // Hovor bez shrnutí by kvůli prohození začal platit za nové.
+        val plain = db.callDao().insert(call().copy(id = 0))
+        transcripts.replace(plain, listOf(phrase(0, isMe = true).copy(callId = plain)))
+        db.summaryDao().setStatus(plain, StepStatus.NONE, null)
+        viewModel(plain).swapSpeakers().join()
         assertEquals(listOf(id), summaryRequested)
     }
 

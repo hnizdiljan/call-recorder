@@ -14,6 +14,8 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.local.AiCall
 import cz.hnizdil.callrecorder.local.foreground
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -61,11 +63,13 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
         }
         beforeStep()
         return when (withContext(AiCall(callId)) { step.run(callId) }) {
-            Outcome.DONE -> Result.success()
-            Outcome.FAILED -> Result.failure()
-            Outcome.RETRY -> if (runAttemptCount + 1 < maxRetries) {
+            Outcome.DONE -> Result.success().also { RETRIES.remove(id) }
+            Outcome.FAILED -> Result.failure().also { RETRIES.remove(id) }
+            // Běhy zastavené systémem (odpojená nabíječka) krok sám nezavinil.
+            Outcome.RETRY -> if (runAttemptCount + 1 < maxRuns && RETRIES.merge(id, 1, Int::plus)!! < maxRetries) {
                 Result.retry()
             } else {
+                RETRIES.remove(id)
                 step.giveUp(callId)
                 Result.failure()
             }
@@ -75,6 +79,8 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
     companion object {
         const val KEY_CALL_ID = "callId"
         private const val MAX_ATTEMPTS = 8
+        /** Kolikrát si úloha řekla o další pokus. Po konci procesu se počítá znovu, úplnou mez drží [maxRuns]. */
+        private val RETRIES = ConcurrentHashMap<UUID, Int>()
         private val CLOUD_LIMIT = Semaphore(3)
 
         /** Krok z fronty [name] pro hovor ještě neskončil. */

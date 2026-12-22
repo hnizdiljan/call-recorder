@@ -426,6 +426,18 @@ class BackupProcessorTest {
         assertEquals(BackupCounts(2, 0, 2), db.backupDao().observeCounts().first())
     }
 
+    /** Přihlášení přestalo platit uprostřed dávky; dřívější úspěch v ní výzvu nesmí smazat. */
+    @Test
+    fun signInRequestSurvivesEarlierSuccess() = runBlocking {
+        val calls = listOf(insertCall(minute = 1), insertCall(minute = 2), insertCall(minute = 3))
+        calls.forEach { processor.startAfter(it) }
+        drive.intercept = { if (runBlocking { calls.any { status(it).first == StepStatus.DONE } }) FakeDrive.error(401, "authError") else null }
+        tokens = ArrayDeque(listOf("token", null, null, null))
+        processor.run()
+        assertTrue(store.current().needsSignIn)
+        assertEquals("Přihlaste se znovu ke Google Disku", store.current().problem)
+    }
+
     @Test
     fun disconnectingForgetsAccountAndBackupState() = runBlocking {
         val id = insertCall()

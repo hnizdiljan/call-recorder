@@ -6,6 +6,7 @@ import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PhraseEntity
+import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
@@ -66,6 +67,7 @@ class CallDetailViewModel(
     private val requestSummaryInPhone: suspend (Long) -> Unit = {},
     private val localReady: (model: String) -> Boolean = { false },
     private val cancelWork: (Long) -> Unit = {},
+    private val resumeWork: suspend () -> Unit = {},
     /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
     runs: StateFlow<LocalRun?> = MutableStateFlow(null),
 ) : ViewModel() {
@@ -95,6 +97,10 @@ class CallDetailViewModel(
     /** Zvolená služba přepsat umí; bez připojení nebo modelu by přepis jen skončil chybou. */
     val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured && it.rejectedKey != it.activeService }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** Služba, která přepisuje, odmítla klíč. */
+    val transcriptKeyRejected: StateFlow<Boolean> = settings.map { !it.transcribesLocally && it.isConfigured && it.rejectedKey == it.activeService }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Azure odmítl klíč, další pokus o shrnutí by dopadl stejně. */
     val summaryKeyRejected: StateFlow<Boolean> = settings.map { it.summaryService == SummaryService.AZURE && it.rejectedKey == TranscriptService.AZURE }
@@ -180,7 +186,10 @@ class CallDetailViewModel(
     fun swapSpeakers() = viewModelScope.launch {
         // Bez služby nebo modelu by hotové shrnutí jen nahradila chyba.
         val now = settings.first()
-        val summarize = withContext(Dispatchers.IO) { now.canSummarize(localReady) } && (now.summarizesInPhone || dao.getById(callId)?.mustNotLeave != true)
+        // Hovor, který shrnutí nemá, by kvůli prohození začal platit za nové.
+        val call = dao.getById(callId)
+        val expected = summaries.hasSummary(callId) || call?.summaryStatus == StepStatus.QUEUED || call?.summaryStatus == StepStatus.RUNNING
+        val summarize = expected && withContext(Dispatchers.IO) { now.canSummarize(localReady) } && (now.summarizesInPhone || call?.mustNotLeave != true)
         transcripts.swapSpeakers(callId, summarize)
         if (summarize) requestSummary(callId, false)
     }
@@ -193,6 +202,7 @@ class CallDetailViewModel(
             cancelWork(callId)
             dao.getById(callId)?.let { call -> withContext(Dispatchers.IO) { storage.deleteFiles(call); dao.delete(call) } }
             clearNotifications(callId)
+            runCatching { resumeWork() }
             onDeleted()
         }
     }

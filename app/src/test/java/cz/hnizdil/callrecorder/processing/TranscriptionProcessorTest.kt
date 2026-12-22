@@ -179,6 +179,34 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(id), queuedLocally)
     }
 
+    /** Další hovory pouští ten dokončený; smazaný uprostřed práce by jinak frontu v telefonu zastavil. */
+    @Test
+    fun deletedCallLetsTheNextOneGo() = runTest {
+        useLocal()
+        val gone = insertCall(); val next = insertCall()
+        listOf(gone, next).forEach { transcripts.setStatus(it, StepStatus.QUEUED, null) }
+        answer = { calls.delete(call(gone)); throw CancellationException() }
+        runCatching { processor.run(gone) }
+        assertEquals(listOf(next), queuedLocally)
+    }
+
+    /** Doporučený model přepisuje společnou nahrávku; když nejde přečíst, zkusí se původní zvuk i u něj. */
+    @Test
+    fun inPhoneModelFallsBackToTheOriginal() = runTest {
+        useLocal()
+        val id = insertCall()
+        calls.update(call(id).copy(micMode = MicMode.DIRECT))
+        val (me, other) = listOf<Byte>(-20, -80) to listOf<Byte>(-80, -20)
+        File(tmp.root, "a.lev").writeBytes(byteArrayOf(2) + List(10) { me }.flatten() + List(10) { other }.flatten())
+        answer = {
+            if (it.extension == "m4a") throw ServiceException.BadAudio("Nahrávka nejde přečíst")
+            listOf(TranscribedPhrase(null, 0, 600, "Haló?", listOf(SpokenWord(100, 500, "Haló?"))))
+        }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(listOf("a.m4a", "a.flac"), sentLocally)
+        assertTrue("jediná čitelná kopie zůstává", File(tmp.root, "a.flac").exists())
+    }
+
     /** Dlouhý hovor jde i s Gemini do Azure, neplatný klíč ke Gemini se ho netýká. */
     @Test
     fun badGeminiKeyLeavesCallsForAzure() = runTest {

@@ -178,16 +178,24 @@ class SummaryProcessor(
         override suspend fun giveUp(callId: Long) = this@SummaryProcessor.giveUp(callId)
     }
 
-    private suspend fun run(callId: Long, inPhone: Boolean) = attempt(callId, inPhone).also { if (it != Outcome.RETRY) startNext() }
+    private suspend fun run(callId: Long, inPhone: Boolean): Outcome = try {
+        attempt(callId, inPhone).also { if (it != Outcome.RETRY) startNext() }
+    } catch (e: CancellationException) {
+        // Zrušené shrnutí zůstává ve frontě a naváže; po smazaném hovoru by další nikdo nepustil.
+        withContext(NonCancellable) { if (calls.getById(callId) == null) startNext() }
+        throw e
+    }
 
     private suspend fun attempt(callId: Long, inPhone: Boolean): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
         // Zopakovaná úloha, které systém nestihl zapsat výsledek; hotové shrnutí se nesmí platit podruhé.
-        if (call.summaryStatus == StepStatus.DONE) return Outcome.DONE.also { forgetProgress(callId); backUp(callId) }
+        if (call.summaryStatus == StepStatus.DONE && !inPhone) return Outcome.DONE.also { forgetProgress(callId); backUp(callId) }
         // Klíč mezitím odmítla služba u jiného hovoru; nový pokus by dopadl stejně.
-        if (call.summaryStatus == StepStatus.FAILED) return Outcome.FAILED
+        if (call.summaryStatus == StepStatus.FAILED && !inPhone) return Outcome.FAILED
+        var used: AzureSettings? = null
         return try {
             val settings = azure.current().let { if (inPhone) it.copy(summaryService = SummaryService.LOCAL) else it }
+            used = settings
             if (forbidden(call, settings) || !inPhone && !settings.transcribes || settings.summaryService == SummaryService.NONE) {
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
                 backUp(callId)
@@ -227,9 +235,14 @@ class SummaryProcessor(
             summaries.setStatus(callId, StepStatus.QUEUED, e.message)
             Outcome.RETRY
         } catch (e: ServiceException.BadKey) {
+            // Odmítnutý byl ještě starý klíč, uživatel ho mezitím vyměnil.
+            if (used?.hasSameKey(azure.current(), TranscriptService.AZURE) == false) {
+                summaries.setStatus(callId, StepStatus.QUEUED, null)
+                return Outcome.RETRY
+            }
             // Souběžný hovor už stejnou chybu ohlásil. Nejdřív všechny, ať je záloha spuštěná za tímto hovorem vezme taky.
             val first = calls.getById(callId)?.summaryStatus != StepStatus.FAILED
-            summaries.failAll(e.message!!)
+            summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { if (!isTrial(it)) summaries.failWaiting(it, e.message!!) }
             azure.update { it.copy(rejectedKey = TranscriptService.AZURE) }
             if (first) fail(callId, e.message!!)
             Outcome.FAILED

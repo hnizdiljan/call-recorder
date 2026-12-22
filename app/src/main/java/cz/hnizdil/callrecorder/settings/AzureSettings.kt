@@ -69,6 +69,10 @@ data class AzureSettings(
         SummaryService.NONE -> false
     }
 
+    /** Odešel by požadavek na [service] se stejným klíčem jako podle [other]? */
+    fun hasSameKey(other: AzureSettings, service: TranscriptService): Boolean =
+        if (service == TranscriptService.GEMINI) geminiKey == other.geminiKey else key == other.key && endpoint == other.endpoint
+
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
     override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
 }

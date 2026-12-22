@@ -104,7 +104,7 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
     }
 }
 
-private const val RETRY_FAILED = " Nepovedené hovory doplníte na předchozí stránce."
+private const val RETRY_FAILED = " Nepovedené hovory doplníte v Nastavení, Přepis a shrnutí."
 
 /** Služba klíč právě přijala. */
 private suspend fun AzureSettingsStore.accept(service: TranscriptService) = update { if (it.rejectedKey == service) it.copy(rejectedKey = null) else it }

@@ -232,6 +232,12 @@ class AppContainer(val context: Context) {
         listOf(TRANSCRIBE, SUMMARIZE).forEach { work.cancelUniqueWork("$it-$callId") }
     }
 
+    /** Čekající hovory pouští ten dokončený; po smazaném by v telefonu zůstala celá fronta stát. */
+    suspend fun resumeWork() {
+        transcription.recover()
+        summaries.recover()
+    }
+
     /** Po pádu nebo smazání uprostřed výpočtu by na disku zůstal čitelný text hovoru. */
     private suspend fun cleanUpProgress() {
         ai.cleanUp()

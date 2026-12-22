@@ -70,7 +70,7 @@ fun sendingText(action: Action, gemini: Boolean, summaryInAzure: Boolean = true)
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
     summarizes: Boolean = true, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = inPhone || !call.localOnly,
-    summaryService: SummaryService = SummaryService.AZURE, keyRejected: Boolean = false,
+    summaryService: SummaryService = SummaryService.AZURE, keyRejected: Boolean = false, serviceRejected: Boolean = false,
 ): Progress? {
     val summaryInPhone = summaryService == SummaryService.LOCAL
     // Text soukromého hovoru by odešel do služby, nejdřív se zeptat.
@@ -81,7 +81,7 @@ fun progress(
         else -> null // chybu nahrávky ukazuje hlavička
     }
     // Bez připojené služby nebo modelu by každé tlačítko skončilo chybou.
-    val setUp = if (inPhone) "Pro přepis stáhněte model do telefonu nebo připojte Azure." else "Pro přepis připojte Azure nebo stáhněte model do telefonu."
+    val setUp = if (serviceRejected) "Služba pro přepis odmítla klíč. Opravte ho v nastavení." else if (inPhone) "Pro přepis stáhněte model do telefonu nebo připojte Azure." else "Pro přepis připojte Azure nebo stáhněte model do telefonu."
     if (!transcribes) return Progress("Hovor zůstává jen v telefonu").takeIf { call.localOnly }
     return when {
         call.transcriptStatus == StepStatus.QUEUED ->
@@ -131,14 +131,14 @@ fun progress(
 fun LazyListScope.state(
     call: CallEntity, levels: List<Int>?, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = true,
-    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {}, summaryService: SummaryService = SummaryService.AZURE, keyRejected: Boolean = false,
+    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {}, summaryService: SummaryService = SummaryService.AZURE, keyRejected: Boolean = false, serviceRejected: Boolean = false,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning(levels))
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear, summaryService, keyRejected) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear, summaryService, keyRejected, serviceRejected) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },

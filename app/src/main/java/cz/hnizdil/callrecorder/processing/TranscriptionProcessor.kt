@@ -199,13 +199,19 @@ class TranscriptionProcessor(
             if (!inPhone && inPhoneCall != callId) return Outcome.DONE
             inPhoneOne.lock()
         }
+        var cancelled = false
         val outcome = try {
             inPhoneCall = callId
             // Po čekání na zámek platí nastavení, jaké je teď (jiný model, vypnutý přepis).
             attempt(callId, inPhone)
+        } catch (e: CancellationException) {
+            cancelled = true
+            throw e
         } finally {
             inPhoneCall = null
             inPhoneOne.unlock()
+            // Zrušený přepis zůstává ve frontě a naváže; po smazaném hovoru by další nikdo nepustil.
+            if (cancelled) withContext(NonCancellable) { if (calls.getById(callId) == null) startNext() }
         }
         // Po dočasné chybě (málo paměti) by další hovor dopadl stejně; pustí ho až opakovaný pokus.
         if (outcome != Outcome.RETRY) startNext()
@@ -252,10 +258,12 @@ class TranscriptionProcessor(
 
     private suspend fun attempt(callId: Long, settings: AzureSettings, chosen: AzureSettings): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
+        // Ruční pokus v telefonu nic nestojí a hotový přepis má nahradit.
+        val trial = settings.transcribesLocally && !chosen.transcribesLocally
         // Systém může zopakovat úlohu, které nestihl zapsat výsledek; hotový přepis se nesmí platit podruhé.
-        if (call.transcriptStatus == StepStatus.DONE) return Outcome.DONE.also { finishAfter(call) }
+        if (call.transcriptStatus == StepStatus.DONE && !trial) return Outcome.DONE.also { finishAfter(call) }
         // Klíč mezitím odmítla služba u jiného hovoru; nový pokus by dopadl stejně.
-        if (call.transcriptStatus == StepStatus.FAILED) return Outcome.FAILED
+        if (call.transcriptStatus == StepStatus.FAILED && !trial) return Outcome.FAILED
         return try {
             if (forbidden(call, settings) || !settings.transcribes) return leaveAsIs(callId)
             if (!canRun(settings)) {
@@ -274,10 +282,16 @@ class TranscriptionProcessor(
         } catch (e: BecamePrivate) {
             leaveAsIs(callId)
         } catch (e: ServiceException.BadKey) {
+            val service = settings.recipient(call)
+            // Odmítnutý byl ještě starý klíč, uživatel ho mezitím vyměnil.
+            if (!azure.current().hasSameKey(settings, service)) {
+                transcripts.setStatus(callId, StepStatus.QUEUED, null)
+                return Outcome.RETRY
+            }
             // Souběžný hovor už stejnou chybu ohlásil.
             if (calls.getById(callId)?.transcriptStatus != StepStatus.FAILED) fail(callId, e.message!!)
-            failSameService(settings, call, e.message!!)
-            azure.update { it.copy(rejectedKey = settings.recipient(call)) }
+            failSameService(settings, service, e.message!!)
+            azure.update { it.copy(rejectedKey = service) }
             Outcome.FAILED
         } catch (e: ServiceException) {
             fail(callId, e.message!!)
@@ -294,8 +308,7 @@ class TranscriptionProcessor(
     }
 
     /** Ostatní hovory čekající na tutéž službu by dopadly stejně. Dlouhé hovory jdou i s Gemini do Azure. */
-    private suspend fun failSameService(settings: AzureSettings, failed: CallEntity, message: String) {
-        val service = settings.recipient(failed)
+    private suspend fun failSameService(settings: AzureSettings, service: TranscriptService, message: String) {
         transcripts.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { id ->
             val call = calls.getById(id) ?: return@forEach
             if (settings.recipient(call) == service && !isTrial(id)) transcripts.failWaiting(id, message)
@@ -354,12 +367,14 @@ class TranscriptionProcessor(
         }
         transcribeTogether(call, audio, settings, vocabulary)?.let { return it }
         transcribeSides(call, audio, settings, service, vocabulary)?.let { return it }
-        return try {
-            Heard(service.transcribe(audio, settings, vocabulary))
-        } catch (e: ServiceException.BadAudio) {
-            val original = call.originalPath?.let(::File)?.takeIf { it.exists() } ?: throw e
-            Heard(service.transcribe(original, settings, vocabulary), fromOriginal = true)
-        }
+        return orOriginal(call, audio) { file, fromOriginal -> Heard(service.transcribe(file, settings, vocabulary), fromOriginal) }
+    }
+
+    /** Nečitelnou nahrávku zastoupí původní zvuk, pokud ještě je. */
+    private suspend fun orOriginal(call: CallEntity, audio: File, read: suspend (File, fromOriginal: Boolean) -> Heard): Heard = try {
+        read(audio, false)
+    } catch (e: ServiceException.BadAudio) {
+        read(call.originalPath?.let(::File)?.takeIf { it.exists() } ?: throw e, true)
     }
 
     /**
@@ -370,7 +385,9 @@ class TranscriptionProcessor(
         if (!settings.timesWordsInPhone || call.onlyMyVoice) return null
         val levels = ChannelLevels.read(storage.levelsFor(audio))?.takeIf { it.channels == 2 } ?: return null
         val voices = (if (call.micMode == MicMode.DIRECT) Voices.byTracks(levels) else Voices.byMicrophones(levels)) ?: return null
-        return Heard(WordSpeakers.split(local.transcribe(audio, settings, vocabulary).flatMap { it.words }, voices), bySides = true)
+        return orOriginal(call, audio) { file, fromOriginal ->
+            Heard(WordSpeakers.split(local.transcribe(file, settings, vocabulary).flatMap { it.words }, voices), fromOriginal, bySides = true)
+        }
     }
 
     /** Každou stranu přímého záznamu přepíše zvlášť; null, když strany nejsou nebo je služba nepřečetla. */

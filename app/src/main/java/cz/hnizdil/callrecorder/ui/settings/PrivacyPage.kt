@@ -116,8 +116,8 @@ fun PrivacyPage(container: AppContainer, onBack: () -> Unit) {
     }
     person?.let { p ->
         // Pravidlo může platit i přes jiný kontakt se stejným číslem.
-        val applied = rules.filter { it.concerns(p.name, p.numbers) }.minByOrNull { it.rule }
-        RuleDialog(p.name, applied?.rule, applied?.name?.takeIf { it != p.name }, onDismiss = { person = null }) { rule ->
+        val applied = rules.filter { it.concerns(p.name, p.numbers) }
+        RuleDialog(p.name, applied.minOfOrNull { it.rule }, applied.map { it.name } - p.name, onDismiss = { person = null }) { rule ->
             person = null
             scope.launch { if (rule == null) container.contactRules.release(p.name, p.numbers) else container.contactRules.set(p.name, p.numbers, rule) }
         }

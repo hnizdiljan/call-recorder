@@ -53,6 +53,8 @@ data class Person(
     val rule: PrivacyRule?,
     /** Pravidlo platí kvůli společnému číslu s jiným kontaktem; ruší se u něj. */
     val ruleOf: String?,
+    /** Další soukromé kontakty se stejným číslem. */
+    val sharedWith: List<String>,
     /** Pravidlo jde nastavit, jen když je podle čeho člověka příště poznat. */
     val canHaveRule: Boolean,
 )
@@ -78,6 +80,7 @@ fun person(
             .map { day -> day.copy(items = day.items.map { it.copy(title = it.summaryTitle ?: "Hovor bez shrnutí", summaryTitle = null) }) },
         rule = applied?.rule,
         ruleOf = applied?.name?.takeIf { it != from.who },
+        sharedWith = rules.filter { it.matches(from.phoneNumber, from.contactName) }.map { it.name } - from.who,
         canHaveRule = from.phoneNumber != null || from.contactName != null,
     )
 }

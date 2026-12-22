@@ -332,7 +332,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                         container.database.transcriptDao(), container.database.summaryDao(),
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
                         container.azureStore.settings,
-                        container.transcription::requestInPhone, container.summaries::requestInPhone, container.modelStore::isReady, container::cancelWork, container.localRun,
+                        container.transcription::requestInPhone, container.summaries::requestInPhone, container.modelStore::isReady, container::cancelWork, container::resumeWork, container.localRun,
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.

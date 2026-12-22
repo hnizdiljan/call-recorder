@@ -112,6 +112,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val mayHear by viewModel.mayHear.collectAsStateWithLifecycle()
     val gemini by viewModel.gemini.collectAsStateWithLifecycle()
     val keyRejected by viewModel.summaryKeyRejected.collectAsStateWithLifecycle()
+    val serviceRejected by viewModel.transcriptKeyRejected.collectAsStateWithLifecycle()
     val modelReady by viewModel.modelReady.collectAsStateWithLifecycle()
     val localRun by viewModel.localRun.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
@@ -305,7 +306,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 canTranscribe = serviceReady,
                 summaryService = summaryService,
                 mayHear = mayHear,
-                keyRejected = keyRejected,
+                keyRejected = keyRejected, serviceRejected = serviceRejected,
             )
             inPhone(localRun)
             summary?.let { summary(it) }

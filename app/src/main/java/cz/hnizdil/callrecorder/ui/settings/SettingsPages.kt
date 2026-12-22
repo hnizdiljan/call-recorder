@@ -223,7 +223,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         fun summarizeBy(service: SummaryService) = scope.launch {
             val waiting = if (settings.summarizesInPhone && service == SummaryService.AZURE) container.database.summaryDao().countWaiting() else 0
             val change: (AzureSettings) -> AzureSettings = { it.copy(summaryService = service) }
-            if (waiting == 0) store.update(change) else switching = Switch("Azure", "Shrnutí stojí $SUMMARY_PRICE.", waiting, change)
+            if (waiting == 0) store.update(change) else switching = Switch("Azure", summaryCost(settings), waiting, change)
         }
         Column(Modifier.selectableGroup()) {
             ServiceOption(

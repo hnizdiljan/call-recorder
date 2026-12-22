@@ -123,6 +123,36 @@ class SummaryProcessorTest {
         assertNull(azure.current().rejectedKey)
     }
 
+    @Test
+    fun badKeyLeavesManualSummaryInPhoneAlone() = runTest {
+        summarizeInPhone(); azure.update { it.copy(summaryService = SummaryService.AZURE) }
+        val manual = insertCall(); val id = insertCall()
+        processor.requestInPhone(manual)
+        answer = { throw ServiceException.BadKey("Klíč k Azure neplatí") }
+        processor.run(id)
+        assertEquals(StepStatus.QUEUED, call(manual).summaryStatus)
+    }
+
+    /** Klíč uživatel vyměnil, zatímco požadavek se starým ještě běžel. */
+    @Test
+    fun rejectionOfReplacedKeyIsNotHeldAgainstTheNewOne() = runTest {
+        val id = insertCall()
+        answer = { azure.update { it.copy(key = "nový") }; throw ServiceException.BadKey("Klíč k Azure neplatí") }
+        assertEquals(Outcome.RETRY, processor.run(id))
+        assertNull(azure.current().rejectedKey)
+        assertTrue(failures.isEmpty())
+    }
+
+    /** Další hovory pouští ten dokončený; smazaný uprostřed práce by jinak frontu zastavil. */
+    @Test
+    fun deletedCallLetsTheNextOneGo() = runTest {
+        summarizeInPhone()
+        val gone = insertCall(); val next = insertCall()
+        answer = { calls.delete(call(gone)); throw CancellationException() }
+        runCatching { processor.run(gone) }
+        assertEquals(listOf(next), queuedLocally)
+    }
+
     /** Uživatel prohodil mluvčí uprostřed shrnutí, které se samo znovu nespustí: stav nesmí zůstat „Shrnuje se“. */
     @Test
     fun abandonedSummaryDoesNotStayRunning() = runTest {

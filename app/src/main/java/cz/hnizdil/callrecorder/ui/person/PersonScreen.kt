@@ -90,6 +90,6 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                 }
             }
         }
-        if (choosing) RuleDialog(p.who, p.rule, p.ruleOf, onDismiss = { choosing = false }) { choosing = false; viewModel.setRule(it) }
+        if (choosing) RuleDialog(p.who, p.rule, p.sharedWith, onDismiss = { choosing = false }) { choosing = false; viewModel.setRule(it) }
     }
 }

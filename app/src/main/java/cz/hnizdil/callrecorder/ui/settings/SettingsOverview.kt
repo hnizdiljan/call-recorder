@@ -63,7 +63,11 @@ fun processingLine(s: AzureSettings, localReady: Boolean = false): String {
 private fun azurePrice(s: AzureSettings) =
     "asi 0,10 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,20 USD" else ""
 
-const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
+private const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
+
+/** Cenu jiného než výchozího modelu aplikace nezná. */
+fun summaryCost(s: AzureSettings): String =
+    if (s.deployment == AzureSettings().deployment) "Shrnutí stojí $SUMMARY_PRICE." else "Cena shrnutí závisí na modelu ${s.deployment}."
 
 private fun geminiPrice(s: AzureSettings) =
     "asi 0,19 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,38 USD" else ""
@@ -90,7 +94,6 @@ fun inPhoneSummaryPrivacy(backup: BackupSettings): String =
 
 /** Volba Azure pro shrnutí: model, cena a kam text jde. */
 fun summaryText(s: AzureSettings): String = when {
-    // Cenu jiného modelu aplikace nezná.
     s.isConfigured && s.deployment != AzureSettings().deployment -> "Model ${s.deployment}. Text přepisu se posílá do vašeho účtu Azure."
     s.isConfigured -> "Model ${s.deployment}, $SUMMARY_PRICE. Text přepisu se posílá do vašeho účtu Azure."
     else -> "${SUMMARY_PRICE.replaceFirstChar(Char::uppercase)}. Text přepisu se posílá do vašeho účtu Azure."
@@ -108,13 +111,13 @@ fun olderCallsWhen(s: AzureSettings): String = when {
 /** Co stojí doplnění starších hovorů; null, když nic nestojí nebo se bez připojení nic nespustí. */
 fun olderCallsCost(s: AzureSettings): String? {
     val summary = when (s.summaryService) {
-        SummaryService.AZURE -> "Shrnutí stojí $SUMMARY_PRICE."
+        SummaryService.AZURE -> summaryCost(s)
         SummaryService.LOCAL -> "Shrnutí v telefonu je zdarma."
         SummaryService.NONE -> ""
     }
     if (!s.isConfigured) return null
     if (s.transcribesLocally && s.summaryService != SummaryService.AZURE) return null
-    if (s.transcribesLocally) return "Přepis v telefonu je zdarma. Text přepisu se pošle do Azure, shrnutí stojí $SUMMARY_PRICE."
+    if (s.transcribesLocally) return "Přepis v telefonu je zdarma. Text přepisu se pošle do Azure. ${summaryCost(s)}"
     val transcript = if (s.activeService == TranscriptService.GEMINI) "Gemini stojí ${geminiPrice(s)}" else "Azure stojí ${azurePrice(s)}"
     return "Doplnění je placené. Přepis přes $transcript. $summary".trim()
 }
