@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.CallNotificationListener
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.recording.DirectCallService
@@ -42,27 +43,27 @@ import cz.hnizdil.callrecorder.ui.components.SettingRow
 
 private val SetupItem.title: String
     get() = when (this) {
-        SetupItem.MICROPHONE -> "Mikrofon"
-        SetupItem.PHONE_STATE -> "Stav telefonu"
-        SetupItem.CALL_LOG -> "Výpis hovorů"
-        SetupItem.CONTACTS -> "Kontakty"
-        SetupItem.NOTIFICATIONS -> "Upozornění"
-        SetupItem.ACCESSIBILITY -> "Služba usnadnění"
-        SetupItem.BATTERY -> "Baterie bez omezení"
-        SetupItem.APP_CALLS -> "Přístup k upozorněním"
+        SetupItem.MICROPHONE -> tr("Mikrofon")
+        SetupItem.PHONE_STATE -> tr("Stav telefonu")
+        SetupItem.CALL_LOG -> tr("Výpis hovorů")
+        SetupItem.CONTACTS -> tr("Kontakty")
+        SetupItem.NOTIFICATIONS -> tr("Upozornění")
+        SetupItem.ACCESSIBILITY -> tr("Služba usnadnění")
+        SetupItem.BATTERY -> tr("Baterie bez omezení")
+        SetupItem.APP_CALLS -> tr("Přístup k upozorněním")
     }
 
 /** K čemu aplikace povolení potřebuje. */
 private val SetupItem.reason: String
     get() = when (this) {
-        SetupItem.MICROPHONE -> "Nahrává hovor, když neběží přímý záznam."
-        SetupItem.PHONE_STATE -> "Pozná začátek a konec hovoru."
-        SetupItem.CALL_LOG -> "Doplní číslo a kdo komu volal."
-        SetupItem.CONTACTS -> "Místo čísla ukáže jméno."
-        SetupItem.NOTIFICATIONS -> "Řekne vám o hotovém shrnutí i o problému."
-        SetupItem.ACCESSIBILITY -> "Bez ní Android nedovolí nahrávat hovor mikrofonem."
-        SetupItem.BATTERY -> "Android pak aplikaci neuspí a hovor neunikne."
-        SetupItem.APP_CALLS -> "U hovorů z WhatsAppu, Teams a dalších aplikací doplní jméno. Bez něj se nenahrají hovory z Telegramu. Čte jen upozornění na hovory."
+        SetupItem.MICROPHONE -> tr("Nahrává hovor, když neběží přímý záznam.")
+        SetupItem.PHONE_STATE -> tr("Pozná začátek a konec hovoru.")
+        SetupItem.CALL_LOG -> tr("Doplní číslo a kdo komu volal.")
+        SetupItem.CONTACTS -> tr("Místo čísla ukáže jméno.")
+        SetupItem.NOTIFICATIONS -> tr("Řekne vám o hotovém shrnutí i o problému.")
+        SetupItem.ACCESSIBILITY -> tr("Bez ní Android nedovolí nahrávat hovor mikrofonem.")
+        SetupItem.BATTERY -> tr("Android pak aplikaci neuspí a hovor neunikne.")
+        SetupItem.APP_CALLS -> tr("U hovorů z WhatsAppu, Teams a dalších aplikací doplní jméno. Bez něj se nenahrají hovory z Telegramu. Čte jen upozornění na hovory.")
     }
 
 /** Co je v telefonu potřeba povolit; nejdřív to, co chybí. */
@@ -91,30 +92,30 @@ fun SetupScreen(onBack: () -> Unit) {
     val app = Uri.parse("package:${context.packageName}")
     fun openAppDetails() = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
 
-    FormPage("Oprávnění telefonu", onBack) {
-        if (status.missing.isNotEmpty()) SectionTitle("Ještě povolte")
+    FormPage(tr("Oprávnění telefonu"), onBack) {
+        if (status.missing.isNotEmpty()) SectionTitle(tr("Ještě povolte"))
         status.missing.forEach { item ->
             if (item == SetupItem.ACCESSIBILITY) {
                 Row(item, done = false)
                 Column(Modifier.padding(start = EDGE, end = EDGE, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("1. V usnadnění zapněte službu Call Recorder.", style = MaterialTheme.typography.bodyMedium)
-                    Button({ open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Otevřít usnadnění") }
+                    Text(tr("1. V usnadnění zapněte službu Call Recorder."), style = MaterialTheme.typography.bodyMedium)
+                    Button({ open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text(tr("Otevřít usnadnění")) }
                     // Android volbu v nabídce ⋮ ukáže, až když zapnutí jednou odmítne.
                     Text(
-                        "2. Když to Android odmítne, v informacích o aplikaci klepněte na ⋮, zvolte Povolit omezená nastavení a službu zapněte znovu.",
+                        tr("2. Když to Android odmítne, v informacích o aplikaci klepněte na ⋮, zvolte Povolit omezená nastavení a službu zapněte znovu."),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    OutlinedButton(::openAppDetails) { Text("Informace o aplikaci") }
+                    OutlinedButton(::openAppDetails) { Text(tr("Informace o aplikaci")) }
                     Text(
-                        "Nejde zapnout kvůli Pokročilé ochraně? Zprovozněte Nastavení, Nahrávání, Přímý záznam hovoru. Obejde se bez ní.",
+                        tr("Nejde zapnout kvůli Pokročilé ochraně? Zprovozněte Nastavení, Nahrávání, Přímý záznam hovoru. Obejde se bez ní."),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else if (item in blocked) {
                 Row(item, done = false)
                 Column(Modifier.padding(start = EDGE, end = EDGE, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Android se už znovu nezeptá. Povolte to v Oprávněních.", style = MaterialTheme.typography.bodyMedium)
-                    Button(::openAppDetails) { Text("Otevřít nastavení aplikace") }
+                    Text(tr("Android se už znovu nezeptá. Povolte to v Oprávněních."), style = MaterialTheme.typography.bodyMedium)
+                    Button(::openAppDetails) { Text(tr("Otevřít nastavení aplikace")) }
                 }
             } else {
                 Row(item, done = false) {
@@ -130,25 +131,25 @@ fun SetupScreen(onBack: () -> Unit) {
                             )
                             else -> open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
                         }
-                    }) { Text("Povolit") }
+                    }) { Text(tr("Povolit")) }
                 }
             }
         }
-        if (status.done.isNotEmpty()) SectionTitle("Hotovo")
+        if (status.done.isNotEmpty()) SectionTitle(tr("Hotovo"))
         SetupItem.entries.filter { it in status.done }.forEach { item ->
             if (item == SetupItem.ACCESSIBILITY && status.directOnly) SettingRow(
-                "Přímý záznam hovoru", (if (directRuns) "Nahrává běžné hovory místo služby usnadnění." else "Zastupuje službu usnadnění, teď ale neběží.") +
-                    " Když ji zapnete, nahrají se i hovory z aplikací a mikrofon bude záložní.",
+                tr("Přímý záznam hovoru"), (if (directRuns) tr("Nahrává běžné hovory místo služby usnadnění.") else tr("Zastupuje službu usnadnění, teď ale neběží.")) +
+                    tr(" Když ji zapnete, nahrají se i hovory z aplikací a mikrofon bude záložní."),
                 icon = null, onClick = { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 trailing = {
-                    if (directRuns) Icon(AppIcons.Done, "Běží", tint = MaterialTheme.colorScheme.primary)
-                    else Icon(AppIcons.Warning, "Neběží", tint = MaterialTheme.colorScheme.error)
+                    if (directRuns) Icon(AppIcons.Done, tr("Běží"), tint = MaterialTheme.colorScheme.primary)
+                    else Icon(AppIcons.Warning, tr("Neběží"), tint = MaterialTheme.colorScheme.error)
                 },
             ) else Row(item, done = true)
         }
-        if (status.isComplete && (!status.directOnly || directRuns)) Explanation("Telefon je připravený, hovory se nahrají samy.")
+        if (status.isComplete && (!status.directOnly || directRuns)) Explanation(tr("Telefon je připravený, hovory se nahrají samy."))
         Explanation(
-            "Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy; často je potřeba druhou stranu informovat nebo mít její souhlas.",
+            tr("Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy; často je potřeba druhou stranu informovat nebo mít její souhlas."),
             Modifier.padding(top = 12.dp),
         )
     }
@@ -159,9 +160,9 @@ private fun Row(item: SetupItem, done: Boolean, action: (@Composable () -> Unit)
     item.title, item.reason, icon = null,
     trailing = action ?: {
         if (done) {
-            Icon(AppIcons.Done, "Povoleno", tint = MaterialTheme.colorScheme.primary)
+            Icon(AppIcons.Done, tr("Povoleno"), tint = MaterialTheme.colorScheme.primary)
         } else {
-            Icon(AppIcons.Warning, "Chybí", tint = MaterialTheme.colorScheme.error)
+            Icon(AppIcons.Warning, tr("Chybí"), tint = MaterialTheme.colorScheme.error)
         }
     },
 )

@@ -1,5 +1,8 @@
 package cz.hnizdil.callrecorder.local
 
+import cz.hnizdil.callrecorder.i18n.mark
+import cz.hnizdil.callrecorder.i18n.tr
+
 /** Druh modelu: každý potřebuje jiný převod zvuku a jiné skládání textu. */
 enum class ModelFamily { PARAKEET, WHISPER, WHISPER_CPP, GEMMA }
 
@@ -11,7 +14,7 @@ data class LocalModel(
     val name: String,
     val family: ModelFamily,
     /** Co model umí, krátce pro výběr v nastavení. */
-    val note: String,
+    private val czechNote: String,
     /** Kolik RAM model při přepisu potřebuje (změřeno na počítači, se zálohou). */
     val ramBytes: Long,
     val license: String,
@@ -21,6 +24,7 @@ data class LocalModel(
     /** false = umí jen česky. */
     val multilingual: Boolean = true,
 ) {
+    val note: String get() = tr(czechNote)
     val bytes: Long get() = files.sumOf { it.bytes }
 
     /** Model ví, kdy které slovo zaznělo. */
@@ -40,14 +44,14 @@ object LocalModels {
     /** Pro přepis; první čtyři podle přesnosti na skutečných českých hovorech, zbylé na nich zatím nikdo neporovnal. */
     val transcripts: List<LocalModel> = listOf(
         parakeet(
-            "parakeet-ultra", "Parakeet Ultra", "Nejpřesnější a rychlý.",
+            "parakeet-ultra", "Parakeet Ultra", mark("Nejpřesnější a rychlý."),
             "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx", "1024c48eabd5238be40858ec784ddd2c67ab0a5a", "int8/",
             649_431_593, "714047d70be4b612dce02e0ab2f9e0d6552f78adc421f408d154070796bc2dcf",
             18_203_490, "667ffde2242a560923cba6bc7f69ef03d736f8a36ca9588f2e6f9fa818cf2fc1", vocabPath = "vocab.txt",
         ),
         LocalModel(
             "whisper-turbo", "Whisper large-v3-turbo", ModelFamily.WHISPER,
-            "Skoro stejně přesný, ale několikrát pomalejší.", ramBytes = 2 * GB, license = "MIT",
+            mark("Skoro stejně přesný, ale několikrát pomalejší."), ramBytes = 2 * GB, license = "MIT",
             files = listOf(
                 file(WHISPER_REPO, WHISPER_REV, "onnx/encoder_model_int8.onnx", "encoder.onnx", 644_822_094,
                     "e44c0d5cfcc6ad283011602a738fa28dfa1ad7f7540c9503205479072a9cc1ef"),
@@ -60,25 +64,25 @@ object LocalModels {
             ),
         ),
         parakeet(
-            "orukeet", "Orukeet", "Upravený Parakeet, na hovorech o něco slabší.",
+            "orukeet", "Orukeet", mark("Upravený Parakeet, na hovorech o něco slabší."),
             "oruk/orukeet", "1fb87865d4f49b9b8b805e8c70d38200a229a07d", "onnx/combined-v0.1.0-int8/",
             653_182_378, "7b55f2a504a20a8e462899f5befd45f4a1784948d76ed0127902d9cf39405487",
             18_202_844, "95d3b1f53f9aadc5ef58e63664a3681a2184ee228b5010e1ef975a1c4ea8318a",
             vocabPath = "onnx/combined-v0.1.0-int8/vocab.txt", license = "CC BY-SA 4.0",
         ),
         parakeet(
-            "parakeet-v3", "Parakeet v3", "Původní model od NVIDIA.",
+            "parakeet-v3", "Parakeet v3", mark("Původní model od NVIDIA."),
             "istupakov/parakeet-tdt-0.6b-v3-onnx", "2b137ccbd5ba5421c1e1391a227af0ab94a9beb5", "",
             636_386_400, "e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642",
             23_543_873, "d72f8bc415771d70a03ce0bc5cb4d585ea1affb38d6c8177b44552915e5863b6", vocabPath = "vocab.txt",
         ),
         whisperCpp(
-            "czechspeech", "CzechSpeech", "Whisper doučený na češtině, jiné jazyky neumí. Jen pro nekomerční použití.", "CC BY-NC 4.0",
+            "czechspeech", "CzechSpeech", mark("Whisper doučený na češtině, jiné jazyky neumí. Jen pro nekomerční použití."), "CC BY-NC 4.0",
             "moravianai/CzechSpeech", "9c66ba0281546f9d8089e2620eb10735add19f7f", "ggml-czechspeech-q4_0.bin",
             473_992_235, "04ead6662325354947015bba8604c0e3fbfb9fee598bca1d98340834cb8330a3", multilingual = false,
         ),
         whisperCpp(
-            "whisper-turbo-q5", "Whisper large-v3-turbo Q5", "Poloviční velikost, umí i jiné jazyky než češtinu.", "MIT",
+            "whisper-turbo-q5", "Whisper large-v3-turbo Q5", mark("Poloviční velikost, umí přes 90 jazyků."), "MIT",
             "ggerganov/whisper.cpp", "5359861c739e955e79d9a303bcbc70fb988958b1", "ggml-large-v3-turbo-q5_0.bin",
             574_041_195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         ),
@@ -87,12 +91,12 @@ object LocalModels {
     /** Pro shrnutí a úkoly. */
     val summaries: List<LocalModel> = listOf(
         gemma(
-            "gemma-4-e2b", "Gemma 4 E2B", "Rychlejší a nenáročná na paměť.", ramBytes = 1_800_000_000, cacheBytes = 790_000_000,
+            "gemma-4-e2b", "Gemma 4 E2B", mark("Rychlejší a nenáročná na paměť."), ramBytes = 1_800_000_000, cacheBytes = 790_000_000,
             "litert-community/gemma-4-E2B-it-litert-lm", "c6a1202a829ddd234650c1adaebfa7215c935c8b", "gemma-4-E2B-it.litertlm",
             2_481_831_936, "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
         ),
         gemma(
-            "gemma-4-e4b", "Gemma 4 E4B", "Větší model, píše lépe, ale pomaleji.", ramBytes = 3_100_000_000, cacheBytes = 2_210_000_000,
+            "gemma-4-e4b", "Gemma 4 E4B", mark("Větší model, píše lépe, ale pomaleji."), ramBytes = 3_100_000_000, cacheBytes = 2_210_000_000,
             "litert-community/gemma-4-E4B-it-litert-lm", "b36a48015f01c40eb6f973fc4dd3b7e67d1f734e", "gemma-4-E4B-it.litertlm",
             3_486_040_064, "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
         ),

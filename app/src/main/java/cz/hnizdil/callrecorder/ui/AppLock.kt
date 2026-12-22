@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import java.util.WeakHashMap
 
@@ -142,8 +143,8 @@ fun LockScreen(onUnlock: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             Icon(AppIcons.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Aplikace je zamčená", style = MaterialTheme.typography.titleMedium)
-            Button(onUnlock) { Text("Odemknout") }
+            Text(tr("Aplikace je zamčená"), style = MaterialTheme.typography.titleMedium)
+            Button(onUnlock) { Text(tr("Odemknout")) }
         }
     }
 }
@@ -153,8 +154,8 @@ fun LockScreen(onUnlock: () -> Unit) {
 fun LockUnknown(onRetry: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Text("Nastavení aplikace se nepodařilo načíst", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            Button(onRetry) { Text("Zkusit znovu") }
+            Text(tr("Nastavení aplikace se nepodařilo načíst"), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Button(onRetry) { Text(tr("Zkusit znovu")) }
         }
     }
 }

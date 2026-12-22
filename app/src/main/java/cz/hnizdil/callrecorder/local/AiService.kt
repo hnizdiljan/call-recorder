@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.SummaryRequest
 import java.io.File
@@ -29,12 +30,15 @@ internal data class AiInput(
     val model: String,
     /** Nahrávka k přepisu; null = shrnuje se [request]. */
     val audio: String? = null,
-    val autoLanguage: Boolean = false,
+    /** Jazyk hovoru pro Whisper, třeba „cs“; [AUTO_LANGUAGE] = pozná ho model. Parakeet ho pozná vždy. */
+    val speech: String = "cs",
     val previous: LocalRun? = null,
     val request: SummaryRequest? = null,
     /** Místo shrnutí zjistit, kdo je na druhé straně. */
     val contact: Boolean = false,
 )
+
+internal const val AUTO_LANGUAGE = "auto"
 
 /** Jaká chyba se má v hlavním procesu vyhodit. */
 internal enum class Failure {
@@ -75,17 +79,17 @@ class AiService : Service() {
 
     private val binder = object : IAiService.Stub() {
         override fun execute(token: String, reply: IAiReply) {
-            if (!current.compareAndSet(null, token)) return reply.finished("Model právě pracuje na jiném hovoru", Failure.TEMPORARY.name)
+            if (!current.compareAndSet(null, token)) return reply.finished(tr("Model právě pracuje na jiném hovoru"), Failure.TEMPORARY.name)
             scope.launch {
                 val failure = runCatching { process(aiTransfer(token), reply) }.exceptionOrNull()
                 current.compareAndSet(token, null)
                 val message = when (failure) {
                     null -> null
                     is ServiceException -> failure.message
-                    is LinkageError -> "Telefon tento model nepodporuje, zkuste jiný"
-                    is OutOfMemoryError -> "Na zpracování v telefonu nestačí paměť, zkuste menší model"
+                    is LinkageError -> tr("Telefon tento model nepodporuje, zkuste jiný")
+                    is OutOfMemoryError -> tr("Na zpracování v telefonu nestačí paměť, zkuste menší model")
                     // Podrobnosti by mohly obsahovat části hovoru, stačí druh chyby.
-                    else -> "Zpracování v telefonu selhalo (${failure.javaClass.simpleName})"
+                    else -> tr("Zpracování v telefonu selhalo ({0})", failure.javaClass.simpleName)
                 }
                 runCatching { reply.finished(message, failure?.let { Failure.of(it).name }) }
             }
@@ -101,7 +105,7 @@ class AiService : Service() {
         val raw = File(dir, "input").readBytes()
         val input = Json.decodeFromString<AiInput>(raw.decodeToString())
         val store = ModelStore(File(noBackupFilesDir, "models"), NativeRuntime::of)
-        val model = LocalModels.byId(input.model)?.takeIf(store::isReady) ?: throw ServiceException.Rejected("Model není stažený")
+        val model = LocalModels.byId(input.model)?.takeIf(store::isReady) ?: throw ServiceException.Rejected(tr("Model není stažený"))
         store.loadRuntime(model)
         val progress = File(aiProgress(this), "${input.callId}")
         // Nativní výpočet zrušení nevnímá a paměť by dál ubývala; uvolní ji jen konec procesu.
@@ -111,10 +115,10 @@ class AiService : Service() {
         }
         val output = if (input.audio != null) {
             val transcriber = LocalTranscriber(
-                aiSound(), { engine(store, model, input.autoLanguage) },
+                aiSound(), { engine(store, model, input.speech) },
                 previous = input.previous,
                 onLowMemory = onLowMemory,
-                checkpoints = { audio -> SpeechCheckpoints(File(progress, TRANSCRIPT), model, input.autoLanguage, audio) },
+                checkpoints = { audio -> SpeechCheckpoints(File(progress, TRANSCRIPT), model, input.speech, audio) },
             )
             val watch = scope.launch { transcriber.run.filterNotNull().collect { reply.progress(Json.encodeToString(it)) } }
             try {
@@ -136,15 +140,15 @@ class AiService : Service() {
         File(dir, "output").writeText(output)
     }
 
-    private fun engine(store: ModelStore, model: LocalModel, autoLanguage: Boolean): SpeechEngine {
+    private fun engine(store: ModelStore, model: LocalModel, speech: String): SpeechEngine {
         // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val assets = AssetReader { name -> assets.open("asr/$name").use { it.readBytes() } }
         return when (model.family) {
             ModelFamily.PARAKEET -> ParakeetEngine(store.dir(model), assets, threads)
-            ModelFamily.WHISPER -> WhisperEngine(store.dir(model), assets, threads)
-            ModelFamily.WHISPER_CPP -> Whisper(store.file(model, model.files.single().name), autoLanguage && model.multilingual, !model.multilingual)
-            ModelFamily.GEMMA -> throw ServiceException.Rejected("Tento model neumí přepisovat")
+            ModelFamily.WHISPER -> WhisperEngine(store.dir(model), assets, threads, speech)
+            ModelFamily.WHISPER_CPP -> Whisper(store.file(model, model.files.single().name), if (model.multilingual) speech else "cs", !model.multilingual)
+            ModelFamily.GEMMA -> throw ServiceException.Rejected(tr("Tento model neumí přepisovat"))
         }
     }
 

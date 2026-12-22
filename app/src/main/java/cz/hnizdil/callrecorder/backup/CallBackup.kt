@@ -12,6 +12,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.data.withAlsoCalled
+import cz.hnizdil.callrecorder.i18n.Texts
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -102,7 +103,7 @@ data class CallBackup(
 
         /** Hovor z doby, kdy se ukládala jen nahrávka: s kým byl, prozradí jen jméno souboru. */
         fun fromFileName(startedAt: Long, fileName: String): CallBackup {
-            val who = FILE_NAME.find(fileName)?.groupValues?.get(1)?.takeIf { it != "Skryté číslo" }
+            val who = FILE_NAME.find(fileName)?.groupValues?.get(1)?.takeIf { it !in Texts.everyFormOf("Skryté číslo") }
             val isNumber = who != null && NUMBER.matches(who)
             return CallBackup(startedAt, number = who.takeIf { isNumber }, name = who.takeIf { !isNumber })
         }

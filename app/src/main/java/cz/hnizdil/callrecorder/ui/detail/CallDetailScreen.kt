@@ -55,6 +55,7 @@ import cz.hnizdil.callrecorder.data.audioMimeType
 import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.data.speakersKnown
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.settings.MicMode
@@ -90,7 +91,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Kdo je v nahrávce druhý; „Jen Skryté číslo“ by nedávalo smysl. */
-private val CallEntity.otherSide: String get() = contactName ?: phoneNumber ?: "druhá strana"
+private val CallEntity.otherSide: String get() = contactName ?: phoneNumber ?: tr("druhá strana")
 
 /** Co vytvoří shrnutí znovu, a nahradí tak to současné. */
 private enum class Redo { SUMMARIZE, SUMMARIZE_IN_PHONE, SWAP }
@@ -127,7 +128,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val call = loaded
     if (call == null) {
         Scaffold(topBar = { AppBar("", onBack) }) { padding ->
-            if (missing) EmptyState(AppIcons.Phone, "Hovor už neexistuje", "Nejspíš jste ho smazali.", Modifier.padding(padding).verticalScroll(rememberScrollState()))
+            if (missing) EmptyState(AppIcons.Phone, tr("Hovor už neexistuje"), tr("Nejspíš jste ho smazali."), Modifier.padding(padding).verticalScroll(rememberScrollState()))
         }
         return
     }
@@ -225,50 +226,50 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         topBar = {
             AppBar(if (showName) call.who else "", onBack) {
                 IconButton(viewModel::toggleFavorite) {
-                    Icon(if (call.favorite) AppIcons.Bookmarked else AppIcons.Bookmark, if (call.favorite) "Odebrat z oblíbených" else "Přidat do oblíbených",
+                    Icon(if (call.favorite) AppIcons.Bookmarked else AppIcons.Bookmark, if (call.favorite) tr("Odebrat z oblíbených") else tr("Přidat do oblíbených"),
                         tint = if (call.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
                 Menu { close ->
                     fun action(block: () -> Unit): () -> Unit = { close(); block() }
-                    if (call.phoneNumber != null || call.contactName != null) DropdownMenuItem({ Text("Historie s tímto člověkem") }, action(onOpenPerson))
+                    if (call.phoneNumber != null || call.contactName != null) DropdownMenuItem({ Text(tr("Historie s tímto člověkem")) }, action(onOpenPerson))
                     val number = call.phoneNumber
                     if (number != null && call.contactName == null && call.app == null) {
-                        DropdownMenuItem({ Text("Vytvořit kontakt") }, action { context.createContact(number, suggestion?.details, call.startedAt) })
+                        DropdownMenuItem({ Text(tr("Vytvořit kontakt")) }, action { context.createContact(number, suggestion?.details, call.startedAt) })
                     }
-                    if (summary != null) DropdownMenuItem({ Text("Sdílet shrnutí") }, action { share() })
+                    if (summary != null) DropdownMenuItem({ Text(tr("Sdílet shrnutí")) }, action { share() })
                     // Sdílí se vždy celý hovor, ne jen strana, která se zrovna poslouchá.
-                    (if (playOriginal) original ?: file else file)?.let { f -> DropdownMenuItem({ Text("Sdílet nahrávku") }, action { context.shareAudio(f) }) }
+                    (if (playOriginal) original ?: file else file)?.let { f -> DropdownMenuItem({ Text(tr("Sdílet nahrávku")) }, action { context.shareAudio(f) }) }
                     if (transcribes && canTranscribe && call.transcriptStatus != StepStatus.NONE && !transcribing) {
                         val private = !mayHear
-                        DropdownMenuItem({ Text(if (private) Action.TRANSCRIBE_PRIVATE.label else "Přepsat znovu") }, action {
+                        DropdownMenuItem({ Text(if (private) Action.TRANSCRIBE_PRIVATE.label else tr("Přepsat znovu")) }, action {
                             if (!serviceReady) onSetUp()
                             else if (private) confirmSending = Action.TRANSCRIBE_PRIVATE
                             else if (phrases.isEmpty()) viewModel.transcribe()
                             else confirmReplace = false
                         })
                     }
-                    if (transcribes && !inPhone && canTranscribe && !transcribing && contentLoaded && modelReady) DropdownMenuItem({ Text("Přepsat v telefonu") }, action {
+                    if (transcribes && !inPhone && canTranscribe && !transcribing && contentLoaded && modelReady) DropdownMenuItem({ Text(tr("Přepsat v telefonu")) }, action {
                         if (phrases.isEmpty()) viewModel.transcribeInPhone() else confirmReplace = true
                     })
                     if (phrases.isNotEmpty() && !transcribing) {
-                        if (transcribes && summarizes && summary != null) DropdownMenuItem({ Text(if (asksToSummarize) Action.SUMMARIZE_PRIVATE.label else "Shrnout znovu") }, action {
+                        if (transcribes && summarizes && summary != null) DropdownMenuItem({ Text(if (asksToSummarize) Action.SUMMARIZE_PRIVATE.label else tr("Shrnout znovu")) }, action {
                             if (asksToSummarize) confirmSending = Action.SUMMARIZE_PRIVATE else confirmRedo = Redo.SUMMARIZE
                         })
-                        if (transcribes && canSummarizeInPhone) DropdownMenuItem({ Text("Shrnout v telefonu") }, action {
+                        if (transcribes && canSummarizeInPhone) DropdownMenuItem({ Text(tr("Shrnout v telefonu")) }, action {
                             if (summary == null) viewModel.summarizeInPhone() else confirmRedo = Redo.SUMMARIZE_IN_PHONE
                         })
-                        if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text("Prohodit mluvčí") }, action {
+                        if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text(tr("Prohodit mluvčí")) }, action {
                             if (summary != null && summarizes && !asksToSummarize) confirmRedo = Redo.SWAP else viewModel.swapSpeakers()
                         })
                     }
                     if (file != null && original != null) {
-                        DropdownMenuItem({ Text(if (playOriginal) "Přehrávat upravený zvuk" else "Přehrávat původní zvuk") }, action { playOriginal = !playOriginal; listening = Listening.BOTH })
+                        DropdownMenuItem({ Text(if (playOriginal) tr("Přehrávat upravený zvuk") else tr("Přehrávat původní zvuk")) }, action { playOriginal = !playOriginal; listening = Listening.BOTH })
                     }
-                    DropdownMenuItem({ Text("O nahrávce") }, action { showInfo = true })
+                    DropdownMenuItem({ Text(tr("O nahrávce")) }, action { showInfo = true })
                     // Rozdělanou nahrávku ukončí „Zahodit“ v upozornění.
                     if (call.status != CallStatus.RECORDING) HorizontalDivider()
                     if (call.status != CallStatus.RECORDING) DropdownMenuItem(
-                        { Text("Smazat hovor") }, action { confirmDelete = true },
+                        { Text(tr("Smazat hovor")) }, action { confirmDelete = true },
                         colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
                     )
                 }
@@ -279,18 +280,18 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         LazyColumn(Modifier.fillMaxSize().padding(padding), list, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "meta") {
                 val kind = when (call.direction) {
-                    CallDirection.INCOMING -> "Příchozí"
-                    CallDirection.OUTGOING -> "Odchozí"
+                    CallDirection.INCOMING -> tr("Příchozí")
+                    CallDirection.OUTGOING -> tr("Odchozí")
                     CallDirection.UNKNOWN -> null
                 }
                 val history = call.phoneNumber != null || call.contactName != null
-                Row(Modifier.fillMaxWidth().then(if (history) Modifier.clickable(onClickLabel = "Historie s tímto člověkem", onClick = onOpenPerson) else Modifier)
+                Row(Modifier.fillMaxWidth().then(if (history) Modifier.clickable(onClickLabel = tr("Historie s tímto člověkem"), onClick = onOpenPerson) else Modifier)
                     .padding(horizontal = EDGE, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Initials(call.contactName.orEmpty())
                     Column(Modifier.weight(1f)) {
                         Text(call.who, style = MaterialTheme.typography.titleMedium)
-                        val meta = listOfNotNull(kind?.let { "$it hovor" }, call.app?.let { "přes " + AppCalls.label(it) }, momentLabel(call.startedAt, today),
+                        val meta = listOfNotNull(kind?.let { tr("{0} hovor", it.replaceFirstChar(Char::lowercase)) }, call.app?.let { tr("přes ") + AppCalls.label(it) }, momentLabel(call.startedAt, today),
                             friendlyDuration(call.durationSec).takeIf { player == null && it.isNotEmpty() })
                         Text(meta.joinToString(", ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -302,7 +303,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                     }
                 }
                 if (call.status == CallStatus.RECORDED && files.loaded && file == null) {
-                    Explanation(if (phrases.isEmpty()) "Nahrávka v telefonu není." else "Nahrávka v telefonu není, přepis a úkoly zůstaly.")
+                    Explanation(if (phrases.isEmpty()) tr("Nahrávka v telefonu není.") else tr("Nahrávka v telefonu není, přepis a úkoly zůstaly."))
                 }
             }
             if (player != null) item(key = "player") { PlayerBar(player, strip, waveform) { showInfo = true } }
@@ -346,38 +347,38 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     }
     if (showInfo) AlertDialog(
         onDismissRequest = { showInfo = false },
-        title = { Text("O nahrávce") },
+        title = { Text(tr("O nahrávce")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LevelGraph(levels.orEmpty())
-                Text("Hlasitost po sekundách; šedě jsou tichá místa.", style = MaterialTheme.typography.bodySmall)
+                Text(tr("Hlasitost po sekundách; šedě jsou tichá místa."), style = MaterialTheme.typography.bodySmall)
                 Text(diagnostics(call))
                 localRun?.takeIf { !it.running }?.let { Text(memoryLines(it).joinToString("\n")) }
             }
         },
-        confirmButton = { TextButton({ showInfo = false }) { Text("Zavřít") } },
+        confirmButton = { TextButton({ showInfo = false }) { Text(tr("Zavřít")) } },
     )
     confirmReplace?.let { trial ->
         ConfirmDialog(
-            "Nahradit přepis?",
+            tr("Nahradit přepis?"),
             when {
-                trial -> "Přepis z telefonu bývá méně přesný a nahradí ten současný."
-                inPhone -> "Nový přepis nahradí ten současný i s opravami."
-                else -> "Nový přepis nahradí ten současný i s opravami a znovu se zaplatí."
+                trial -> tr("Přepis z telefonu bývá méně přesný a nahradí ten současný.")
+                inPhone -> tr("Nový přepis nahradí ten současný i s opravami.")
+                else -> tr("Nový přepis nahradí ten současný i s opravami a znovu se zaplatí.")
             },
-            "Nahradit", onDismiss = { confirmReplace = null }, danger = false,
+            tr("Nahradit"), onDismiss = { confirmReplace = null }, danger = false,
         ) { if (trial) viewModel.transcribeInPhone() else viewModel.transcribe() }
     }
     confirmRedo?.let { redo ->
-        val paid = if (redo != Redo.SUMMARIZE_IN_PHONE && summaryService.account != null) " Znovu se zaplatí." else ""
+        val paid = if (redo != Redo.SUMMARIZE_IN_PHONE && summaryService.account != null) tr(" Znovu se zaplatí.") else ""
         ConfirmDialog(
-            if (redo == Redo.SWAP) "Prohodit mluvčí?" else "Nahradit shrnutí?",
+            if (redo == Redo.SWAP) tr("Prohodit mluvčí?") else tr("Nahradit shrnutí?"),
             when (redo) {
-                Redo.SUMMARIZE -> "Nové shrnutí nahradí to současné i s otevřenými úkoly, splněné zůstanou.$paid"
-                Redo.SUMMARIZE_IN_PHONE -> "Shrnutí z telefonu bývá slabší a nahradí to současné i s otevřenými úkoly, splněné zůstanou."
-                Redo.SWAP -> "Shrnutí a otevřené úkoly se podle nových mluvčích vytvoří znovu.$paid"
+                Redo.SUMMARIZE -> tr("Nové shrnutí nahradí to současné i s otevřenými úkoly, splněné zůstanou.{0}", paid)
+                Redo.SUMMARIZE_IN_PHONE -> tr("Shrnutí z telefonu bývá slabší a nahradí to současné i s otevřenými úkoly, splněné zůstanou.")
+                Redo.SWAP -> tr("Shrnutí a otevřené úkoly se podle nových mluvčích vytvoří znovu.{0}", paid)
             },
-            if (redo == Redo.SWAP) "Prohodit" else "Nahradit", onDismiss = { confirmRedo = null }, danger = false,
+            if (redo == Redo.SWAP) tr("Prohodit") else tr("Nahradit"), onDismiss = { confirmRedo = null }, danger = false,
         ) {
             confirmRedo = null
             when (redo) {
@@ -390,31 +391,31 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     confirmSending?.let { action ->
         AlertDialog(
             onDismissRequest = { confirmSending = null },
-            title = { Text("Poslat soukromý hovor?") },
+            title = { Text(tr("Poslat soukromý hovor?")) },
             text = {
-                val replaces = if (action == Action.TRANSCRIBE_PRIVATE && phrases.isNotEmpty()) " Nový přepis nahradí ten současný." else ""
+                val replaces = if (action == Action.TRANSCRIBE_PRIVATE && phrases.isNotEmpty()) tr(" Nový přepis nahradí ten současný.") else ""
                 Text(sendingText(action, gemini, summaryService) + replaces, Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 TextButton({
                     confirmSending = null
                     if (action == Action.SUMMARIZE_PRIVATE) viewModel.summarize(approve = true) else viewModel.transcribe(approve = true)
-                }) { Text("Poslat") }
+                }) { Text(tr("Poslat")) }
             },
-            dismissButton = { TextButton({ confirmSending = null }) { Text("Nechat v telefonu") } },
+            dismissButton = { TextButton({ confirmSending = null }) { Text(tr("Nechat v telefonu")) } },
         )
     }
     if (confirmDelete) ConfirmDialog(
-        "Smazat hovor?",
-        "Nahrávka, přepis, shrnutí i úkoly se z telefonu nevratně smažou." + if (call.backupStatus == StepStatus.DONE) " Záloha v cloudu zůstane." else "",
-        "Smazat", onDismiss = { confirmDelete = false },
+        tr("Smazat hovor?"),
+        tr("Nahrávka, přepis, shrnutí i úkoly se z telefonu nevratně smažou.") + if (call.backupStatus == StepStatus.DONE) tr(" Záloha v cloudu zůstane.") else "",
+        tr("Smazat"), onDismiss = { confirmDelete = false },
     ) { viewModel.delete(onBack) }
 }
 
 @Composable
 private fun Menu(items: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    IconButton({ open = true }) { Icon(AppIcons.More, "Další možnosti") }
+    IconButton({ open = true }) { Icon(AppIcons.More, tr("Další možnosti")) }
     DropdownMenu(open, onDismissRequest = { open = false }) { items { open = false } }
 }
 
@@ -422,16 +423,16 @@ private fun diagnostics(c: CallEntity): String {
     val speaker = if (c.speakerMethod == SpeakerMethod.OFF) {
         c.speakerMethod.label
     } else {
-        c.speakerMethod.label + if (c.speakerApplied) " (zapnul se)" else " (nezapnul se)"
+        c.speakerMethod.label + if (c.speakerApplied) tr(" (zapnul se)") else tr(" (nezapnul se)")
     }
-    val mic = c.micMode?.let { "Mikrofon: ${it.label}" } ?: "Zdroj: ${c.audioSource.label}"
+    val mic = c.micMode?.let { tr("Mikrofon: {0}", it.label) } ?: tr("Zdroj: {0}", c.audioSource.label)
     val backup = when (c.backupStatus) {
-        StepStatus.NONE -> "není"
-        StepStatus.QUEUED, StepStatus.RUNNING -> "čeká na odeslání"
-        StepStatus.DONE -> "v cloudu"
-        StepStatus.FAILED -> "nepovedla se (${c.backupError.orEmpty()})"
+        StepStatus.NONE -> tr("není")
+        StepStatus.QUEUED, StepStatus.RUNNING -> tr("čeká na odeslání")
+        StepStatus.DONE -> tr("v cloudu")
+        StepStatus.FAILED -> tr("nepovedla se ({0})", c.backupError.orEmpty())
     }
-    return "$mic\nHlasitý odposlech: $speaker\nZáloha: $backup"
+    return tr("{0}\nHlasitý odposlech: {1}\nZáloha: {2}", mic, speaker, backup)
 }
 
 private fun Context.shareAudio(file: File) {
@@ -439,5 +440,5 @@ private fun Context.shareAudio(file: File) {
     val send = Intent(Intent.ACTION_SEND).setType(audioMimeType(file))
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    startActivity(Intent.createChooser(send, "Sdílet nahrávku"))
+    startActivity(Intent.createChooser(send, tr("Sdílet nahrávku")))
 }

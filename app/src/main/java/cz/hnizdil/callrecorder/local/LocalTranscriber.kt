@@ -1,10 +1,11 @@
 package cz.hnizdil.callrecorder.local
 
-import cz.hnizdil.callrecorder.processing.SpokenWord
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceException
+import cz.hnizdil.callrecorder.processing.SpokenWord
 import cz.hnizdil.callrecorder.processing.TranscribedPhrase
 import java.io.File
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -42,9 +43,9 @@ class LocalTranscriber(
             temp.delete()
             throw when {
                 e !is Exception || e is CancellationException || e is ServiceException -> e
-                tempDir.usableSpace < SPARE_BYTES -> ServiceException.Rejected("Na převod nahrávky není v telefonu dost místa")
+                tempDir.usableSpace < SPARE_BYTES -> ServiceException.Rejected(tr("Na převod nahrávky není v telefonu dost místa"))
                 // Hovor může mít ještě původní zvuk, který přečíst půjde.
-                else -> ServiceException.BadAudio("Nahrávka nejde přečíst")
+                else -> ServiceException.BadAudio(tr("Nahrávka nejde přečíst"))
             }
         }
         decoded.use { source ->
@@ -101,8 +102,8 @@ class LocalTranscriber(
         internal fun sideOf(audio: File): Pair<String, String?> {
             val name = audio.nameWithoutExtension
             return when {
-                name.endsWith(".me") -> name.removeSuffix(".me") to "Vaše strana"
-                name.endsWith(".other") -> name.removeSuffix(".other") to "Druhá strana"
+                name.endsWith(".me") -> name.removeSuffix(".me") to tr("Vaše strana")
+                name.endsWith(".other") -> name.removeSuffix(".other") to tr("Druhá strana")
                 else -> name to null
             }
         }
@@ -113,7 +114,7 @@ class LocalTranscriber(
 internal fun shown(bytes: Long): Long = (bytes + 50_000_000) / 100_000_000 * 100_000_000
 
 /** Desetinné gigabajty: „2,1 GB“. */
-fun gigabytes(bytes: Long): String = String.format(Locale.forLanguageTag("cs"), "%.1f GB", bytes / 1e9)
+fun gigabytes(bytes: Long): String = String.format(Texts.language.locale, "%.1f GB", bytes / 1e9)
 
 /** Zvuk pro přepis: hlasitost rámců a čtení úseků. */
 interface SpeechSource : java.io.Closeable {

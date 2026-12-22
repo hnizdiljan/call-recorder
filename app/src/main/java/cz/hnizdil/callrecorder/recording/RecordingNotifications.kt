@@ -17,11 +17,13 @@ import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.ContactDetails
 import cz.hnizdil.callrecorder.direct.DirectCodeReceiver
 import cz.hnizdil.callrecorder.direct.DirectNotifier
+import cz.hnizdil.callrecorder.i18n.counted
+import cz.hnizdil.callrecorder.i18n.tr
+import cz.hnizdil.callrecorder.local.LOCAL_CHANNEL
 import cz.hnizdil.callrecorder.processing.SummaryNotifier
 import cz.hnizdil.callrecorder.processing.TranscriptNotifier
 import cz.hnizdil.callrecorder.reminders.Overview
 import cz.hnizdil.callrecorder.reminders.OverviewNotifier
-import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.who
 
@@ -35,15 +37,23 @@ class RecordingNotifications(
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
+        nameChannels()
+    }
+
+    /** Názvy v nastavení telefonu; po změně jazyka se přejmenují i druhy, které vznikají až s prvním upozorněním. */
+    fun nameChannels() {
+        for ((id, name) in listOf(CHANNEL_DIRECT to tr("Párování přímého záznamu"), CHANNEL_REMINDERS to tr("Ranní přehled úkolů"), LOCAL_CHANNEL to tr("Přepis a stahování v telefonu"))) {
+            manager.getNotificationChannel(id)?.let { channel -> manager.createNotificationChannel(channel.apply { setName(name) }) }
+        }
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_RECORDING, "Probíhající nahrávání", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_RECORDING, tr("Probíhající nahrávání"), NotificationManager.IMPORTANCE_LOW),
         )
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ALERTS, "Problémy s nahrávkou", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL_ALERTS, tr("Problémy s nahrávkou"), NotificationManager.IMPORTANCE_DEFAULT),
         )
         // Bez zvuku: přijde po každém hovoru.
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_SUMMARIES, "Hotová shrnutí", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_SUMMARIES, tr("Hotová shrnutí"), NotificationManager.IMPORTANCE_LOW),
         )
     }
 
@@ -51,25 +61,25 @@ class RecordingNotifications(
     override fun askForCode() {
         if (CallRecorderAccessibilityService.instance != null) return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_DIRECT, "Párování přímého záznamu", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CHANNEL_DIRECT, tr("Párování přímého záznamu"), NotificationManager.IMPORTANCE_HIGH),
         )
         // Systém do záměru doplní napsaný kód, proto musí být měnitelný; míří ale jen do této aplikace.
         val reply = PendingIntent.getBroadcast(
             context, 1, Intent(context, DirectCodeReceiver::class.java), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val input = RemoteInput.Builder(DirectCodeReceiver.CODE).setLabel("Šestimístný kód").build()
+        val input = RemoteInput.Builder(DirectCodeReceiver.CODE).setLabel(tr("Šestimístný kód")).build()
         val notification = Notification.Builder(context, CHANNEL_DIRECT)
             .setSmallIcon(R.drawable.ic_stat_call)
-            .setContentTitle("Opište párovací kód")
-            .setContentText("Okno s kódem nechte otevřené.")
+            .setContentTitle(tr("Opište párovací kód"))
+            .setContentText(tr("Okno s kódem nechte otevřené."))
             .setVisibility(Notification.VISIBILITY_SECRET)
-            .addAction(Notification.Action.Builder(null, "Napsat kód", reply).addRemoteInput(input).build())
+            .addAction(Notification.Action.Builder(null, tr("Napsat kód"), reply).addRemoteInput(input).build())
             .build()
         manager.notify(ID_DIRECT, notification)
     }
 
     override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
-        val title = if (ok) "Přímý záznam běží" else "Přímý záznam se nespustil"
+        val title = if (ok) tr("Přímý záznam běží") else tr("Přímý záznam se nespustil")
         val icon = if (ok) R.drawable.ic_stat_call else android.R.drawable.stat_sys_warning
         manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon, wifi = offerWifi))
     }
@@ -77,8 +87,8 @@ class RecordingNotifications(
     override fun showDirectPermissionKept() = manager.notify(
         ID_DIRECT,
         alert(
-            "Přímý záznam je vypnutý",
-            "Aplikaci zůstalo právo zapínat bezdrátové ladění. Odebere se, když přímý záznam znovu spustíte a vypnete, nebo odinstalováním aplikace.",
+            tr("Přímý záznam je vypnutý"),
+            tr("Aplikaci zůstalo právo zapínat bezdrátové ladění. Odebere se, když přímý záznam znovu spustíte a vypnete, nebo odinstalováním aplikace."),
             openPage(SettingsPage.DIRECT),
         ),
     )
@@ -87,8 +97,8 @@ class RecordingNotifications(
     fun showDirectStopped(startsAlone: Boolean, noWifi: Boolean = false) = manager.notify(
         ID_DIRECT,
         alert(
-            "Přímý záznam neběží",
-            if (startsAlone) "Hovory se zatím nahrávají mikrofonem. Spustí se automaticky na Wi-Fi, kde už běžel." else "Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.",
+            tr("Přímý záznam neběží"),
+            if (startsAlone) tr("Hovory se zatím nahrávají mikrofonem. Spustí se automaticky na Wi-Fi, kde už běžel.") else tr("Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu."),
             openPage(SettingsPage.DIRECT),
             // Jen když se spustí sám: jinak by po připojení stejně musel uživatel do aplikace.
             wifi = noWifi && startsAlone,
@@ -98,9 +108,9 @@ class RecordingNotifications(
     /** Trvalé upozornění, bez kterého by Android sledování hovorů bez služby usnadnění ukončil. */
     fun monitor(watch: DirectWatch?): Notification {
         val (title, text) = when (watch) {
-            DirectWatch.READY -> "Přímý záznam je zapnutý" to "Běžné hovory se nahrávají samy."
-            DirectWatch.PAIRING -> "Zprovozňuje se přímý záznam" to "Dokončete párování v nastavení telefonu."
-            else -> "Přímý záznam se spouští" to "Může čekat na Wi-Fi, kde už běžel. Do té doby se hovory nenahrávají."
+            DirectWatch.READY -> tr("Přímý záznam je zapnutý") to tr("Běžné hovory se nahrávají samy.")
+            DirectWatch.PAIRING -> tr("Zprovozňuje se přímý záznam") to tr("Dokončete párování v nastavení telefonu.")
+            else -> tr("Přímý záznam se spouští") to tr("Může čekat na Wi-Fi, kde už běžel. Do té doby se hovory nenahrávají.")
         }
         return Notification.Builder(context, CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_stat_call)
@@ -116,7 +126,7 @@ class RecordingNotifications(
 
     fun showAccessibilityOff() = manager.notify(
         ID_ACCESSIBILITY,
-        alert("Služba usnadnění je vypnutá", "Hovory z aplikací se bez ní nenahrávají a mikrofon není v záloze. Klepněte a zapněte ji znovu.", openPage(SettingsPage.PHONE)),
+        alert(tr("Služba usnadnění je vypnutá"), tr("Hovory z aplikací se bez ní nenahrávají a mikrofon není v záloze. Klepněte a zapněte ji znovu."), openPage(SettingsPage.PHONE)),
     )
 
     fun clearAccessibilityOff() = manager.cancel(ID_ACCESSIBILITY)
@@ -125,10 +135,10 @@ class RecordingNotifications(
     fun showDirectUnavailable(blocked: Boolean = false) = manager.notify(
         ID_UNAVAILABLE,
         alert(
-            "Hovory se teď nenahrávají",
+            tr("Hovory se teď nenahrávají"),
             // Otevřením aplikace se nahrávání rozběhne samo.
-            if (blocked) "Android aplikaci nenechal běžet na pozadí. Klepněte a nahrávání se obnoví. Příště tomu zabrání povolená Baterie bez omezení."
-            else "Přímý záznam neběží. Klepněte a spusťte ho znovu.",
+            if (blocked) tr("Android aplikaci nenechal běžet na pozadí. Klepněte a nahrávání se obnoví. Příště tomu zabrání povolená Baterie bez omezení.")
+            else tr("Přímý záznam neběží. Klepněte a spusťte ho znovu."),
             openPage(if (blocked) SettingsPage.PHONE else SettingsPage.DIRECT),
         ),
     )
@@ -157,15 +167,15 @@ class RecordingNotifications(
         }
         val builder = Notification.Builder(context, CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle(if (asksToDiscard) "Opravdu zahodit nahrávku?" else "Nahrávám hovor")
+            .setContentTitle(if (asksToDiscard) tr("Opravdu zahodit nahrávku?") else tr("Nahrávám hovor"))
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setContentIntent(openApp(null))
         if (asksToDiscard) {
             // Ze zamčeného telefonu smí nahrávku zahodit jen ten, kdo ho odemkne.
-            builder.addAction(action("Zahodit", DiscardReceiver.DISCARD, needsOwner = true)).addAction(action("Nahrávat dál", DiscardReceiver.KEEP))
+            builder.addAction(action(tr("Zahodit"), DiscardReceiver.DISCARD, needsOwner = true)).addAction(action(tr("Nahrávat dál"), DiscardReceiver.KEEP))
         } else {
-            builder.addAction(action("Zahodit", DiscardReceiver.ASK))
+            builder.addAction(action(tr("Zahodit"), DiscardReceiver.ASK))
         }
         return builder.build()
     }
@@ -192,43 +202,43 @@ class RecordingNotifications(
     }
 
     override fun showFailure(message: String, saved: Boolean) {
-        manager.notify(ID_FAILURE, alert(if (saved) "Nahrávka není celá" else "Hovor se nenahrál", message, openApp(null)))
+        manager.notify(ID_FAILURE, alert(if (saved) tr("Nahrávka není celá") else tr("Hovor se nenahrál"), message, openApp(null)))
     }
 
     override fun showSilent(callId: Long) {
         manager.notify(
             ID_SILENT_BASE + callId.toInt(),
-            alert("V nahrávce není zvuk", "Zkontrolujte nahrávku a nastavení nahrávání.", openApp(callId)),
+            alert(tr("V nahrávce není zvuk"), tr("Zkontrolujte nahrávku a nastavení nahrávání."), openApp(callId)),
         )
     }
 
     override fun showHeadset() {
         manager.notify(
             ID_HEADSET,
-            alert("Hovor jde do sluchátek", "Druhá strana v nahrávce nejspíš nebude. Přepněte hovor do telefonu.", openApp(null)),
+            alert(tr("Hovor jde do sluchátek"), tr("Druhá strana v nahrávce nejspíš nebude. Přepněte hovor do telefonu."), openApp(null)),
         )
     }
 
     override fun showTranscriptFailed(callId: Long, message: String) {
-        manager.notify(ID_TRANSCRIPT_BASE + callId.toInt(), alert("Přepis hovoru se nepodařil", message, openApp(callId)))
+        manager.notify(ID_TRANSCRIPT_BASE + callId.toInt(), alert(tr("Přepis hovoru se nepodařil"), message, openApp(callId)))
     }
 
     override fun showSummaryFailed(callId: Long, message: String) {
-        manager.notify(ID_TRANSCRIPT_BASE + callId.toInt(), alert("Shrnutí hovoru se nepodařilo", message, openApp(callId)))
+        manager.notify(ID_TRANSCRIPT_BASE + callId.toInt(), alert(tr("Shrnutí hovoru se nepodařilo"), message, openApp(callId)))
     }
 
     override fun showSummaryReady(call: CallEntity, title: String, myTasks: Int, contact: ContactDetails?) {
         val callId = call.id
         val suggested = contact?.title
-        val who = if (suggested == null) call.who else "nejspíš $suggested"
+        val who = if (suggested == null) call.who else tr("nejspíš {0}", suggested)
         val locked = isAppLocked()
-        val tasks = if (myTasks > 0) counted(myTasks, "úkol", "úkoly", "úkolů") + " pro vás" else null
-        val contentTitle = if (locked) "Shrnutí hovoru je připraveno" else "Shrnutí hovoru: $who"
+        val tasks = if (myTasks > 0) counted(myTasks, "úkol", "úkoly", "úkolů") + tr(" pro vás") else null
+        val contentTitle = if (locked) tr("Shrnutí hovoru je připraveno") else tr("Shrnutí hovoru: {0}", who)
         val contentText = if (locked) {
-            if (myTasks > 0) "Otevřete aplikaci (${counted(myTasks, "úkol", "úkoly", "úkolů")})" else "Otevřete aplikaci pro zobrazení"
+            if (myTasks > 0) tr("Otevřete aplikaci ({0})", counted(myTasks, "úkol", "úkoly", "úkolů")) else tr("Otevřete aplikaci pro zobrazení")
         } else {
             // Kontakt se zakládá až v hovoru, kde je vidět, co se do něj uloží.
-            listOfNotNull("Uložit do kontaktů?".takeIf { suggested != null }, tasks, title).joinToString(" · ")
+            listOfNotNull(tr("Uložit do kontaktů?").takeIf { suggested != null }, tasks, title).joinToString(" · ")
         }
         val notification = Notification.Builder(context, CHANNEL_SUMMARIES)
             .setSmallIcon(R.drawable.ic_stat_call)
@@ -246,7 +256,7 @@ class RecordingNotifications(
 
     override fun showBackupProblem(message: String?) {
         if (message == null) return manager.cancel(ID_BACKUP)
-        manager.notify(ID_BACKUP, alert("Záloha nahrávek nefunguje", message, openPage(SettingsPage.BACKUP)))
+        manager.notify(ID_BACKUP, alert(tr("Záloha nahrávek nefunguje"), message, openPage(SettingsPage.BACKUP)))
     }
 
     /** Všechna hlášení k hovoru, který uživatel právě vidí nebo smazal. */
@@ -256,12 +266,12 @@ class RecordingNotifications(
     }
 
     override fun showOverview(overview: Overview) {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, "Ranní přehled úkolů", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, tr("Ranní přehled úkolů"), NotificationManager.IMPORTANCE_DEFAULT))
         val locked = isAppLocked()
         val builder = Notification.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_call)
-            .setContentTitle(if (locked) "Ranní přehled úkolů" else overview.title)
-            .setContentText(if (locked) "Otevřete aplikaci pro zobrazení úkolů" else overview.lines.first())
+            .setContentTitle(if (locked) tr("Ranní přehled úkolů") else overview.title)
+            .setContentText(if (locked) tr("Otevřete aplikaci pro zobrazení úkolů") else overview.lines.first())
             .setContentIntent(open(REQUEST_TASKS, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TASKS, true)))
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
@@ -289,7 +299,7 @@ class RecordingNotifications(
             .setContentIntent(intent)
             .setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
-            .apply { if (wifi) addAction(Notification.Action.Builder(null, "Připojit k Wi-Fi", open(REQUEST_WIFI, Intent(Settings.Panel.ACTION_WIFI))).build()) }
+            .apply { if (wifi) addAction(Notification.Action.Builder(null, tr("Připojit k Wi-Fi"), open(REQUEST_WIFI, Intent(Settings.Panel.ACTION_WIFI))).build()) }
             .build()
 
     private fun openApp(callId: Long?): PendingIntent {

@@ -7,6 +7,8 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.RemoteException
 import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.CallSummary
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.Summarizer
@@ -56,7 +58,7 @@ class AiClient(
     val transcriber = Transcriber { audio, settings, _ ->
         try {
             Json.decodeFromString(
-                invoke { AiInput(callId(), settings.localModel, audio.path, settings.whisperAutoLanguage, previous = _run.value) },
+                invoke { AiInput(callId(), settings.localModel, audio.path, settings.speechLanguage(Texts.output.language), previous = _run.value) },
             )
         } finally {
             _run.update { it?.copy(running = false) }
@@ -137,12 +139,12 @@ class AiClient(
 
             private fun interrupted() {
                 gone.complete(Unit)
-                result.completeExceptionally(ServiceException.Temporary("Systém zpracování v telefonu přerušil"))
+                result.completeExceptionally(ServiceException.Temporary(tr("Systém zpracování v telefonu přerušil")))
             }
         }
         if (!context.bindService(Intent(context, AiService::class.java), connection, Context.BIND_AUTO_CREATE)) {
             context.unbindService(connection)
-            throw ServiceException.Temporary("Zpracování v telefonu nejde spustit")
+            throw ServiceException.Temporary(tr("Zpracování v telefonu nejde spustit"))
         }
         val call = async { callActive.first { it } }
         try {

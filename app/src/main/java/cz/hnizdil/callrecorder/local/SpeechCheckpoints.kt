@@ -8,11 +8,11 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /** Hotové úseky přepisu, aby přerušený přepis navázal. Každá nahrávka, model a jazyk mají vlastní průběh. */
-class SpeechCheckpoints(root: File, model: LocalModel, autoLanguage: Boolean, audio: File) {
+class SpeechCheckpoints(root: File, model: LocalModel, speech: String, audio: File) {
     private val dir = File(
         root,
         MessageDigest.getInstance("SHA-256").digest(
-            "v2|${model.files.first().sha256}|$autoLanguage|${audio.absolutePath}|${audio.length()}|${audio.lastModified()}".toByteArray(),
+            "v3|${model.files.first().sha256}|$speech|${audio.absolutePath}|${audio.length()}|${audio.lastModified()}".toByteArray(),
         ).toHexString(),
     )
 

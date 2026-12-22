@@ -1,16 +1,17 @@
 package cz.hnizdil.callrecorder.backup
 
 import cz.hnizdil.callrecorder.data.audioMimeType
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.Service.ONEDRIVE
 import cz.hnizdil.callrecorder.processing.ServiceAnswer
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import java.io.File
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,8 +21,8 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
 
-internal fun signedOut() = ServiceException.SignedOut("Přihlaste se znovu k OneDrivu")
-internal fun malformedResponse(): Nothing = throw ServiceException.Temporary("Microsoft vrátil nečitelnou odpověď")
+internal fun signedOut() = ServiceException.SignedOut(tr("Přihlaste se znovu k OneDrivu"))
+internal fun malformedResponse(): Nothing = throw ServiceException.Temporary(tr("Microsoft vrátil nečitelnou odpověď"))
 internal fun ServiceAnswer.json() = try {
     Json.parseToJsonElement(text) as? JsonObject ?: malformedResponse()
 } catch (_: kotlinx.serialization.SerializationException) {
@@ -46,12 +47,12 @@ class OneDrive(private val http: ServiceHttp, baseUrl: String = "https://graph.m
         in 200..299 -> answer
         401 -> throw signedOut()
         403 -> when {
-            "quotaLimitReached" in answer.text -> throw ServiceException.Rejected("Na OneDrivu není volné místo")
-            "activityLimitReached" in answer.text -> throw ServiceException.Temporary("OneDrive je přetížený")
-            else -> throw ServiceException.Rejected("OneDrive nepovolil přístup k souboru nebo složce")
+            "quotaLimitReached" in answer.text -> throw ServiceException.Rejected(tr("Na OneDrivu není volné místo"))
+            "activityLimitReached" in answer.text -> throw ServiceException.Temporary(tr("OneDrive je přetížený"))
+            else -> throw ServiceException.Rejected(tr("OneDrive nepovolil přístup k souboru nebo složce"))
         }
-        409, 423 -> throw ServiceException.Temporary("Soubor na OneDrivu je právě zamčený")
-        507 -> throw ServiceException.Rejected("Na OneDrivu není volné místo")
+        409, 423 -> throw ServiceException.Temporary(tr("Soubor na OneDrivu je právě zamčený"))
+        507 -> throw ServiceException.Rejected(tr("Na OneDrivu není volné místo"))
         else -> throw http.failure(ONEDRIVE, code)
     }
 
@@ -67,7 +68,7 @@ class OneDrive(private val http: ServiceHttp, baseUrl: String = "https://graph.m
                 val old = get(token, path)
                 if (old.code != 404 && preserve(checked(old).json())) return
             }
-            if (body.contentLength() > 250_000_000) throw ServiceException.Rejected("Soubor přesahuje limit 250 MB pro OneDrive")
+            if (body.contentLength() > 250_000_000) throw ServiceException.Rejected(tr("Soubor přesahuje limit 250 MB pro OneDrive"))
             checkConsent()
             checked(http.send(ONEDRIVE, request(token, "$path:/content").put(body).build()))
         }
@@ -111,13 +112,13 @@ class OneDrive(private val http: ServiceHttp, baseUrl: String = "https://graph.m
         val response = get(token, path.toString())
         if (response.code != 302) checked(response)
         val url = response.location?.toHttpUrlOrNull()
-        if (url == null || !url.isHttps) throw ServiceException.Temporary("OneDrive nevrátil odkaz na soubor")
+        if (url == null || !url.isHttps) throw ServiceException.Temporary(tr("OneDrive nevrátil odkaz na soubor"))
         return Request.Builder().url(url).build()
     }
 
     private fun downloaded(answer: ServiceAnswer): ServiceAnswer {
         // Odkaz pro stažení může vypršet nezávisle na přihlášení ke Graphu.
-        if (answer.code == 401 || answer.code == 403) throw ServiceException.Temporary("Odkaz ke stažení už neplatí")
+        if (answer.code == 401 || answer.code == 403) throw ServiceException.Temporary(tr("Odkaz ke stažení už neplatí"))
         return checked(answer)
     }
 

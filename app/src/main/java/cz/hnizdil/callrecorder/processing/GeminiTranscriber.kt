@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.audioMimeType
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.io.File
@@ -58,14 +59,14 @@ class GeminiTranscriber(
         val words = content.flatMap { it.annotations }.filter { it.type == "word_info" }
             .map { w -> Word(w.text.trim(), millis(w.start), millis(w.end), w.speaker?.substringAfter(':')?.toIntOrNull()) }
             .filter { it.text.isNotEmpty() }
-        if (words.isEmpty() && content.any { it.text.isNotBlank() }) throw ServiceException.Rejected("Gemini nevrátilo časy slov")
+        if (words.isEmpty() && content.any { it.text.isNotBlank() }) throw ServiceException.Rejected(tr("Gemini nevrátilo časy slov"))
         return sentences(words)
     }
 
     private fun millis(offset: String): Long =
         ((offset.removeSuffix("s").toDoubleOrNull() ?: throw unreadable()) * 1000).let(Math::round)
 
-    private fun unreadable() = ServiceException.Temporary("Gemini vrátilo nečitelnou odpověď")
+    private fun unreadable() = ServiceException.Temporary(tr("Gemini vrátilo nečitelnou odpověď"))
 
     private fun audioType(file: File) = if (file.extension == "m4a") "audio/m4a" else audioMimeType(file)
 
@@ -123,7 +124,7 @@ class GeminiTranscriber(
     private data class GenerationConfig(@SerialName("transcription_config") val transcription: TranscriptionConfig)
     @Serializable
     private data class TranscriptionConfig(
-        @SerialName("language_codes") val languages: List<String> = listOf("cs-CZ"),
+        // Bez `language_codes` pozná jazyk sám, i když se v hovoru střídají.
         @SerialName("custom_vocabulary") val vocabulary: List<String>?,
         val mode: Mode = Mode(),
     )

@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import cz.hnizdil.callrecorder.i18n.tr
 
 /** Potvrzení kroku, který něco smaže, odpojí nebo stojí peníze; [action] opakuje sloveso z nadpisu. [danger] = červené tlačítko. */
 @Composable
@@ -20,5 +21,5 @@ fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> 
     confirmButton = {
         TextButton({ onDismiss(); onConfirm() }) { Text(action, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }
     },
-    dismissButton = { TextButton(onDismiss) { Text("Nechat") } },
+    dismissButton = { TextButton(onDismiss) { Text(tr("Nechat")) } },
 )

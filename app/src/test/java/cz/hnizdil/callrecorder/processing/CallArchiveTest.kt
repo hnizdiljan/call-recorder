@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.processing
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.i18n.Texts
 import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
@@ -75,7 +76,7 @@ class CallArchiveTest {
         assertEquals(ArchiveAnswer("Dvanáct tisíc.", listOf(Source(jan, "Jan", 1_797_585_300_000, 1_000))), answer)
         assertEquals("[$jan] pátek 18. 12. 2026 10:15, hovor, Jan\n0. Já: Kolik to bude?\n1. Jan: Dvanáct tisíc.", read!!.trim())
         assertTrue("úkol: Já: Poslat fotku" in index && "- 12 000 Kč" in index && "Petr" in index)
-        assertEquals(Question("Kolik chtěl?", listOf("a" to "b"), "sobota 19. 12. 2026 20:00", "Eva"), asked)
+        assertEquals(Question("Kolik chtěl?", listOf("a" to "b"), "sobota 19. 12. 2026 20:00", "Eva", Texts.output.toLanguageTag()), asked)
     }
 
     /** Co shrnutí vynechalo, najde hledání v přepisech. */

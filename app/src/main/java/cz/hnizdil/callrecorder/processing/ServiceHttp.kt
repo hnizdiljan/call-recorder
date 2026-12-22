@@ -2,6 +2,8 @@ package cz.hnizdil.callrecorder.processing
 
 import android.system.ErrnoException
 import android.system.OsConstants
+import cz.hnizdil.callrecorder.i18n.mark
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.cleanKey
 import java.io.BufferedOutputStream
@@ -23,7 +25,7 @@ sealed class ServiceException(message: String) : Exception(message) {
     /** Výpadek sítě, přetížení nebo málo volné paměti – má smysl to zkusit znovu. */
     class Temporary(message: String) : ServiceException(message)
     /** Služba nepřečetla formát zvuku. */
-    class BadAudio(message: String = "Azure nepřečetl nahrávku") : ServiceException(message)
+    class BadAudio(message: String = tr("Azure nepřečetl nahrávku")) : ServiceException(message)
     /** Opakování nepomůže (klíč, adresa, požadavek). */
     class Rejected(message: String) : ServiceException(message)
     /** Klíč neplatí; do opravy by stejně dopadl každý další hovor. */
@@ -31,18 +33,23 @@ sealed class ServiceException(message: String) : Exception(message) {
     /** Klíč platí, účet ale službu teď nemůže použít (kredit, přístup k modelu); další hovor by dopadl stejně. */
     class NoAccess(message: String) : ServiceException(message)
     /** Přístup ke Google Disku vypršel nebo ho uživatel odvolal. */
-    class SignedOut(message: String = "Přihlaste se znovu ke Google Disku") : ServiceException(message)
+    class SignedOut(message: String = tr("Přihlaste se znovu ke Google Disku")) : ServiceException(message)
     /** V telefonu došlo volné místo; opakování nepomůže. */
-    class NoSpace(message: String = "V telefonu není dost volného místa") : ServiceException(message)
+    class NoSpace(message: String = tr("V telefonu není dost volného místa")) : ServiceException(message)
 }
 
 /** Služba, se kterou aplikace mluví; tvary jména do hlášek. */
-enum class Service(val label: String, val dative: String, val instrumental: String, val refused: String) {
-    AZURE("Azure", "k Azure", "s Azure", "odmítl"),
-    GEMINI("Gemini", "ke Gemini", "s Gemini", "odmítlo"),
-    OPENAI("OpenAI", "k OpenAI", "s OpenAI", "odmítlo"),
-    ONEDRIVE("OneDrive", "k OneDrivu", "s OneDrivem", "odmítl"),
-    DRIVE("Google Disk", "ke Google Disku", "s Google Diskem", "odmítl"),
+enum class Service(private val czech: String, private val toName: String, private val withName: String, private val refusal: String) {
+    AZURE("Azure", mark("k Azure"), mark("s Azure"), mark("odmítl")),
+    GEMINI("Gemini", mark("ke Gemini"), mark("s Gemini"), mark("odmítlo")),
+    OPENAI("OpenAI", mark("k OpenAI"), mark("s OpenAI"), mark("odmítlo")),
+    ONEDRIVE("OneDrive", mark("k OneDrivu"), mark("s OneDrivem"), mark("odmítl")),
+    DRIVE(mark("Google Disk"), mark("ke Google Disku"), mark("s Google Diskem"), mark("odmítl"));
+
+    val label: String get() = tr(czech)
+    val dative: String get() = tr(toName)
+    val instrumental: String get() = tr(withName)
+    val refused: String get() = tr(refusal)
 }
 
 class ServiceAnswer(val code: Int, val text: String, val location: String?, val md5: String? = null)
@@ -69,13 +76,13 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
         throw explain(answer.code, answer.text) ?: failure(service, answer.code)
     }
 
-    fun badKey(service: Service) = ServiceException.BadKey("Klíč ${service.dative} neplatí")
+    fun badKey(service: Service) = ServiceException.BadKey(tr("Klíč {0} neplatí", service.dative))
 
     fun failure(service: Service, code: Int): ServiceException = when {
         code == 401 || code == 403 -> badKey(service)
-        code == 404 -> ServiceException.Rejected("Adresa ${service.label} nesedí")
-        code == 408 || code == 429 || code >= 500 -> ServiceException.Temporary("${service.label} teď neodpovídá ($code)")
-        else -> ServiceException.Rejected("${service.label} požadavek ${service.refused} ($code)")
+        code == 404 -> ServiceException.Rejected(tr("Adresa {0} nesedí", service.label))
+        code == 408 || code == 429 || code >= 500 -> ServiceException.Temporary(tr("{0} teď neodpovídá ({1})", service.label, code))
+        else -> ServiceException.Rejected(tr("{0} požadavek {1} ({2})", service.label, service.refused, code))
     }
 
     suspend fun send(service: Service, request: Request): ServiceAnswer =
@@ -116,7 +123,7 @@ class ServiceHttp(baseClient: OkHttpClient = OkHttpClient()) {
             private fun fail(e: IOException) = continuation.resumeWith(
                 Result.failure(
                     if (isNoSpace(e)) ServiceException.NoSpace()
-                    else ServiceException.Temporary("Spojení ${service.instrumental} se přerušilo"),
+                    else ServiceException.Temporary(tr("Spojení {0} se přerušilo", service.instrumental)),
                 ),
             )
         })

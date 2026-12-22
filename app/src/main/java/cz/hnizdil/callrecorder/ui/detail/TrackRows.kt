@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.dp
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Pill
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
@@ -45,7 +46,7 @@ fun LazyListScope.trackRows(
     tracks: Tracks, who: String, listening: Listening?, position: () -> Long, onListen: (Listening) -> Unit, onPlayFrom: (Long) -> Unit,
 ) {
     item(key = "tracks-title", contentType = "tracks-title") {
-        SectionTitle("Průběh hovoru", strong = true)
+        SectionTitle(tr("Průběh hovoru"), strong = true)
         if (tracks.lanes.size == 2) Speakers(who, listening, onListen)
     }
     val perRow = ROW_MS / tracks.barMs
@@ -60,12 +61,12 @@ fun Speakers(who: String, listening: Listening?, onListen: (Listening) -> Unit) 
     horizontalArrangement = Arrangement.spacedBy(if (listening == null) 20.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     if (listening == null) {
-        Text("Já", style = MaterialTheme.typography.bodyLarge)
+        Text(tr("Já"), style = MaterialTheme.typography.bodyLarge)
         Text(who, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
     } else {
-        Pill("Oba", listening == Listening.BOTH) { onListen(Listening.BOTH) }
-        Pill("Jen já", listening == Listening.ME) { onListen(Listening.ME) }
-        Pill("Jen $who", listening == Listening.OTHER) { onListen(Listening.OTHER) }
+        Pill(tr("Oba"), listening == Listening.BOTH) { onListen(Listening.BOTH) }
+        Pill(tr("Jen já"), listening == Listening.ME) { onListen(Listening.ME) }
+        Pill(tr("Jen {0}", who), listening == Listening.OTHER) { onListen(Listening.OTHER) }
     }
 }
 
@@ -85,7 +86,7 @@ private fun TrackRow(tracks: Tracks, row: Int, perRow: Int, listening: Listening
                 detectTapGestures { play((startMs + (it.x / size.width * ROW_MS).toLong()).coerceIn(0, maxOf(0, lengthMs - 1_000))) }
             }
             .clearAndSetSemantics {
-                contentDescription = "Přehrát od $start"
+                contentDescription = tr("Přehrát od {0}", start)
                 onClick { play(startMs); true }
             }
             .padding(vertical = 6.dp),

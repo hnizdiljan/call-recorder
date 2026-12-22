@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Podle téhle hodnoty aplikace pozná, který ze svých jazyků má použít. -->
+    <string name="language">pl</string>
+    <string name="accessibility_description">Pozwala aplikacji Call Recorder nagrywać rozmowy z mikrofonu i włączać tryb głośnomówiący. Przy rozmowach z aplikacji takich jak Teams lub Messenger pobiera imię i nazwisko rozmówcy z powiadomienia o połączeniu; innych powiadomień nie czyta.</string>
+    <string name="notification_access_label">Call Recorder – nazwy przy połączeniach z aplikacji</string>
+    <string name="accessibility_label">Call Recorder – nagrywanie rozmów</string>
+</resources>

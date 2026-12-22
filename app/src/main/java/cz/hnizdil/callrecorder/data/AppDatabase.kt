@@ -31,6 +31,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun contactSuggestionDao(): ContactSuggestionDao
 
     companion object {
+        const val NAME = "call-recorder.db"
+
         /**
          * Indexy a hledání ve shrnutích. Ručně, protože automatický převod by tabulky přestavěl: přišly by o počítadlo
          * a nový hovor by mohl dostat číslo smazaného, na který ještě čeká naplánovaná úloha.

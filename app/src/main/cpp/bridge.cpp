@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <cstring>
+#include <string>
 #include <vector>
 #include <algorithm>
 #include "whisper.h"
@@ -20,12 +21,16 @@ JNI(close)(JNIEnv *, jobject, jlong handle) {
     return 0;
 }
 
-JNI(decode)(JNIEnv *env, jobject self, jlong handle, jfloatArray audio, jint count, jboolean auto_language, jboolean czech) {
+JNI(decode)(JNIEnv *env, jobject self, jlong handle, jfloatArray audio, jint count, jstring language, jboolean czech) {
     auto *ctx = reinterpret_cast<whisper_context *>(handle);
     std::vector<float> pcm(count);
     env->GetFloatArrayRegion(audio, 0, count, pcm.data());
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.language = auto_language ? "auto" : "cs";
+    const char *chars = env->GetStringUTFChars(language, nullptr);
+    if (!chars) return -1;
+    const std::string code = chars;
+    env->ReleaseStringUTFChars(language, chars);
+    params.language = whisper_lang_id(code.c_str()) < 0 ? "auto" : code.c_str();
     // CzechSpeech was trained without timestamps. Anchor each utterance in the source timeline.
     if (czech) {
         params.no_timestamps = true;

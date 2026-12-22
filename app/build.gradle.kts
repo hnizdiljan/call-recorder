@@ -23,8 +23,8 @@ android {
         buildConfigField("String", "LITERT_LM_VERSION", "\"${libs.versions.litertlm.get()}\"")
         minSdk = 34
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.9.0"
+        versionCode = 12
+        versionName = "0.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Přepis v telefonu (ONNX Runtime): telefony arm64, x86_64 jen pro emulátor.
         // Telefony mají 64bitové ARM; filtry typů sestavení se k tomuto jen přičítají.
@@ -53,7 +53,7 @@ android {
     }
 
     androidResources {
-        localeFilters += listOf("cs")
+        localeFilters += listOf("cs", "en", "pl")
     }
 
     packaging {

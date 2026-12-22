@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.settings
 
+import cz.hnizdil.callrecorder.local.AUTO_LANGUAGE
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -62,7 +63,8 @@ data class AzureSettings(
     /** Přepis v telefonu vytíží procesor na minuty; jen při nabíjení nebere baterii. */
     val inPhoneWhenCharging: Boolean = true,
     /** Whisper v telefonu pozná jazyk sám; jinak čeká češtinu. */
-    val whisperAutoLanguage: Boolean = false,
+    /** Má Whisper poznávat jazyk hovoru sám? Null = uživatel nevolil, viz [detectsSpeech]. */
+    val whisperAutoLanguage: Boolean? = null,
     val summaryService: SummaryService = SummaryService.AZURE,
     /** Model pro shrnutí v telefonu (id z LocalModels). */
     val summaryModel: String = "",
@@ -111,6 +113,11 @@ data class AzureSettings(
     fun isRejected(account: Account?): Boolean = account != null && rejectedKey == account
 
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
+    /** Česky se s pevně daným jazykem přepisuje spolehlivěji. Kdo má aplikaci v jiném jazyku, může přesto telefonovat česky nebo polsky. */
+    fun detectsSpeech(userLanguage: String): Boolean = whisperAutoLanguage ?: (userLanguage != "cs")
+
+    fun speechLanguage(userLanguage: String): String = if (detectsSpeech(userLanguage)) AUTO_LANGUAGE else userLanguage
+
     override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
 }
 
@@ -169,7 +176,7 @@ class DataStoreAzureSettingsStore(
             prefs[SPLIT_SIDES] = next.splitSides
             prefs[LOCAL_MODEL] = next.localModel
             prefs[IN_PHONE_WHEN_CHARGING] = next.inPhoneWhenCharging
-            prefs[WHISPER_AUTO_LANGUAGE] = next.whisperAutoLanguage
+            next.whisperAutoLanguage?.let { prefs[DETECT_LANGUAGE] = it }
             prefs[SUMMARY_SERVICE] = next.summaryService.name
             prefs[SUMMARY_MODEL] = next.summaryModel
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
@@ -190,7 +197,8 @@ class DataStoreAzureSettingsStore(
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             localModel = this[LOCAL_MODEL] ?: defaults.localModel,
             inPhoneWhenCharging = this[IN_PHONE_WHEN_CHARGING] ?: defaults.inPhoneWhenCharging,
-            whisperAutoLanguage = this[WHISPER_AUTO_LANGUAGE] ?: defaults.whisperAutoLanguage,
+            // Starší verze ukládaly vypnuto i tomu, kdo nic nevolil.
+            whisperAutoLanguage = this[DETECT_LANGUAGE] ?: this[WHISPER_AUTO_LANGUAGE]?.takeIf { it },
             summaryService = SummaryService.entries.firstOrNull { it.name == this[SUMMARY_SERVICE] } ?: defaults.summaryService,
             summaryModel = this[SUMMARY_MODEL] ?: defaults.summaryModel,
             rejectedKey = Account.entries.firstOrNull { it.name == this[REJECTED_KEY] },
@@ -234,6 +242,7 @@ class DataStoreAzureSettingsStore(
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
         val LOCAL_MODEL = stringPreferencesKey("local_model")
         val WHISPER_AUTO_LANGUAGE = booleanPreferencesKey("whisper_auto_language")
+        val DETECT_LANGUAGE = booleanPreferencesKey("whisper_detect_language")
         val SUMMARY_SERVICE = stringPreferencesKey("summary_service")
         val SUMMARY_MODEL = stringPreferencesKey("summary_model")
         val REJECTED_KEY = stringPreferencesKey("rejected_key")

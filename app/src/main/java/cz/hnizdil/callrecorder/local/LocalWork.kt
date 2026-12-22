@@ -18,19 +18,20 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.R
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private const val CHANNEL = "local"
+internal const val LOCAL_CHANNEL = "local"
 private const val TAG = "model"
 
 /** Oznámení, se kterým dlouhá práce běží na popředí: systém ji jinak po 10 minutách zastaví. */
 internal fun Context.foreground(id: Int, title: String, progress: Int? = null, processing: Boolean): ForegroundInfo {
     val manager = getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(CHANNEL, "Přepis a stahování v telefonu", NotificationManager.IMPORTANCE_LOW))
-    val notification = Notification.Builder(this, CHANNEL)
+    manager.createNotificationChannel(NotificationChannel(LOCAL_CHANNEL, tr("Přepis a stahování v telefonu"), NotificationManager.IMPORTANCE_LOW))
+    val notification = Notification.Builder(this, LOCAL_CHANNEL)
         .setSmallIcon(R.drawable.ic_stat_call)
         .setContentTitle(title)
         .setOngoing(true)
@@ -83,7 +84,7 @@ class ModelDownloads(private val context: Context, private val store: ModelStore
                 )
                 WorkInfo.State.FAILED -> id to DownloadState(
                     false, store.downloadedBytes(model), store.totalBytes(model),
-                    info.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: "Stažení se nepovedlo",
+                    info.outputData.getString(ModelDownloadWorker.KEY_ERROR) ?: tr("Stažení se nepovedlo"),
                 )
                 else -> null
             }
@@ -95,7 +96,7 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
     override suspend fun doWork(): Result {
         val container = (applicationContext as CallRecorderApp).container
         val model = LocalModels.byId(inputData.getString(KEY_MODEL).orEmpty()) ?: return Result.failure()
-        val title = "Stahuje se model ${model.name}"
+        val title = tr("Stahuje se model {0}", model.name)
         runCatching { setForeground(applicationContext.foreground(NOTIFICATION, title, 0, processing = false)) }
         var shown = -1
         return try {
@@ -123,12 +124,12 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         } catch (e: CancellationException) {
             throw e
         } catch (e: ModelCorruptedException) {
-            Result.failure(workDataOf(KEY_ERROR to "Soubor se nestáhl správně. Zkuste to znovu."))
+            Result.failure(workDataOf(KEY_ERROR to tr("Soubor se nestáhl správně. Zkuste to znovu.")))
         } catch (e: NoSpaceException) {
-            Result.failure(workDataOf(KEY_ERROR to "V telefonu je málo místa. Něco smažte a zkuste to znovu."))
+            Result.failure(workDataOf(KEY_ERROR to tr("V telefonu je málo místa. Něco smažte a zkuste to znovu.")))
         } catch (e: IOException) {
             if (runAttemptCount < MAX_ATTEMPTS) Result.retry()
-            else Result.failure(workDataOf(KEY_ERROR to "Stahování se opakovaně přerušilo."))
+            else Result.failure(workDataOf(KEY_ERROR to tr("Stahování se opakovaně přerušilo.")))
         }
     }
 

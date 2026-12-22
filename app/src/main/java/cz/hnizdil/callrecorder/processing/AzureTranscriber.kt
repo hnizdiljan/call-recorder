@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.audioMimeType
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -23,7 +24,7 @@ fun interface Transcriber {
 /**
  * Přepis přes Azure AI Speech, model MAI-Transcribe: na rozdíl od běžného rychlého přepisu zachytí
  * i tichou druhou stranu. M4A bere, i když to dokumentace neuvádí; jinak vrátí BadAudio.
- * S `maxSpeakers` nebo `channels` tento model nefunguje.
+ * S `maxSpeakers` nebo `channels` tento model nefunguje. Bez `locales` pozná jazyk sám, i když se v hovoru střídají.
  */
 class AzureTranscriber(private val http: AzureHttp) : Transcriber {
     override suspend fun transcribe(audio: File, azure: AzureSettings, phrases: List<String>): List<TranscribedPhrase> {
@@ -38,7 +39,7 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
         val result = try {
             JSON.decodeFromString<TranscriptionResult>(text)
         } catch (e: SerializationException) {
-            throw ServiceException.Temporary("Azure vrátil nečitelnou odpověď")
+            throw ServiceException.Temporary(tr("Azure vrátil nečitelnou odpověď"))
         }
         return result.phrases.flatMap { p ->
             val text = p.text.trim().ifEmpty { return@flatMap emptyList() }
@@ -49,7 +50,6 @@ class AzureTranscriber(private val http: AzureHttp) : Transcriber {
 
     @Serializable
     private data class Definition(
-        val locales: List<String> = listOf("cs"),
         val enhancedMode: EnhancedMode = EnhancedMode(),
         val diarization: Diarization = Diarization(),
         val profanityFilterMode: String = "None",

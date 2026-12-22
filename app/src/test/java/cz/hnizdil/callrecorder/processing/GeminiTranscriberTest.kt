@@ -55,7 +55,7 @@ class GeminiTranscriberTest {
         assertEquals("gemini-klic", request.headers["x-goog-api-key"])
         val expected = """{"model":"gemini-transcribe-1","store":false,
             "input":[{"type":"audio","data":"WlZVSw==","mime_type":"audio/m4a"}],
-            "generation_config":{"transcription_config":{"language_codes":["cs-CZ"],"custom_vocabulary":["Jan Novák","Contoso"],
+            "generation_config":{"transcription_config":{"custom_vocabulary":["Jan Novák","Contoso"],
             "mode":{"type":"verbatim","diarization_mode":"speaker","timestamp_granularities":["word"]}}}}"""
         val body = request.body!!.utf8()
         assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(body))

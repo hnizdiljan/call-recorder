@@ -141,4 +141,66 @@ class GemmaSummaryTest {
         assertTrue("vejde se do modelu", asked.length < 7000)
         assertNotNull("nečitelná odpověď je chyba, ne „nikdo“", runCatching { askForContact(call) { "nevím" } }.exceptionOrNull())
     }
+
+    private val english = request.copy(
+        language = "en",
+        phrases = listOf(true to "Okay, I'll send you the contract on Wednesday.", false to "Great, and I will call the bank.", false to "Maybe we could meet."),
+    )
+
+    /** Mimo češtinu úkol projde, jen když model slib doslova opsal z přepisu. */
+    @Test fun promiseInAnotherLanguageIsProvedByQuote() = runTest {
+        val result = summarizeParts(english) { prompt ->
+            assertTrue("Write in English" in prompt)
+            assertTrue("Me: Okay" in prompt)
+            """{"title":"Contract","summary":"You will send the contract.","tasks":[
+                {"text":"Send the contract","due":"2026-12-23","time":null,"quote":"I'll send you the contract"},
+                {"text":"Call the bank","due":"2026-12-28","time":"09:00","quote":"I will call the bank"},
+                {"text":"Pay the invoice","due":null,"quote":"I will pay the invoice"},
+                {"text":"Meet","quote":null}]}"""
+        }
+        assertEquals(
+            listOf(SummaryTask("Send the contract", TaskOwner.ME, "2026-12-23"), SummaryTask("Call the bank", TaskOwner.OTHER, null)), result.tasks,
+        )
+    }
+
+    @Test fun quotedDateMustBeHeard() {
+        fun due(phrase: String, date: String) = english.copy(phrases = listOf(true to phrase)).quotedTask("X", date, null, phrase)!!.due
+        assertEquals("2026-12-22", due("Wyślę to panu jutro rano.", "2026-12-22"))
+        assertEquals("2026-12-23", due("Przyjadę do pana w środę.", "2026-12-23"))
+        assertEquals("2027-01-05", due("I will do it on January 5th.", "2027-01-05"))
+        assertEquals(null, due("I will do it on January 5th.", "2027-01-06"))
+        assertEquals(null, due("I will do it some day.", "2026-12-22"))
+        assertEquals(null, due("I did it on Monday already.", "2026-12-14"))
+    }
+
+    private fun SummaryRequest.promise(quote: String, date: String? = null, time: String? = null) = quotedTask("X", date, time, quote)
+
+    /** O co se žádá, slíbil ten, kdo odpověděl; žádost bez odpovědi slib není. */
+    @Test fun requestBelongsToTheOneWhoAgreed() {
+        val asked = english.copy(phrases = listOf(false to "Could you send me the invoice by Friday?", true to "Sure."))
+        assertEquals(SummaryTask("X", TaskOwner.ME, "2026-12-25"), asked.promise("send me the invoice", "2026-12-25"))
+        assertEquals(null, asked.copy(phrases = asked.phrases.take(1)).promise("send me the invoice"))
+    }
+
+    @Test fun timeMustBeHeard() {
+        fun time(phrase: String, time: String) = english.copy(phrases = listOf(true to phrase)).promise("will call you", "2026-12-23", time)?.time
+        assertEquals(null, time("I will call you on Wednesday.", "09:00"))
+        assertEquals("09:00", time("I will call you on Wednesday at 9.", "09:00"))
+        assertEquals("15:30", time("I will call you on Wednesday at 3:30.", "15:30"))
+    }
+
+    /** Přepis umí větu rozdělit na dvě části a čínština nemá mezery. */
+    @Test fun promiseIsFoundAcrossPhrasesAndWithoutSpaces() {
+        val split = english.copy(phrases = listOf(true to "I'll send you the contract", true to "on Wednesday morning.", false to "Thanks."))
+        assertEquals(SummaryTask("X", TaskOwner.ME, "2026-12-23"), split.promise("send you the contract on Wednesday", "2026-12-23"))
+        assertEquals(TaskOwner.ME, english.copy(language = "zh", phrases = listOf(true to "我明天把合同发给你。", false to "好的。")).promise("把合同发给你")?.owner)
+    }
+
+    /** Česky píšící uživatel s cizojazyčným hovorem: česká slovesa v přepisu nejsou, ověřuje se citací. */
+    @Test fun czechCheckIsOnlyForCzechCalls() {
+        assertTrue(request.isCzech)
+        assertFalse(request.copy(phrases = listOf(true to "I will send you the contract tomorrow. ".repeat(8))).isCzech)
+        assertTrue(request.copy(phrases = listOf(true to "Příště vám tu smlouvu pošlu dřív. ".repeat(8))).isCzech)
+        assertFalse(english.isCzech)
+    }
 }

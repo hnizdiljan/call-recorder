@@ -6,6 +6,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import cz.hnizdil.callrecorder.i18n.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -16,7 +17,7 @@ class Undo(private val scope: CoroutineScope) {
     fun show(message: String, onUndo: () -> Unit) {
         scope.launch {
             host.currentSnackbarData?.dismiss()
-            if (host.showSnackbar(message, "Vrátit", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) onUndo()
+            if (host.showSnackbar(message, tr("Vrátit"), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) onUndo()
         }
     }
 }

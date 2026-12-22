@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.local
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
 import kotlinx.coroutines.coroutineScope
@@ -12,7 +13,7 @@ data class PhoneMemory(val free: Long, val own: Long) {
     /** Projde, když paměť na model stačí; jinak se práce odloží na později. */
     fun requireFor(model: LocalModel): PhoneMemory {
         val needed = model.ramBytes + STOP_BELOW
-        if (free < needed) throw ServiceException.Temporary("Volné paměti je ${gigabytes(free)}, ${model.name} začne od ${gigabytes(needed)}")
+        if (free < needed) throw ServiceException.Temporary(tr("Volné paměti je {0}, {1} začne od {2}", gigabytes(free), model.name, gigabytes(needed)))
         return this
     }
 
@@ -44,7 +45,7 @@ internal suspend fun <T> whileMemoryLasts(
             val now = memory()
             onMemory(now)
             if (now.free < STOP_BELOW) {
-                throw ServiceException.Temporary("V telefonu docházela paměť (zbývalo ${gigabytes(now.free)}), zpracování se zastavilo").also(onLow)
+                throw ServiceException.Temporary(tr("V telefonu docházela paměť (zbývalo {0}), zpracování se zastavilo", gigabytes(now.free))).also(onLow)
             }
             delay(WATCH_MS)
         }

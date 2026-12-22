@@ -37,6 +37,7 @@ import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.PhoneCheck
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -52,10 +53,10 @@ import kotlinx.coroutines.launch
 
 /** Stav přímého záznamu do jednoho řádku; [used]: uživatel ho už někdy zprovoznil. */
 fun directLine(state: DirectState, used: Boolean): String = when (state) {
-    DirectState.Running -> "Běží"
-    DirectState.WaitingForCode, DirectState.EnterCode, DirectState.Starting -> "Zprovozňuje se"
-    DirectState.Unknown -> "Zjišťuji stav"
-    else -> if (used) "Neběží, spusťte ho znovu" else "Vypnutý"
+    DirectState.Running -> tr("Běží")
+    DirectState.WaitingForCode, DirectState.EnterCode, DirectState.Starting -> tr("Zprovozňuje se")
+    DirectState.Unknown -> tr("Zjišťuji stav")
+    else -> if (used) tr("Neběží, spusťte ho znovu") else tr("Vypnutý")
 }
 
 /** Zprovoznění přímého záznamu přes bezdrátové ladění telefonu. */
@@ -81,24 +82,24 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
     }
     if (state == DirectState.Running && askAutoStart) AutoStartDialog({ direct.setAutoStart(true) }, { direct.declineAutoStart() })
     val failed = state as? DirectState.Failed
-    FormPage("Přímý záznam hovoru", onBack) {
-        Explanation("Nahraje obě strany přímo z hovoru místo mikrofonem. Druhá strana je pak dobře slyšet i v autě přes handsfree.")
-        if (!hasBackup) Explanation("Služba usnadnění je vypnutá. Přímý záznam se bez ní obejde, ale nahraje jen běžné hovory, ne hovory z aplikací jako WhatsApp, a mikrofon ho nezastoupí.")
+    FormPage(tr("Přímý záznam hovoru"), onBack) {
+        Explanation(tr("Nahraje obě strany přímo z hovoru místo mikrofonem. Druhá strana je pak dobře slyšet i v autě přes handsfree."))
+        if (!hasBackup) Explanation(tr("Služba usnadnění je vypnutá. Přímý záznam se bez ní obejde, ale nahraje jen běžné hovory, ne hovory z aplikací jako WhatsApp, a mikrofon ho nezastoupí."))
         if (failed != null) Text(failed.message, Modifier.padding(horizontal = EDGE, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         when (state) {
             DirectState.Unknown -> Unit
             DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, hasBackup, recordsAlone, direct::setAutoStart, direct::start, direct::turnOff)
-            DirectState.Starting -> Explanation("Spouštím…")
+            DirectState.Starting -> Explanation(tr("Spouštím…"))
             DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, hasBackup, direct::cancel)
             else -> if (!canEnterCode && (!direct.isSetUp || failed?.needsPairing == true)) {
-                ProblemCard("Párovací kód se píše do upozornění. Nejdřív je povolte.", "Otevřít") { onOpen(SettingsPage.PHONE) }
+                ProblemCard(tr("Párovací kód se píše do upozornění. Nejdřív je povolte."), tr("Otevřít")) { onOpen(SettingsPage.PHONE) }
             } else if (failed?.needsWifi == true) {
                 WaitForWifi(context, direct::cancel)
             } else if (direct.isSetUp && failed?.needsPairing != true) {
                 StartAgain(context, autoStart, phone.wifi, hasBackup, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
             } else {
                 DirectGuide(context, phone) { direct.beginPairing(); context.openWirelessDebugging() }
-                Explanation("Po restartu telefonu se přímý záznam může spouštět automaticky, zapnete to tady.")
+                Explanation(tr("Po restartu telefonu se přímý záznam může spouštět automaticky, zapnete to tady."))
             }
         }
     }
@@ -108,16 +109,16 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
 @Composable
 private fun AutoStartDialog(onTurnOn: () -> Unit, onDecline: () -> Unit) = AlertDialog(
     onDismissRequest = {},
-    title = { Text("Spouštět přímý záznam automaticky?") },
+    title = { Text(tr("Spouštět přímý záznam automaticky?")) },
     text = {
         Text(
-            "Po restartu telefonu a po přepnutí USB se přímý záznam vypne. Na Wi-Fi, kde už běžel, ho aplikace může znovu spustit automaticky. " +
-                "Dostane k tomu právo měnit nastavení telefonu a na pár vteřin zapne bezdrátové ladění.",
+            tr("Po restartu telefonu a po přepnutí USB se přímý záznam vypne. Na Wi-Fi, kde už běžel, ho aplikace může znovu spustit automaticky. " +
+                "Dostane k tomu právo měnit nastavení telefonu a na pár vteřin zapne bezdrátové ladění."),
             Modifier.verticalScroll(rememberScrollState()),
         )
     },
-    confirmButton = { TextButton(onTurnOn) { Text("Zapnout") } },
-    dismissButton = { TextButton(onDecline) { Text("Teď ne") } },
+    confirmButton = { TextButton(onTurnOn) { Text(tr("Zapnout")) } },
+    dismissButton = { TextButton(onDecline) { Text(tr("Teď ne")) } },
 )
 
 @Composable
@@ -129,12 +130,12 @@ private fun Running(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(AppIcons.Done, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.padding(start = 14.dp)) {
-                Text("Přímý záznam běží", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Přímý záznam běží"), style = MaterialTheme.typography.titleMedium)
                 Text(
                     when {
-                        hasBackup -> "Mikrofon nahrává zároveň jako záloha."
-                        recordsAlone -> "Běžné hovory se nahrávají samy."
-                        else -> "Hovory se zatím nenahrávají. Zapněte nahrávání a v oprávněních povolte stav telefonu."
+                        hasBackup -> tr("Mikrofon nahrává zároveň jako záloha.")
+                        recordsAlone -> tr("Běžné hovory se nahrávají samy.")
+                        else -> tr("Hovory se zatím nenahrávají. Zapněte nahrávání a v oprávněních povolte stav telefonu.")
                     },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -145,88 +146,88 @@ private fun Running(
     val swapsKey = keyExposed && autoStart != AutoStart.NEEDS_RESTART
     if (swapsKey) {
         Explanation(
-            "Spusťte přímý záznam jednou znovu: vymění se tím přístupový klíč, který starší verze ukládala i do systémového záznamu telefonu. " +
-                "Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu.",
+            tr("Spusťte přímý záznam jednou znovu: vymění se tím přístupový klíč, který starší verze ukládala i do systémového záznamu telefonu. " +
+                "Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu."),
         )
-        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
-        Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit znovu") }
+        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Otevřít nastavení telefonu")) }
+        Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Spustit znovu")) }
     }
     // Telefon, který stav ladění skrývá, se nestraší; upozorní se jen na jistě vypnuté.
     if (phone.usb == false) {
-        ProblemCard("Zapněte Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.", "Otevřít") { context.openUsbDebugging() }
+        ProblemCard(tr("Zapněte Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové."), tr("Otevřít")) { context.openUsbDebugging() }
     } else if (phone.wireless && !swapsKey) {
-        Explanation("Bezdrátové ladění teď kvůli bezpečnosti vypněte. Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí.")
-        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Vypnout bezdrátové ladění") }
+        Explanation(tr("Bezdrátové ladění teď kvůli bezpečnosti vypněte. Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí."))
+        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Vypnout bezdrátové ladění")) }
     } else {
-        Explanation("Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí.")
+        Explanation(tr("Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí."))
     }
     SwitchRow(
-        "Spouštět automaticky po restartu a přepnutí USB",
-        "Aplikace dostane právo měnit nastavení telefonu. Na Wi-Fi, kde přímý záznam už běžel, zapne na pár vteřin bezdrátové ladění a zase ho vypne.",
+        tr("Spouštět automaticky po restartu a přepnutí USB"),
+        tr("Aplikace dostane právo měnit nastavení telefonu. Na Wi-Fi, kde přímý záznam už běžel, zapne na pár vteřin bezdrátové ladění a zase ho vypne."),
         autoStart != AutoStart.OFF, onAutoStart,
     )
     when (autoStart) {
-        AutoStart.OFF -> Explanation("Po restartu telefonu a po přepnutí USB (třeba Android Auto přes kabel) ho jinak musíte spustit tady. Aplikace vás na to upozorní.")
+        AutoStart.OFF -> Explanation(tr("Po restartu telefonu a po přepnutí USB (třeba Android Auto přes kabel) ho jinak musíte spustit tady. Aplikace vás na to upozorní."))
         AutoStart.ON -> if (pairingExpires) {
             Explanation(
-                "Android párování za 7 dní zapomene a po dalším restartu by chtěl nový kód. Nechcete-li to, zapněte ve vývojářských možnostech " +
-                    "„Vypnout časový limit autorizací adb“. Platí to pak i pro všechny spárované počítače.",
+                tr("Android párování za 7 dní zapomene a po dalším restartu by chtěl nový kód. Nechcete-li to, zapněte ve vývojářských možnostech " +
+                    "„Vypnout časový limit autorizací adb“. Platí to pak i pro všechny spárované počítače."),
             )
-            OutlinedButton({ context.openDeveloperOptions(PAIRING_LIMIT) }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
+            OutlinedButton({ context.openDeveloperOptions(PAIRING_LIMIT) }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Otevřít nastavení telefonu")) }
         }
         AutoStart.NEEDS_RESTART -> {
-            Explanation("Ještě jeden krok: přímý záznam se musí jednou spustit znovu. Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu.")
-            OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
-            Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit znovu") }
+            Explanation(tr("Ještě jeden krok: přímý záznam se musí jednou spustit znovu. Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu."))
+            OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Otevřít nastavení telefonu")) }
+            Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Spustit znovu")) }
         }
     }
     var turningOff by remember { mutableStateOf(false) }
-    TextButton({ turningOff = true }, Modifier.padding(horizontal = 8.dp)) { Text("Vypnout přímý záznam", color = MaterialTheme.colorScheme.error) }
+    TextButton({ turningOff = true }, Modifier.padding(horizontal = 8.dp)) { Text(tr("Vypnout přímý záznam"), color = MaterialTheme.colorScheme.error) }
     if (turningOff) ConfirmDialog(
-        "Vypnout přímý záznam?", (if (hasBackup) "Hovory se budou nahrávat jen mikrofonem, takže druhá strana může být hůř slyšet" else "Hovory se přestanou nahrávat, dokud nezapnete službu usnadnění") +
-            "; znovu ho zprovozníte průvodcem na této stránce.",
-        "Vypnout", onDismiss = { turningOff = false }, onConfirm = onTurnOff,
+        tr("Vypnout přímý záznam?"), (if (hasBackup) tr("Hovory se budou nahrávat jen mikrofonem, takže druhá strana může být hůř slyšet") else tr("Hovory se přestanou nahrávat, dokud nezapnete službu usnadnění")) +
+            tr("; znovu ho zprovozníte průvodcem na této stránce."),
+        tr("Vypnout"), onDismiss = { turningOff = false }, onConfirm = onTurnOff,
     )
 }
 
 @Composable
 private fun Pairing(context: Context, codeShown: Boolean, onPad: Boolean, onCancel: () -> Unit) {
-    SectionTitle(if (codeShown) "Opište kód" else "Čekám na okno s kódem")
+    SectionTitle(if (codeShown) tr("Opište kód") else tr("Čekám na okno s kódem"))
     Explanation(
-        if (codeShown) "Vraťte se do nastavení telefonu a kód z okna opište ${if (onPad) "na číselnici nahoře" else "do upozornění aplikace, Napsat kód"}. Když se okno zavřelo, klepněte na Zrušit a začněte znovu."
-        else "V nastavení telefonu otevřete Bezdrátové ladění a klepněte na Párovat zařízení pomocí párovacího kódu.",
+        if (codeShown) tr("Vraťte se do nastavení telefonu a kód z okna opište {0}. Když se okno zavřelo, klepněte na Zrušit a začněte znovu.", if (onPad) tr("na číselnici nahoře") else tr("do upozornění aplikace, Napsat kód"))
+        else tr("V nastavení telefonu otevřete Bezdrátové ladění a klepněte na Párovat zařízení pomocí párovacího kódu."),
     )
-    OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp)) { Text("Otevřít nastavení telefonu") }
-    TextButton(onCancel, Modifier.padding(horizontal = 8.dp)) { Text("Zrušit") }
+    OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp)) { Text(tr("Otevřít nastavení telefonu")) }
+    TextButton(onCancel, Modifier.padding(horizontal = 8.dp)) { Text(tr("Zrušit")) }
 }
 
 @Composable
 private fun StartAgain(context: Context, autoStart: AutoStart, wifi: Boolean, hasBackup: Boolean, onStart: () -> Unit, onPair: () -> Unit) {
-    SectionTitle("Přímý záznam neběží")
+    SectionTitle(tr("Přímý záznam neběží"))
     if (!wifi) {
         // Bez Wi-Fi ladění neposlouchá. Spuštění na ni počká, takže stačí se připojit.
-        Explanation("Spouští se přes Wi-Fi. Připojte se k ní a přímý záznam se pak spustí sám. Potom se od Wi-Fi zase můžete odpojit.")
-        Button({ onStart(); context.openWifiPanel() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Připojit k Wi-Fi a spustit") }
-        TextButton(onPair, Modifier.padding(horizontal = 8.dp)) { Text("Spárovat znovu") }
+        Explanation(tr("Spouští se přes Wi-Fi. Připojte se k ní a přímý záznam se pak spustí sám. Potom se od Wi-Fi zase můžete odpojit."))
+        Button({ onStart(); context.openWifiPanel() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Připojit k Wi-Fi a spustit")) }
+        TextButton(onPair, Modifier.padding(horizontal = 8.dp)) { Text(tr("Spárovat znovu")) }
         return
     }
     if (autoStart == AutoStart.ON) {
         // Aplikace má právo ladění zapnout sama.
-        Explanation("Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, klepněte na Spustit.")
+        Explanation(tr("Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, klepněte na Spustit."))
     } else {
-        Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. " + if (hasBackup) "Zatím se hovory nahrávají mikrofonem." else "Do té doby se hovory nenahrávají.")
-        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
+        Explanation(tr("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. ") + if (hasBackup) tr("Zatím se hovory nahrávají mikrofonem.") else tr("Do té doby se hovory nenahrávají."))
+        OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Otevřít nastavení telefonu")) }
     }
-    Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit") }
-    TextButton(onPair, Modifier.padding(horizontal = 8.dp)) { Text("Spárovat znovu") }
+    Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Spustit")) }
+    TextButton(onPair, Modifier.padding(horizontal = 8.dp)) { Text(tr("Spárovat znovu")) }
 }
 
 /** Spuštění čeká na Wi-Fi; po připojení proběhne samo. */
 @Composable
 private fun WaitForWifi(context: Context, onCancel: () -> Unit) {
-    Explanation("Jakmile se telefon připojí k Wi-Fi, přímý záznam se spustí sám. Potom se od ní zase můžete odpojit.")
-    Button({ context.openWifiPanel() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Připojit k Wi-Fi") }
-    TextButton(onCancel, Modifier.padding(horizontal = 8.dp)) { Text("Zrušit") }
+    Explanation(tr("Jakmile se telefon připojí k Wi-Fi, přímý záznam se spustí sám. Potom se od ní zase můžete odpojit."))
+    Button({ context.openWifiPanel() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Připojit k Wi-Fi")) }
+    TextButton(onCancel, Modifier.padding(horizontal = 8.dp)) { Text(tr("Zrušit")) }
 }
 
 /** Systémový panel Wi-Fi nad aplikací: zapnout a vybrat síť jde bez cesty přes nastavení. */

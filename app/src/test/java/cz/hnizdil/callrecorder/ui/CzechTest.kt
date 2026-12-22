@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.ui
 
+import cz.hnizdil.callrecorder.i18n.counted
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals

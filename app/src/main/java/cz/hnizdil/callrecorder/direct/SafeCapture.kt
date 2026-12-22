@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.AudioCapture
 import cz.hnizdil.callrecorder.recording.CaptureException
 import cz.hnizdil.callrecorder.recording.CaptureResult
@@ -79,7 +80,7 @@ class SafeCapture(
             directFile(target).delete()
             return fromMicrophone.copy(micMode = microphoneMode)
         }
-        return CaptureResult(recording!!.levels, error = "přímý záznam skončil dřív než hovor".takeIf { recording.cut }, micDetail = "přímý záznam hovoru", direct = true)
+        return CaptureResult(recording!!.levels, error = tr("přímý záznam skončil dřív než hovor").takeIf { recording.cut }, micDetail = tr("přímý záznam hovoru"), direct = true)
     }
 
     private companion object {

@@ -16,6 +16,7 @@ import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.sameNumber
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.ui.callerName
 import cz.hnizdil.callrecorder.ui.dayLabel
@@ -43,9 +44,9 @@ suspend fun lastTime(caller: Caller, calls: CallDao, summaries: SummaryDao, toda
     val last = summaries.findLatestTitleForCallsChunked(ids) ?: return null
     val who = callerName(caller.name, number)
     val tasks = summaries.findOpenTasksForCallsChunked(ids, MAX_TASKS)
-        .map { (if (it.task.owner == TaskOwner.OTHER) who else "Vy") + ": " + it.task.text }
-    val day = dayLabel(Instant.ofEpochMilli(last.startedAt).atZone(zone).toLocalDate(), today).lowercase()
-    return LastTime(who, "Naposledy $day: ${last.title}", tasks)
+        .map { (if (it.task.owner == TaskOwner.OTHER) who else tr("Vy")) + ": " + it.task.text }
+    val day = dayLabel(Instant.ofEpochMilli(last.startedAt).atZone(zone).toLocalDate(), today).replaceFirstChar(Char::lowercase)
+    return LastTime(who, tr("Naposledy {0}: {1}", day, last.title), tasks)
 }
 
 /** Karta přes obrazovku zvonícího telefonu. Volat jen z hlavního vlákna. */
@@ -62,7 +63,7 @@ class CallerCard(private val service: AccessibilityService) {
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             // Zvednout i odmítnout hovor musí jít dál, karta bere jen dotyky na sebe.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.CENTER; title = "Kdo volá" }
+        ).apply { gravity = Gravity.CENTER; title = tr("Kdo volá") }
         windows.addView(view, params)
         shown = view
     }
@@ -102,7 +103,7 @@ class CallerCard(private val service: AccessibilityService) {
             setAccessibilityDelegate(object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Zavřít"))
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, tr("Zavřít")))
                 }
             })
         }

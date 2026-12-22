@@ -1,5 +1,7 @@
 package cz.hnizdil.callrecorder.backup
 
+import cz.hnizdil.callrecorder.i18n.AppLanguage
+import cz.hnizdil.callrecorder.i18n.Texts
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -521,6 +523,22 @@ class BackupProcessorTest {
         backUp(insertCall())
         assertEquals(listOf("Nahrávky hovorů/2026-12/2026-12-18 13-26 Petr Zkušební.m4a"), audioPaths())
         assertEquals("", store.current().folder)
+    }
+
+    /** Složka si jméno nechá i po změně jazyka aplikace, nastavení proto ukazuje to skutečné. */
+    @Test
+    fun folderKeepsItsNameInAnotherLanguage() = runBlocking {
+        backUp(insertCall())
+        assertEquals("Nahrávky hovorů", store.current().ownFolder)
+        store.update { it.copy(ownFolder = "") }
+        Texts.language = AppLanguage.ENGLISH
+        try {
+            backUp(insertCall(minute = 30))
+        } finally {
+            Texts.language = AppLanguage.CZECH
+        }
+        assertEquals("Nahrávky hovorů", store.current().ownFolder)
+        assertTrue(audioPaths().all { it.startsWith("Nahrávky hovorů/2026-12/") })
     }
 
     private fun saved() = CallBackup.parse(drive.data().single().content.decodeToString())!!

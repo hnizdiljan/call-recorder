@@ -33,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.hnizdil.callrecorder.data.TaskEntity
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.dueLabel
 import java.time.LocalDate
@@ -63,7 +64,7 @@ fun TaskRow(
     ) {
         Box(
             Modifier.size(48.dp).clip(MaterialTheme.shapes.medium)
-                .toggleable(task.done, role = Role.Checkbox, onValueChange = onDone).semantics { contentDescription = "Hotovo: ${task.text}" },
+                .toggleable(task.done, role = Role.Checkbox, onValueChange = onDone).semantics { contentDescription = tr("Hotovo: {0}", task.text) },
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (task.done) AppIcons.SquareDone else AppIcons.Square, null, tint = MaterialTheme.colorScheme.primary)
@@ -84,7 +85,7 @@ fun TaskRow(
             )
         }
         if (!task.done && task.due != null && !overdue) {
-            IconButton(onCalendar) { Icon(AppIcons.CalendarAdd, "Přidat do kalendáře: ${task.text}", Modifier.size(22.dp), tint = quiet) }
+            IconButton(onCalendar) { Icon(AppIcons.CalendarAdd, tr("Přidat do kalendáře: {0}", task.text), Modifier.size(22.dp), tint = quiet) }
         }
     }
 }

@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.local
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.SpokenWord
 import java.io.Closeable
 import java.io.File
@@ -187,8 +188,8 @@ class ParakeetVocab(lines: List<String>) {
     }
 }
 
-/** Whisper (large-v3-turbo z onnx-community): kodér 30s okna a dekodér s mezipamětí. */
-class WhisperEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine {
+/** Whisper (large-v3-turbo z onnx-community): kodér 30s okna a dekodér s mezipamětí. Neznámý [language] rozpozná sám. */
+class WhisperEngine(dir: File, assets: AssetReader, threads: Int, language: String) : SpeechEngine {
     private val opts = Ort.options(threads)
     private val pre = Ort.env.createSession(assets.read("whisper128.onnx"), opts)
     private val encoder = Ort.env.createSession(File(dir, "encoder.onnx").path, opts)
@@ -198,7 +199,8 @@ class WhisperEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine
     private val pastShapes = pastNames.associateWith { name ->
         (decoder.inputInfo.getValue(name).info as ai.onnxruntime.TensorInfo).shape.let { longArrayOf(1, it[1], 0, it[3]) }
     }
-    private val prompt = longArrayOf(vocab.id("<|startoftranscript|>"), vocab.id("<|cs|>"), vocab.id("<|transcribe|>"), vocab.id("<|notimestamps|>"))
+    private val start = vocab.id("<|startoftranscript|>")
+    private val language: Long? = vocab.language(language)
     private val end = vocab.id("<|endoftext|>")
 
     override fun transcribe(audio: FloatArray): Spoken {
@@ -214,6 +216,7 @@ class WhisperEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine
         val results = mutableListOf<OrtSession.Result>()
         val empty = pastNames.associateWith { Ort.floats(FloatArray(0), *pastShapes.getValue(it)) }
         try {
+            val prompt = longArrayOf(start, language ?: detect(hidden, empty), vocab.id("<|transcribe|>"), vocab.id("<|notimestamps|>"))
             var past: Map<String, OnnxTensor> = empty
             for (i in 0 until MAX_TOKENS) {
                 val cached = tokens.isNotEmpty()
@@ -257,6 +260,22 @@ class WhisperEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine
         return Spoken(vocab.text(tokens))
     }
 
+    /** Jazyk je první slovo, které by dekodér napsal; vybírá se jen mezi jazyky. */
+    private fun detect(hidden: OnnxTensor, empty: Map<String, OnnxTensor>): Long {
+        val inputs = mapOf(
+            "input_ids" to Ort.longs(longArrayOf(start), 1, 1),
+            "use_cache_branch" to OnnxTensor.createTensor(Ort.env, booleanArrayOf(false)),
+        )
+        try {
+            return decoder.run(inputs + ("encoder_hidden_states" to hidden) + empty).use { result ->
+                val logits = (result[0] as OnnxTensor).floatBuffer
+                vocab.languages.maxBy { logits.get(it.toInt()) }
+            }
+        } finally {
+            inputs.values.forEach { it.close() }
+        }
+    }
+
     override fun close() {
         decoder.close(); encoder.close(); pre.close(); opts.close()
     }
@@ -287,6 +306,12 @@ class WhisperVocab(vocabJson: String, addedJson: String) {
         bytes = map
     }
 
+    /** Jazyky, mezi kterými model vybírá; ve slovníku leží mezi začátkem přepisu a povelem k překladu. */
+    val languages: List<Long> by lazy { (id("<|startoftranscript|>") + 1 until id("<|translate|>")).toList() }
+
+    /** Null = model takový jazyk nezná a musí ho poznat ze zvuku. */
+    fun language(tag: String): Long? = ids["<|${RENAMED[tag] ?: tag}|>"]?.takeIf { it in languages }
+
     fun id(token: String): Long = ids[token] ?: error("Slovník nezná $token")
 
     fun text(ids: List<Long>): String {
@@ -296,6 +321,8 @@ class WhisperVocab(vocabJson: String, addedJson: String) {
     }
 
     companion object {
+        /** Android značí norštinu a filipínštinu jinak než Whisper. */
+        private val RENAMED = mapOf("nb" to "no", "fil" to "tl")
         const val LOOP_TIMES = 4
 
         /** Model se zacyklil: konec tvoří tentýž úsek tokenů [LOOP_TIMES]× po sobě. Vrací jeho délku, jinak 0. */

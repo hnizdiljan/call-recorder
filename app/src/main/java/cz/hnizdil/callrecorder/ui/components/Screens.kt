@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cz.hnizdil.callrecorder.i18n.tr
 
 /** Horní lišta; s [onBack] má šipku zpět. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +69,7 @@ fun AppBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable Row
 )
 
 @Composable
-fun BackButton(onBack: () -> Unit) = IconButton(onBack) { Icon(AppIcons.ArrowLeft, "Zpět") }
+fun BackButton(onBack: () -> Unit) = IconButton(onBack) { Icon(AppIcons.ArrowLeft, tr("Zpět")) }
 
 /** Stránka nastavení: lišta a posouvací obsah. */
 @Composable
@@ -194,7 +195,7 @@ fun TipCard(title: String, text: String, action: String, onHide: () -> Unit, onC
     Text(title, style = MaterialTheme.typography.titleMedium)
     Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-        TextButton(onHide) { Text("Už nezobrazovat") }
+        TextButton(onHide) { Text(tr("Už nezobrazovat")) }
         TextButton(onClick) { Text(action) }
     }
 }

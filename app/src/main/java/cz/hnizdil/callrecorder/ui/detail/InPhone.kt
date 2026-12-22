@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.LocalRun
 import cz.hnizdil.callrecorder.local.gigabytes
 import cz.hnizdil.callrecorder.ui.components.EDGE
@@ -16,13 +17,13 @@ import cz.hnizdil.callrecorder.ui.components.EDGE
 /** Co přepis v telefonu dělá a kolik na to potřebuje paměti. */
 fun memoryLines(run: LocalRun): List<String> = if (run.running) {
     listOf(
-        listOfNotNull(run.side, if (run.chunk == 0) "načítá se model" else "úsek ${run.chunk} z ${run.chunks}")
+        listOfNotNull(run.side, if (run.chunk == 0) tr("načítá se model") else tr("úsek {0} z {1}", run.chunk, run.chunks))
             .joinToString(", ").replaceFirstChar(Char::uppercase),
-        "Volná paměť ${gigabytes(run.free)}, nejméně ${gigabytes(run.lowestFree)}",
-        "Přepis zabírá ${gigabytes(run.used)}, nejvíc ${gigabytes(run.mostUsed)}",
+        tr("Volná paměť {0}, nejméně {1}", gigabytes(run.free), gigabytes(run.lowestFree)),
+        tr("Přepis zabírá {0}, nejvíc {1}", gigabytes(run.used), gigabytes(run.mostUsed)),
     )
 } else {
-    listOf("Přepis v telefonu zabral nejvíc ${gigabytes(run.mostUsed)} paměti, volné zbylo nejméně ${gigabytes(run.lowestFree)}.")
+    listOf(tr("Přepis v telefonu zabral nejvíc {0} paměti, volné zbylo nejméně {1}.", gigabytes(run.mostUsed), gigabytes(run.lowestFree)))
 }
 
 /** Průběh přepisu v telefonu; po dokončení jsou údaje v okně „O nahrávce“. */

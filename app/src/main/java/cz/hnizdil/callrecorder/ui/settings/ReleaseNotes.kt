@@ -8,6 +8,14 @@ data class Release(val version: String, val date: LocalDate, val news: List<Stri
 /** Novinky od nejnovější verze. S každým zvýšením `versionName` sem patří nová položka, hlídá to test. */
 val RELEASES = listOf(
     Release(
+        "0.10.0", LocalDate.of(2026, 12, 22),
+        listOf(
+            "Aplikace je i v angličtině a polštině. Jazyk se řídí telefonem a změníte ho v Nastavení, Jazyk; při aktualizaci zůstane čeština.",
+            "Azure i Gemini poznají jazyk hovoru samy. Přepis zůstane v jazyku, kterým se mluvilo.",
+            "Shrnutí, úkoly, odpovědi a návrhy kontaktů jsou v jazyku aplikace, i když se v hovoru mluví jiným.",
+        ),
+    ),
+    Release(
         "0.9.0", LocalDate.of(2026, 12, 22),
         listOf(
             "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.",

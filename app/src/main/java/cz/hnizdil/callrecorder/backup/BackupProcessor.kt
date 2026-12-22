@@ -7,6 +7,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.audioMimeType
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.Outcome
 import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
@@ -70,7 +71,7 @@ class BackupProcessor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runCatching { report("Zálohu se nepodařilo spustit (${e.javaClass.simpleName})") }
+            runCatching { report(tr("Zálohu se nepodařilo spustit ({0})", e.javaClass.simpleName)) }
         }
     }
 
@@ -104,7 +105,7 @@ class BackupProcessor(
         val ms = refresh != null
         require(account.isNotBlank())
         if (old.account.isNotEmpty() && (old.oneDrive != ms || old.account != account)) {
-            throw ServiceException.Rejected("Pro změnu cíle nejprve odpojte původní účet")
+            throw ServiceException.Rejected(tr("Pro změnu cíle nejprve odpojte původní účet"))
         }
         withContext(NonCancellable) {
             if (old.account.isEmpty()) backups.forgetAll()
@@ -121,9 +122,9 @@ class BackupProcessor(
     suspend fun chooseFolder(token: String, folderId: String) = withContext(NonCancellable) {
         val target = drive.target(token, folderId)
         when {
-            !target.isFolder -> throw ServiceException.Rejected("Vyberte složku, ne soubor")
-            "kind" in target.appProperties -> throw ServiceException.Rejected("Tohle je složka samotné zálohy, vyberte jinou")
-            !target.capabilities.canAddChildren -> throw ServiceException.Rejected("Do složky ${target.name} nemáte právo ukládat")
+            !target.isFolder -> throw ServiceException.Rejected(tr("Vyberte složku, ne soubor"))
+            "kind" in target.appProperties -> throw ServiceException.Rejected(tr("Tohle je složka samotné zálohy, vyberte jinou"))
+            !target.capabilities.canAddChildren -> throw ServiceException.Rejected(tr("Do složky {0} nemáte právo ukládat", target.name))
         }
         drive.move(token, rootFolder(token), target.id)
         store.update { it.copy(folder = target.name) }
@@ -316,7 +317,7 @@ class BackupProcessor(
     /** Pokusy došly: co zbylo ve frontě, se nezálohovalo. */
     suspend fun giveUp() {
         if (!store.current().enabled) return
-        val message = backups.findCallIds(StepStatus.QUEUED).firstNotNullOfOrNull { calls.getById(it)?.backupError } ?: "${store.current().service} neodpovídá"
+        val message = backups.findCallIds(StepStatus.QUEUED).firstNotNullOfOrNull { calls.getById(it)?.backupError } ?: tr("{0} neodpovídá", store.current().service)
         backups.failQueue(message)
         report(message)
     }
@@ -331,7 +332,7 @@ class BackupProcessor(
             return true
         }
         if (audio?.exists() == false) {
-            backups.finish(call.id, StepStatus.FAILED, "Nahrávka chybí")
+            backups.finish(call.id, StepStatus.FAILED, tr("Nahrávka chybí"))
             return true
         }
         try {
@@ -341,7 +342,7 @@ class BackupProcessor(
                     calls.getById(call.id)?.localOnly != false
                 ) throw UploadStopped()
                 if (current.includeText != settings.includeText || current.wifiOnly != settings.wifiOnly) {
-                    throw ServiceException.Temporary("Změnilo se nastavení zálohy")
+                    throw ServiceException.Temporary(tr("Změnilo se nastavení zálohy"))
                 }
             }
             batch.withToken(settings) {
@@ -368,7 +369,7 @@ class BackupProcessor(
             batch.reported = true
             report(e.message!!, needsSignIn = true)
         } catch (e: Exception) {
-            val message = if (e is ServiceException) e.message!! else "Záloha selhala (${e.javaClass.simpleName})"
+            val message = if (e is ServiceException) e.message!! else tr("Záloha selhala ({0})", e.javaClass.simpleName)
             backups.finish(call.id, StepStatus.FAILED, message)
             if (!batch.reported) report(message)
             batch.reported = true
@@ -450,6 +451,8 @@ class BackupProcessor(
 
     private suspend fun monthFolder(token: String, month: String, batch: BatchState? = null): String {
         batch?.monthFolderIds?.get(month)?.let { return it }
+        // Kdo zálohuje od starší verze, tomu se jméno složky zjistí teď.
+        if (store.current().ownFolder.isEmpty()) rootFolder(token, batch)
         val tags = mapOf("kind" to "month", "month" to month)
         return (drive.find(token, tags)?.id ?: drive.createFolder(token, month, rootFolder(token, batch), tags))
             .also { batch?.monthFolderIds?.put(month, it) }
@@ -461,8 +464,10 @@ class BackupProcessor(
         return folderLock.withLock {
             batch?.rootFolderId?.let { return@withLock it }
             val tags = mapOf("kind" to "root")
-            (drive.find(token, tags)?.id ?: drive.createFolder(token, FOLDER_NAME, null, tags).also {
-                store.update { s -> s.copy(folder = "") }
+            val found = drive.find(token, tags)
+            if (found != null && found.name.isNotEmpty() && found.name != store.current().ownFolder) store.update { it.copy(ownFolder = found.name) }
+            (found?.id ?: FOLDER_NAME.let { name ->
+                drive.createFolder(token, name, null, tags).also { store.update { s -> s.copy(folder = "", ownFolder = name) } }
             }).also { batch?.rootFolderId = it }
         }
     }
@@ -470,8 +475,8 @@ class BackupProcessor(
     private fun md5(bytes: ByteArray) = MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
 
     companion object {
-        const val FOLDER_NAME = "Nahrávky hovorů"
-        private const val DATA_FOLDER_NAME = "Data pro obnovu"
+        val FOLDER_NAME: String get() = tr("Nahrávky hovorů")
+        private val DATA_FOLDER_NAME get() = tr("Data pro obnovu")
         const val AUDIO = "audio"
         const val DATA = "data"
         const val TEXT = "text"

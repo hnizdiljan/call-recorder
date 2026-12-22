@@ -10,12 +10,13 @@ import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.Intents.Insert
 import android.widget.Toast
 import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.i18n.tr
 import java.time.LocalDate
 import java.time.ZoneId
 
 /** Formulář nového kontaktu předvyplněný z hovoru; uložení potvrdí uživatel v kontaktech. */
 fun contactIntent(number: String, details: ContactDetails?, callAt: Long, zone: ZoneId = ZoneId.systemDefault()): Intent {
-    val source = "Z hovoru ${momentLabel(callAt, LocalDate.EPOCH, zone)}"
+    val source = tr("Z hovoru {0}", momentLabel(callAt, LocalDate.EPOCH, zone))
     return Intent(Intent.ACTION_INSERT, Contacts.CONTENT_URI)
         .putExtra(Insert.PHONE, number)
         .putExtra(Insert.PHONE_TYPE, Phone.TYPE_MOBILE)
@@ -38,6 +39,6 @@ fun Context.createContact(number: String, details: ContactDetails?, callAt: Long
     try {
         startActivity(contactIntent(number, details, callAt))
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(this, "V telefonu nejsou žádné kontakty", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, tr("V telefonu nejsou žádné kontakty"), Toast.LENGTH_LONG).show()
     }
 }

@@ -3,6 +3,7 @@ package cz.hnizdil.callrecorder.local
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.MonoSource
 import cz.hnizdil.callrecorder.recording.WavSource
 import java.io.Closeable
@@ -89,7 +90,7 @@ class PcmFile private constructor(private val file: File) : SpeechSource {
                 extractor.setDataSource(audio.path)
                 val track = (0 until extractor.trackCount).firstOrNull {
                     extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-                } ?: throw IOException("Nahrávka nemá zvukovou stopu")
+                } ?: throw IOException(tr("Nahrávka nemá zvukovou stopu"))
                 extractor.selectTrack(track)
                 val format = extractor.getTrackFormat(track)
                 val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)

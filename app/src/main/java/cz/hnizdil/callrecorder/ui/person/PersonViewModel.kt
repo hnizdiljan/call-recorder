@@ -2,8 +2,6 @@ package cz.hnizdil.callrecorder.ui.person
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cz.hnizdil.callrecorder.ui.detail.SpeechStrips
-import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.ContactRule
@@ -15,9 +13,12 @@ import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.samePerson
+import cz.hnizdil.callrecorder.i18n.counted
+import cz.hnizdil.callrecorder.i18n.tr
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.ui.calls.CallDaySection
 import cz.hnizdil.callrecorder.ui.calls.groupCalls
-import cz.hnizdil.callrecorder.ui.counted
+import cz.hnizdil.callrecorder.ui.detail.SpeechStrips
 import cz.hnizdil.callrecorder.ui.friendlyDuration
 import cz.hnizdil.callrecorder.ui.who
 import java.time.LocalDate
@@ -29,15 +30,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.scan
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -72,12 +73,12 @@ fun person(
     val applied = rules.filter { it.matches(from.phoneNumber, from.contactName) }.minByOrNull { it.rule }
     return Person(
         who = from.who,
-        totals = counted(theirs.size, "hovor", "hovory", "hovorů") + if (length > 0) ", celkem ${friendlyDuration(length)}" else "",
+        totals = counted(theirs.size, "hovor", "hovory", "hovorů") + if (length > 0) tr(", celkem {0}", friendlyDuration(length)) else "",
         last = theirs.firstNotNullOfOrNull { call -> byCall[call.id]?.let { call to it } },
         tasks = open,
         // Jméno je v nadpisu stránky, řádek proto začíná tím, o čem hovor byl.
         sections = groupCalls(theirs, today, zone, byCall.mapValues { it.value.title }, open.groupingBy { it.task.callId }.eachCount(), transcribes)
-            .map { day -> day.copy(items = day.items.map { it.copy(title = it.summaryTitle ?: "Hovor bez shrnutí", summaryTitle = null) }) },
+            .map { day -> day.copy(items = day.items.map { it.copy(title = it.summaryTitle ?: tr("Hovor bez shrnutí"), summaryTitle = null) }) },
         rule = applied?.rule,
         ruleOf = applied?.name?.takeIf { it != from.who },
         sharedWith = rules.filter { it.matches(from.phoneNumber, from.contactName) }.map { it.name } - from.who,

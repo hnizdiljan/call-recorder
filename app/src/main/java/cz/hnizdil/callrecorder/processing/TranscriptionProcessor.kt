@@ -9,6 +9,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.AiService
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
 import cz.hnizdil.callrecorder.recording.ChannelLevels
@@ -46,7 +47,7 @@ class TranscriptionProcessor(
     private val notifier: TranscriptNotifier,
     private val isPlayable: (File, Int?) -> Boolean = ::isPlayable,
     /** Přepis staženým modelem v telefonu a jeho fronta (bez sítě, na popředí). */
-    private val local: Transcriber = Transcriber { _, _, _ -> throw ServiceException.Rejected("Přepis v telefonu tu není") },
+    private val local: Transcriber = Transcriber { _, _, _ -> throw ServiceException.Rejected(tr("Přepis v telefonu tu není")) },
     private val localReady: (String) -> Boolean = { false },
     private val localScheduler: StepScheduler = scheduler,
     /** Fronta v telefonu, která čeká na nabíječku (volba „jen při nabíjení“). */
@@ -92,7 +93,7 @@ class TranscriptionProcessor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(callId, "Přepis se nepodařilo spustit (${e.javaClass.simpleName})")
+            fail(callId, tr("Přepis se nepodařilo spustit ({0})", e.javaClass.simpleName))
         }
     }
 
@@ -192,7 +193,7 @@ class TranscriptionProcessor(
             throw e
         } catch (e: Exception) {
             // Nastavení nejde přečíst (třeba klíč v úložišti klíčů); hovor to ukáže, jinak by čekal donekonečna.
-            return if (calls.getById(callId) == null) Outcome.DONE else fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
+            return if (calls.getById(callId) == null) Outcome.DONE else fail(callId, tr("Přepis selhal ({0})", e.javaClass.simpleName))
         }
         val settings = effective(chosen, inPhone)
         if (!settings.transcribesLocally) return attempt(callId, settings, chosen).also { if (it != Outcome.RETRY) startNext() }
@@ -251,7 +252,7 @@ class TranscriptionProcessor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
+            return fail(callId, tr("Přepis selhal ({0})", e.javaClass.simpleName))
         }
         return attempt(callId, effective(chosen, inPhone), chosen)
     }
@@ -273,9 +274,9 @@ class TranscriptionProcessor(
             if (!canRun(settings)) {
                 // Model se třeba ještě stahuje; hovor počká ve frontě a po stažení ho přeřazení pustí dál.
                 if (settings.transcribesLocally) return Outcome.DONE.also { transcripts.setStatus(callId, StepStatus.QUEUED, null) }
-                return fail(callId, "Chybí připojení k Azure")
+                return fail(callId, tr("Chybí připojení k Azure"))
             }
-            val audio = call.audioPath?.let(::File)?.takeIf { it.exists() } ?: return fail(callId, "Nahrávka chybí")
+            val audio = call.audioPath?.let(::File)?.takeIf { it.exists() } ?: return fail(callId, tr("Nahrávka chybí"))
             transcribeNow(call, audio, settings, chosen)
         } catch (e: CancellationException) {
             withContext(NonCancellable) { transcripts.requeue(callId) }
@@ -301,7 +302,7 @@ class TranscriptionProcessor(
             fail(callId, e.message!!)
         } catch (e: Exception) {
             // Podrobnosti výjimky by mohly obsahovat části přepisu, stačí její druh.
-            fail(callId, "Přepis selhal (${e.javaClass.simpleName})")
+            fail(callId, tr("Přepis selhal ({0})", e.javaClass.simpleName))
         }
     }
 
@@ -332,7 +333,7 @@ class TranscriptionProcessor(
         transcripts.setStatus(call.id, StepStatus.RUNNING, null)
         val heard = transcribe(call, audio, settings)
         if (heard.phrases.isEmpty() && transcripts.countPhrases(call.id) > 0) {
-            return fail(call.id, "V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis")
+            return fail(call.id, tr("V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis"))
         }
         finishedSides.remove(call.id)
         // Klíč, který služba dřív odmítla, zase platí.
@@ -345,7 +346,7 @@ class TranscriptionProcessor(
     override suspend fun giveUp(callId: Long) {
         val call = calls.getById(callId) ?: return
         // Systém mohl poslední pokus zastavit až po uložení výsledku.
-        if (call.transcriptStatus != StepStatus.DONE) fail(callId, call.transcriptError ?: "Přepis se nepodařilo dokončit")
+        if (call.transcriptStatus != StepStatus.DONE) fail(callId, call.transcriptError ?: tr("Přepis se nepodařilo dokončit"))
         startNext()
     }
 

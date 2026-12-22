@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.AppContainer
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.DownloadState
 import cz.hnizdil.callrecorder.local.LocalModel
 import cz.hnizdil.callrecorder.local.LocalModels
@@ -42,34 +44,33 @@ import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
 import cz.hnizdil.callrecorder.ui.components.Panel
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 /** Velikost pro lidi: „668 MB“, „1,1 GB“. */
 fun sizeLabel(bytes: Long): String =
     if (bytes < 1_000_000_000) "${(bytes + 500_000) / 1_000_000} MB"
-    else String.format(Locale.forLanguageTag("cs"), "%.1f GB", bytes / 1e9)
+    else String.format(Texts.language.locale, "%.1f GB", bytes / 1e9)
 
 /** Proč model nejde stáhnout; null = jde. [neededBytes] = kolik místa ještě zabere. */
 fun modelProblem(model: LocalModel, freeBytes: Long, ramBytes: Long, neededBytes: Long = model.bytes + model.cacheBytes): String? = when {
     // Rezerva na nahrávky.
-    freeBytes < neededBytes + 300_000_000 -> "V telefonu je málo místa (volných ${sizeLabel(freeBytes)})"
+    freeBytes < neededBytes + 300_000_000 -> tr("V telefonu je málo místa (volných {0})", sizeLabel(freeBytes))
     // Systém a ostatní aplikace potřebují aspoň stejně tolik.
-    ramBytes in 1 until model.ramBytes * 3 -> "Telefon má na tento model málo paměti"
+    ramBytes in 1 until model.ramBytes * 3 -> tr("Telefon má na tento model málo paměti")
     else -> null
 }
 
 /** Stav stahování do jednoho řádku. */
 fun downloadLine(state: DownloadState): String = when {
     state.error != null -> state.error
-    state.running -> "Stahuje se, ${state.percent} %"
-    state.done > 0 -> "Čeká na Wi-Fi, staženo ${state.percent} %"
-    else -> "Čeká na Wi-Fi"
+    state.running -> tr("Stahuje se, {0} %", state.percent)
+    state.done > 0 -> tr("Čeká na Wi-Fi, staženo {0} %", state.percent)
+    else -> tr("Čeká na Wi-Fi")
 }
 
 /** Co smazání modelu znamená; [chosen] = přepisuje se právě jím. */
 fun deleteModelText(model: LocalModel, chosen: Boolean): String =
-    (if (chosen) (if (model.family == ModelFamily.GEMMA) "Shrnutí" else "Přepis") + " v telefonu bez něj nepůjde. " else "") + "Pro další použití ho budete muset znovu stáhnout (${sizeLabel(model.bytes)})."
+    (if (!chosen) "" else if (model.family == ModelFamily.GEMMA) tr("Shrnutí v telefonu bez něj nepůjde. ") else tr("Přepis v telefonu bez něj nepůjde. ")) + tr("Pro další použití ho budete muset znovu stáhnout ({0}).", sizeLabel(model.bytes))
 
 /** Výběr a stažení modelu pro přepis nebo shrnutí přímo v telefonu. */
 @Composable
@@ -88,16 +89,17 @@ fun ModelsPage(container: AppContainer, forSummary: Boolean = false, onBack: () 
     val free = remember(downloads, deletions) { store.freeBytes() }
     val ram = remember { context.totalRam() }
     val partial = remember(downloads, deletions) { models.associate { it.id to store.downloadedBytes(it) } }
-    FormPage(if (forSummary) "Shrnutí v telefonu" else "Přepis v telefonu", onBack) {
+    FormPage(if (forSummary) tr("Shrnutí v telefonu") else tr("Přepis v telefonu"), onBack) {
         if (forSummary) Explanation(
-            "Model se stáhne jednou a pak shrnuje zdarma a bez internetu. ${inPhoneSummaryPrivacy(backup)} Shrnutí je slabší než od Azure: " +
-                "může vynechat úkol nebo zaměnit údaje. Částky a termíny si ověřte v nahrávce.",
+            tr("Model se stáhne jednou a pak shrnuje zdarma a bez internetu. {0} Shrnutí je slabší než od Azure: " +
+                "může vynechat úkol nebo zaměnit údaje. Částky a termíny si ověřte v nahrávce.", inPhoneSummaryPrivacy(backup)),
         ) else Explanation(
-            "Model se stáhne jednou a pak přepisuje zdarma a bez internetu. ${inPhonePrivacy(settings, backup)} " +
-                "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech." +
-                if (settings.canSummarize(store::isReady)) "" else " Shrnutí a úkoly připraví Azure, OpenAI nebo další model v telefonu.",
+            tr("Model se stáhne jednou a pak přepisuje zdarma a bez internetu. {0} " +
+                "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech.", inPhonePrivacy(settings, backup)) +
+                if (settings.canSummarize(store::isReady)) "" else tr(" Shrnutí a úkoly připraví Azure, OpenAI nebo další model v telefonu."),
         )
-        Explanation("Stahuje se jen přes Wi-Fi. ${if (forSummary) "Shrnutí" else "Přepis"} hovoru trvá několik minut a víc vybíjí baterii.", Modifier.padding(top = 8.dp))
+        Explanation(if (forSummary) tr("Stahuje se jen přes Wi-Fi. Shrnutí hovoru trvá několik minut a víc vybíjí baterii.")
+            else tr("Stahuje se jen přes Wi-Fi. Přepis hovoru trvá několik minut a víc vybíjí baterii."), Modifier.padding(top = 8.dp))
         Column(Modifier.selectableGroup().padding(top = 8.dp)) {
             models.forEachIndexed { i, model ->
                 val selected = if (forSummary) settings.summarizesInPhone && settings.summaryModel == model.id
@@ -107,7 +109,7 @@ fun ModelsPage(container: AppContainer, forSummary: Boolean = false, onBack: () 
                     download = downloads[model.id] ?: partial.getValue(model.id).takeIf { it > 0 && model.id !in ready }
                         ?.let {
                             val total = store.totalBytes(model)
-                            val text = if (store.lacksRuntime(model.id)) "Chybí knihovna pro spuštění (${sizeLabel(total - it)})" else "Stahování přerušeno, staženo ${it * 100 / total} %"
+                            val text = if (store.lacksRuntime(model.id)) tr("Chybí knihovna pro spuštění ({0})", sizeLabel(total - it)) else tr("Stahování přerušeno, staženo {0} %", it * 100 / total)
                             DownloadState(false, it, total, text)
                         },
                     problem = modelProblem(model, free, ram, (store.diskBytes(model) - partial.getValue(model.id)).coerceAtLeast(0)),
@@ -127,7 +129,7 @@ fun ModelsPage(container: AppContainer, forSummary: Boolean = false, onBack: () 
         }
     }
     deleting?.let { model ->
-        ConfirmDialog("Smazat model?", deleteModelText(model, model.id == if (forSummary) settings.summaryModel else settings.localModel), "Smazat", onDismiss = { deleting = null }) {
+        ConfirmDialog(tr("Smazat model?"), deleteModelText(model, model.id == if (forSummary) settings.summaryModel else settings.localModel), tr("Smazat"), onDismiss = { deleting = null }) {
             container.modelDownloads.delete(model)
             deletions++
         }
@@ -144,19 +146,19 @@ private fun ModelRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, onClick = null, enabled = ready)
         Text(model.name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
-        if (recommended) Badge("Doporučený")
+        if (recommended) Badge(tr("Doporučený"))
     }
     Text(model.note, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
     Text(
-        sizeLabel(model.bytes) + (if (model.cacheBytes > 0) ", po prvním použití ${sizeLabel(model.bytes + model.cacheBytes)}" else "") + " · licence ${model.license}", Modifier.padding(top = 2.dp),
+        sizeLabel(model.bytes) + (if (model.cacheBytes > 0) tr(", po prvním použití {0}", sizeLabel(model.bytes + model.cacheBytes)) else "") + tr(" · licence {0}", model.license), Modifier.padding(top = 2.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val active = download != null && download.error == null
     if (active) LinearProgressIndicator({ download!!.percent / 100f }, Modifier.fillMaxWidth().padding(top = 10.dp))
     FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         val line = when {
-            ready && selected -> "Používá se"
-            ready -> "Staženo, zatím se nepoužívá"
+            ready && selected -> tr("Používá se")
+            ready -> tr("Staženo, zatím se nepoužívá")
             download != null -> downloadLine(download)
             else -> problem
         }
@@ -167,15 +169,15 @@ private fun ModelRow(
         )
         when {
             ready -> {
-                if (!selected) ActionText("Používat", onClick = onSelect)
-                ActionText("Smazat", onClick = onDelete)
+                if (!selected) ActionText(tr("Používat"), onClick = onSelect)
+                ActionText(tr("Smazat"), onClick = onDelete)
             }
-            active -> ActionText("Zrušit", onClick = onCancel)
+            active -> ActionText(tr("Zrušit"), onClick = onCancel)
             problem == null -> ActionText(
                 when {
-                    download?.error == null -> "Stáhnout"
-                    download.done > 0 -> "Pokračovat"
-                    else -> "Zkusit znovu"
+                    download?.error == null -> tr("Stáhnout")
+                    download.done > 0 -> tr("Pokračovat")
+                    else -> tr("Zkusit znovu")
                 },
                 onClick = onDownload,
             )

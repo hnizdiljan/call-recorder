@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.SecretCipher
 import cz.hnizdil.callrecorder.ui.safeErrorDetail
 import java.io.File
@@ -105,10 +106,10 @@ sealed interface DirectState {
 /** Spouštění po restartu; [NEEDS_RESTART] = chybí právo, dá ho až nově spuštěný pomocník. */
 enum class AutoStart { OFF, ON, NEEDS_RESTART }
 
-private class NeedsUsbDebugging : IOException("Zapněte v telefonu Ladění přes USB, jinak se přímý záznam hned ukončí.")
+private class NeedsUsbDebugging : IOException(tr("Zapněte v telefonu Ladění přes USB, jinak se přímý záznam hned ukončí."))
 
 /** Bez Wi-Fi ladění neposlouchá, ani když jeho přepínač svítí. */
-private class NoWifi : IOException("Telefon není připojený k Wi-Fi. Přímý záznam se spouští přes bezdrátové ladění a to bez Wi-Fi nefunguje.")
+private class NoWifi : IOException(tr("Telefon není připojený k Wi-Fi. Přímý záznam se spouští přes bezdrátové ladění a to bez Wi-Fi nefunguje."))
 
 interface DirectNotifier {
     fun askForCode()
@@ -177,13 +178,13 @@ class DirectSetup(
 
     fun beginPairing() = launch {
         mutableState.value = DirectState.WaitingForCode
-        debugging.pairingPort(OPENING_WAIT_MS) ?: throw IOException("Okno s kódem se v nastavení telefonu neobjevilo")
+        debugging.pairingPort(OPENING_WAIT_MS) ?: throw IOException(tr("Okno s kódem se v nastavení telefonu neobjevilo"))
         mutableState.value = DirectState.EnterCode
         notifier.askForCode()
         // Číselnice je nad všemi aplikacemi, po opuštěném párování tam nesmí zůstat.
         delay(codeWaitMs)
         notifier.clearDirect()
-        throw IOException("Kód jste nezadali, začněte znovu")
+        throw IOException(tr("Kód jste nezadali, začněte znovu"))
     }
 
     /** Kód z upozornění; po spárování pomocníka rovnou spustí. */
@@ -191,7 +192,7 @@ class DirectSetup(
         val digits = code.filter(Char::isDigit)
         mutableState.value = DirectState.Starting
         // Port se hledá znovu: okno s kódem mohl uživatel mezitím zavřít a otevřít.
-        val port = debugging.pairingPort(OPEN_WAIT_MS) ?: throw IOException("Okno s kódem už není otevřené, začněte znovu")
+        val port = debugging.pairingPort(OPEN_WAIT_MS) ?: throw IOException(tr("Okno s kódem už není otevřené, začněte znovu"))
         debugging.pair(port, digits)
         startHelper()
     }
@@ -331,7 +332,7 @@ class DirectSetup(
 
     /** Spustí příkaz přes ladění a zapamatuje si, že tady to jde. */
     private suspend fun connect(command: String, input: ByteArray? = null, until: (String) -> Boolean = { false }): String {
-        val port = debugging.connectionPort() ?: throw if (switch.network() == null) NoWifi() else IOException("Bezdrátové ladění není zapnuté")
+        val port = debugging.connectionPort() ?: throw if (switch.network() == null) NoWifi() else IOException(tr("Bezdrátové ladění není zapnuté"))
         return debugging.shell(port, command, input, until).also { auto.connected(switch.network()) }
     }
 
@@ -370,9 +371,9 @@ class DirectSetup(
         val command = "trap '' HUP; CLASSPATH='${apkPath()}' exec app_process /system/bin " +
             "--nice-name=${DirectHelper.PROCESS} ${DirectHelper::class.java.name} 2>/dev/null"
         val output = connect(command, (key.toHexString() + "\n").toByteArray()) { READY.containsMatchIn(it) }
-        val helperPort = READY.find(output)?.groupValues?.get(1)?.toIntOrNull() ?: throw IOException("Pomocník se v telefonu nespustil")
+        val helperPort = READY.find(output)?.groupValues?.get(1)?.toIntOrNull() ?: throw IOException(tr("Pomocník se v telefonu nespustil"))
         val endpoint = DirectEndpoint(helperPort, key)
-        if (!ping(endpoint)) throw IOException("Pomocník neodpovídá")
+        if (!ping(endpoint)) throw IOException(tr("Pomocník neodpovídá"))
         store.save(endpoint)
         askForPermission()
         mutableAutoStart.value = autoStartState()
@@ -382,8 +383,8 @@ class DirectSetup(
 
     private fun announce() = notifier.showDirectResult(
         true,
-        if (switch.usbOn != false) "Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit."
-        else "Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.",
+        if (switch.usbOn != false) tr("Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit.")
+        else tr("Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové."),
     )
 
     /**
@@ -415,9 +416,9 @@ class DirectSetup(
 
     private fun fail(e: Exception, alone: Boolean) {
         val message = when (e) {
-            is WrongPairingCode -> "Kód nesouhlasí. Otevřete okno s kódem znovu a opište nový."
-            is NotPaired -> "Telefon aplikaci nezná, spárujte ji znovu."
-            is java.net.ConnectException -> "Ladění neodpovídá. Nechte okno s kódem otevřené, dokud kód neodešlete."
+            is WrongPairingCode -> tr("Kód nesouhlasí. Otevřete okno s kódem znovu a opište nový.")
+            is NotPaired -> tr("Telefon aplikaci nezná, spárujte ji znovu.")
+            is java.net.ConnectException -> tr("Ladění neodpovídá. Nechte okno s kódem otevřené, dokud kód neodešlete.")
             else -> safeErrorDetail(e)
         }
         val needsPairing = e is WrongPairingCode || e is NotPaired

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import cz.hnizdil.callrecorder.i18n.tr
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -22,6 +23,8 @@ data class BackupSettings(
     val account: String = "",
     /** Jméno složky, do které uživatel zálohu umístil; prázdné = přímo na Disku. */
     val folder: String = "",
+    /** Jak se složka zálohy na Disku opravdu jmenuje; založila se v tehdejším jazyku aplikace. Prázdné = ještě se neví. */
+    val ownFolder: String = "",
     val wifiOnly: Boolean = true,
     /** Vedle nahrávky uložit i textový soubor s přepisem a shrnutím. */
     val includeText: Boolean = true,
@@ -40,7 +43,7 @@ data class BackupSettings(
     val oneDrive: Boolean = false,
     val encryptedRefresh: String = "",
 ) {
-    val service get() = if (oneDrive) "OneDrive" else "Google Disk"
+    val service get() = if (oneDrive) "OneDrive" else tr("Google Disk")
 }
 
 /** Nejdřív se vrátí hovory s přepisy, pak se k nim stahují nahrávky. */
@@ -68,6 +71,7 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
             prefs[ONE_DRIVE] = next.oneDrive
             if (next.encryptedRefresh.isEmpty()) prefs.remove(REFRESH) else prefs[REFRESH] = next.encryptedRefresh
             prefs[FOLDER] = next.folder
+            prefs[OWN_FOLDER] = next.ownFolder
             prefs[WIFI_ONLY] = next.wifiOnly
             prefs[INCLUDE_TEXT] = next.includeText
             prefs[NEEDS_SIGN_IN] = next.needsSignIn
@@ -88,6 +92,7 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
             encryptedRefresh = this[REFRESH].orEmpty(),
             account = this[ACCOUNT] ?: defaults.account,
             folder = this[FOLDER] ?: defaults.folder,
+            ownFolder = this[OWN_FOLDER] ?: defaults.ownFolder,
             wifiOnly = this[WIFI_ONLY] ?: defaults.wifiOnly,
             includeText = this[INCLUDE_TEXT] ?: defaults.includeText,
             problem = this[PROBLEM],
@@ -106,6 +111,7 @@ class DataStoreBackupSettingsStore(context: Context, name: String = "backup") : 
         val REFRESH = stringPreferencesKey("ms_refresh")
         val ACCOUNT = stringPreferencesKey("account")
         val FOLDER = stringPreferencesKey("folder")
+        val OWN_FOLDER = stringPreferencesKey("own_folder")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val INCLUDE_TEXT = booleanPreferencesKey("include_text")
         val PROBLEM = stringPreferencesKey("problem")

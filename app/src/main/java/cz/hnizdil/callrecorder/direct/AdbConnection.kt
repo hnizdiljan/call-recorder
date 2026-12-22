@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
@@ -10,7 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Telefon náš klíč nezná (nebo už zapomněl), je potřeba nové párování. */
-class NotPaired : IOException("Telefon aplikaci nezná, spárujte ji znovu")
+class NotPaired : IOException(tr("Telefon aplikaci nezná, spárujte ji znovu"))
 
 /** Nejmenší klient adb: po TLS spustí v telefonu jeden příkaz a vrátí jeho výstup. */
 class AdbConnection private constructor(private var input: InputStream, private var output: OutputStream) : Closeable {
@@ -35,7 +36,7 @@ class AdbConnection private constructor(private var input: InputStream, private 
                 CLOSE -> return out.toString()
                 // První OKAY potvrzuje otevření a nese číslo proudu v telefonu; teprve pak jde psát.
                 OKAY -> pending?.let { send(WRITE, LOCAL_ID, message.arg0, it); pending = null }
-                else -> throw IOException("Nečekaná odpověď ladění")
+                else -> throw IOException(tr("Nečekaná odpověď ladění"))
             }
         }
     }
@@ -54,7 +55,7 @@ class AdbConnection private constructor(private var input: InputStream, private 
         val header = ByteBuffer.wrap(ByteArray(HEADER).also(from::readFully)).order(ByteOrder.LITTLE_ENDIAN)
         val (command, arg0, arg1, size) = List(4) { header.getInt() }
         header.getInt()
-        if (header.getInt() != command.inv() || size !in 0..MAX_DATA) throw IOException("Nečitelná odpověď ladění")
+        if (header.getInt() != command.inv() || size !in 0..MAX_DATA) throw IOException(tr("Nečitelná odpověď ladění"))
         return Message(command, arg0, arg1, ByteArray(size).also(from::readFully))
     }
 
@@ -75,7 +76,7 @@ class AdbConnection private constructor(private var input: InputStream, private 
         fun open(input: InputStream, output: OutputStream, startTls: () -> Pair<InputStream, OutputStream>): AdbConnection {
             val adb = AdbConnection(input, output)
             adb.send(CONNECT, VERSION, MAX_DATA, "host::\u0000".toByteArray())
-            if (adb.receive().command != START_TLS) throw IOException("Ladění nenabízí bezpečné spojení")
+            if (adb.receive().command != START_TLS) throw IOException(tr("Ladění nenabízí bezpečné spojení"))
             adb.send(START_TLS, TLS_VERSION, 0)
             startTls().let { (i, o) -> adb.input = i; adb.output = o }
             // Neznámý klíč adb odmítne až po navázání TLS zavřením spojení.

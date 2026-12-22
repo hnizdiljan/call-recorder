@@ -7,6 +7,7 @@ import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.withAlsoCalled
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SettingsStore
@@ -100,8 +101,8 @@ class CallSessionController(
         notifier.hideRecording()
         // Řádek zůstal RECORDING/FINALIZING – finalizace zachrání, co se nahrálo.
         if (id != null) runCatching { finalizer.enqueue(id) }
-        if (id != null) notifier.showFailure("Nahrávání se přerušilo. Co se stihlo nahrát, najdete v seznamu hovorů.", saved = true)
-        else notifier.showFailure("Nahrávání se nepodařilo spustit (${e.javaClass.simpleName})")
+        if (id != null) notifier.showFailure(tr("Nahrávání se přerušilo. Co se stihlo nahrát, najdete v seznamu hovorů."), saved = true)
+        else notifier.showFailure(tr("Nahrávání se nepodařilo spustit ({0})", e.javaClass.simpleName))
     }
 
     /**
@@ -191,7 +192,7 @@ class CallSessionController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val message = (e as? CaptureException)?.message ?: "Nahrávání se nepodařilo spustit (${e.javaClass.simpleName})"
+            val message = (e as? CaptureException)?.message ?: tr("Nahrávání se nepodařilo spustit ({0})", e.javaClass.simpleName)
             wav.delete()
             dao.update((dao.getById(id) ?: row.copy(id = id)).copy(wavPath = null, status = CallStatus.FAILED, errorMessage = message))
             notifier.hideRecording()
@@ -238,7 +239,7 @@ class CallSessionController(
         val result = capture.stop()
         runCatching { inCallAudio.stop() }
         val endedAt = clock()
-        val interruption = result.error?.let { "Nahrávání se přerušilo: $it" }
+        val interruption = result.error?.let { tr("Nahrávání se přerušilo: {0}", it) }
         suspend fun save() = dao.getById(id)?.let {
             dao.update(
                 it.copy(

@@ -118,7 +118,7 @@ class AppContainer(val context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + logErrors)
 
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").addMigrations(AppDatabase.MIGRATION_9_10).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME).addMigrations(AppDatabase.MIGRATION_9_10).build()
     }
     val callDao: CallDao get() = database.callDao()
     val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings"), aiProgress(context)) }

@@ -14,7 +14,7 @@ data class NodeSnapshot(
 object DialerSpeakerClicker {
     const val DIALER_PACKAGE = "com.google.android.dialer"
 
-    private val LABELS = listOf("reproduktor", "speaker", "hlasity odposlech")
+    private val LABELS = listOf("reproduktor", "speaker", "hlasity odposlech", "głosnik", "głosnomowiacy")
     private val DIACRITICS = Regex("\\p{Mn}+")
 
     /** Index uzlu, na který klepnout; null, když tlačítko chybí nebo je odposlech už zapnutý. */

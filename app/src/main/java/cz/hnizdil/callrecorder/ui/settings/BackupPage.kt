@@ -26,10 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -47,6 +47,8 @@ import cz.hnizdil.callrecorder.backup.RestoreProcessor
 import cz.hnizdil.callrecorder.backup.SignIn
 import cz.hnizdil.callrecorder.data.BackupCounts
 import cz.hnizdil.callrecorder.data.BackupDao
+import cz.hnizdil.callrecorder.i18n.counted
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -58,7 +60,6 @@ import cz.hnizdil.callrecorder.ui.components.Panel
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
 import cz.hnizdil.callrecorder.ui.components.SettingRow
 import cz.hnizdil.callrecorder.ui.components.SwitchRow
-import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.tasks.rememberToday
 import kotlinx.coroutines.CancellationException
@@ -66,10 +67,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -170,7 +171,7 @@ class BackupViewModel(
     fun stopRestoring() = attempt(exclusive = false) { restore.stop() }
 
     private suspend fun moveTo(result: SignIn.Granted) =
-        processor.chooseFolder(result.token, result.pickedId ?: throw ServiceException.Rejected("Složka se nevybrala, záloha zůstává, kde byla"))
+        processor.chooseFolder(result.token, result.pickedId ?: throw ServiceException.Rejected(tr("Složka se nevybrala, záloha zůstává, kde byla")))
 
     fun setEnabled(on: Boolean) = attempt(exclusive = false) { processor.setEnabled(on) }
     fun setWifiOnly(on: Boolean) = attempt(exclusive = false) {
@@ -204,7 +205,7 @@ class BackupViewModel(
                 if (e is ServiceException.SignedOut) store.update { it.copy(needsSignIn = true, problem = e.message) }
                 error.value = e.message
             } catch (e: Exception) {
-                error.value = "Nepodařilo se to (${e.javaClass.simpleName})"
+                error.value = tr("Nepodařilo se to ({0})", e.javaClass.simpleName)
             } finally {
                 if (exclusive) busy.value = false
             }
@@ -234,26 +235,26 @@ fun BackupPage(viewModel: BackupViewModel, onLeaving: () -> Unit, onBack: () -> 
             onDismissRequest = { viewModel.cancelLogin() },
             // Klepnutí vedle okna po návratu z prohlížeče by zahodilo už potvrzený kód.
             properties = DialogProperties(dismissOnClickOutside = false),
-            title = { Text("Osobní účet Microsoft") },
+            title = { Text(tr("Osobní účet Microsoft")) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Na ${it.url} zadejte tento kód. Nikomu ho nesdělujte. Po potvrzení se vraťte sem.")
-                if (noBrowser) Text("Prohlížeč nelze otevřít. Zadejte adresu a kód na jiném zařízení.")
+                Text(tr("Na {0} zadejte tento kód. Nikomu ho nesdělujte. Po potvrzení se vraťte sem.", it.url))
+                if (noBrowser) Text(tr("Prohlížeč nelze otevřít. Zadejte adresu a kód na jiném zařízení."))
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(it.code, style = MaterialTheme.typography.headlineMedium)
                 }
             } },
-            confirmButton = { TextButton({ onLeaving(); noBrowser = runCatching { uri.openUri(it.url) }.isFailure }) { Text("Otevřít Microsoft") } },
-            dismissButton = { TextButton({ viewModel.cancelLogin() }) { Text("Zrušit") } },
+            confirmButton = { TextButton({ onLeaving(); noBrowser = runCatching { uri.openUri(it.url) }.isFailure }) { Text(tr("Otevřít Microsoft")) } },
+            dismissButton = { TextButton({ viewModel.cancelLogin() }) { Text(tr("Zrušit")) } },
         )
     }
     val connected = settings.account.isNotEmpty()
-    FormPage("Záloha", onBack) {
+    FormPage(tr("Záloha"), onBack) {
         if (connected && (settings.enabled || settings.needsSignIn)) Problem(settings, counts?.failed ?: 0, viewModel)
         Panel(selected = connected && settings.enabled) {
             if (connected) Drive(settings, counts, busy, viewModel) else NotConnected(busy, connecting = busy && !connectingMicrosoft, viewModel::connect)
         }
         error?.let { CheckResult(CheckState(false, it), Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
-        if (nothingMissing) CheckResult(CheckState(true, "V telefonu je všechno, co je v záloze"), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
+        if (nothingMissing) CheckResult(CheckState(true, tr("V telefonu je všechno, co je v záloze")), Modifier.padding(horizontal = EDGE, vertical = 8.dp))
         if (connected) {
             settings.restoreProblem?.let { CheckResult(CheckState(false, it), Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
             Restore(settings, busy, viewModel)
@@ -265,24 +266,24 @@ fun BackupPage(viewModel: BackupViewModel, onLeaving: () -> Unit, onBack: () -> 
                 Text("OneDrive", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
             }
             Quiet(
-                "Osobní účet Microsoft. Přístup jen do složky aplikace. Po připojení můžete obnovit hovory nebo zapnout zálohu.",
+                tr("Osobní účet Microsoft. Přístup jen do složky aplikace. Po připojení můžete obnovit hovory nebo zapnout zálohu."),
                 Modifier.padding(top = 6.dp, bottom = 12.dp),
             )
-            Button({ viewModel.connectMicrosoft() }, enabled = !busy) { Text(if (connectingMicrosoft) "Chvilku" else "Připojit OneDrive") }
+            Button({ viewModel.connectMicrosoft() }, enabled = !busy) { Text(if (connectingMicrosoft) tr("Chvilku") else tr("Připojit OneDrive")) }
         }
         ComingSoon("iCloud", AppIcons.Apple)
         if (!connected) return@FormPage
-        SwitchRow("Jen přes Wi-Fi", "Jen neměřené připojení. Hodina hovoru má asi 22 MB", settings.wifiOnly, viewModel::setWifiOnly)
-        SwitchRow("Přidat přepis, shrnutí a úkoly", "Textový soubor vedle nahrávky. Bez něj se při obnově vrátí jen nahrávky.", settings.includeText, viewModel::setIncludeText)
-        Explanation("Pro změnu cíle odpojte účet. Smazání hovoru v telefonu zálohu nesmaže. Aplikace soubory v cloudu nešifruje, otevře je každý, kdo má přístup k vašemu účtu.", Modifier.padding(top = 12.dp))
-        TextButton({ disconnecting = true }, Modifier.padding(horizontal = 8.dp), enabled = !busy) { Text("Odpojit účet") }
+        SwitchRow(tr("Jen přes Wi-Fi"), tr("Jen neměřené připojení. Hodina hovoru má asi 22 MB"), settings.wifiOnly, viewModel::setWifiOnly)
+        SwitchRow(tr("Přidat přepis, shrnutí a úkoly"), tr("Textový soubor vedle nahrávky. Bez něj se při obnově vrátí jen nahrávky."), settings.includeText, viewModel::setIncludeText)
+        Explanation(tr("Pro změnu cíle odpojte účet. Smazání hovoru v telefonu zálohu nesmaže. Aplikace soubory v cloudu nešifruje, otevře je každý, kdo má přístup k vašemu účtu."), Modifier.padding(top = 12.dp))
+        TextButton({ disconnecting = true }, Modifier.padding(horizontal = 8.dp), enabled = !busy) { Text(tr("Odpojit účet")) }
     }
     if (disconnecting) ConfirmDialog(
-        "Odpojit účet?", "Hovory se přestanou zálohovat, soubory v cloudu zůstanou. Po novém připojení účtu zálohu znovu zapněte.", "Odpojit",
+        tr("Odpojit účet?"), tr("Hovory se přestanou zálohovat, soubory v cloudu zůstanou. Po novém připojení účtu zálohu znovu zapněte."), tr("Odpojit"),
         onDismiss = { disconnecting = false },
     ) { viewModel.disconnect() }
     if (offerBackup && missing == null && !busy) ConfirmDialog(
-        "Zapnout zálohu?", "Na ${settings.service} se uloží nové i starší hovory kromě soukromých. Zapnout ji můžete i později přepínačem.", "Zapnout",
+        tr("Zapnout zálohu?"), tr("Na {0} se uloží nové i starší hovory kromě soukromých. Zapnout ji můžete i později přepínačem.", settings.service), tr("Zapnout"),
         onDismiss = { viewModel.offerBackup.value = false }, danger = false,
     ) { viewModel.setEnabled(true) }
     missing?.let { RestoreDialog(it, settings.wifiOnly, onConfirm = { viewModel.restoreMissing() }, onDismiss = { viewModel.missing.value = null }) }
@@ -291,37 +292,37 @@ fun BackupPage(viewModel: BackupViewModel, onLeaving: () -> Unit, onBack: () -> 
 @Composable
 private fun Restore(settings: BackupSettings, busy: Boolean, viewModel: BackupViewModel) = if (settings.restore == null) {
     val checking by viewModel.checking.collectAsStateWithLifecycle()
-    SettingRow("Obnovit hovory ze zálohy", if (checking) "Zjišťuji, co v telefonu chybí…" else "Doplní do telefonu, co v něm chybí", onClick = { if (!busy) viewModel.checkMissing() })
+    SettingRow(tr("Obnovit hovory ze zálohy"), if (checking) tr("Zjišťuji, co v telefonu chybí…") else tr("Doplní do telefonu, co v něm chybí"), onClick = { if (!busy) viewModel.checkMissing() })
 } else {
     SettingRow(
-        "Obnovuji hovory ze zálohy", restoreLeftText(settings.restoreLeft) + if (settings.wifiOnly) ", stahuje se jen přes Wi-Fi" else "",
-        trailing = { ActionText("Zastavit") { viewModel.stopRestoring() } },
+        tr("Obnovuji hovory ze zálohy"), restoreLeftText(settings.restoreLeft) + if (settings.wifiOnly) tr(", stahuje se jen přes Wi-Fi") else "",
+        trailing = { ActionText(tr("Zastavit")) { viewModel.stopRestoring() } },
     )
 }
 
-fun restoreLeftText(left: Int): String = (if (left in 2..4) "Zbývají " else "Zbývá ") + counted(left, "hovor", "hovory", "hovorů")
+fun restoreLeftText(left: Int): String = (if (left in 2..4) tr("Zbývají ") else tr("Zbývá ")) + counted(left, "hovor", "hovory", "hovorů")
 
 @Composable
 private fun RestoreDialog(missing: Missing, wifiOnly: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Obnovit hovory ze zálohy?") },
-    text = { Text(restoreText(missing) + if (wifiOnly) " Stahuje se jen přes Wi-Fi." else "", Modifier.verticalScroll(rememberScrollState())) },
-    confirmButton = { TextButton(onConfirm) { Text("Obnovit") } },
-    dismissButton = { TextButton(onDismiss) { Text("Zrušit") } },
+    title = { Text(tr("Obnovit hovory ze zálohy?")) },
+    text = { Text(restoreText(missing) + if (wifiOnly) tr(" Stahuje se jen přes Wi-Fi.") else "", Modifier.verticalScroll(rememberScrollState())) },
+    confirmButton = { TextButton(onConfirm) { Text(tr("Obnovit")) } },
+    dismissButton = { TextButton(onDismiss) { Text(tr("Zrušit")) } },
 )
 
 fun restoreText(missing: Missing): String = listOfNotNull(
-    ("V záloze ${if (missing.calls in 2..4) "jsou" else "je"} navíc ${counted(missing.calls, "hovor", "hovory", "hovorů")}. " +
-        "Vrátí se i ty, které jste v telefonu smazali.").takeIf { missing.calls > 0 },
-    "Nahrávka v telefonu chybí u ${if (missing.recordings == 1) "1 hovoru" else "${missing.recordings} hovorů"}, stáhne se znovu.".takeIf { missing.recordings > 0 },
-    "Soukromé kontakty v záloze nejsou, v novém telefonu je nejdřív nastavte v Nastavení, Soukromí.".takeIf { missing.calls > 0 },
+    (tr("V záloze {0} navíc {1}. " +
+        "Vrátí se i ty, které jste v telefonu smazali.", if (missing.calls in 2..4) tr("jsou") else tr("je"), counted(missing.calls, "hovor", "hovory", "hovorů"))).takeIf { missing.calls > 0 },
+    tr("Nahrávka v telefonu chybí u {0}, stáhne se znovu.", if (missing.recordings == 1) tr("1 hovoru") else tr("{0} hovorů", missing.recordings)).takeIf { missing.recordings > 0 },
+    tr("Soukromé kontakty v záloze nejsou, v novém telefonu je nejdřív nastavte v Nastavení, Soukromí.").takeIf { missing.calls > 0 },
 ).joinToString(" ")
 
 @Composable
 private fun Problem(settings: BackupSettings, failed: Int, viewModel: BackupViewModel) = when {
-    settings.needsSignIn -> ProblemCard(settings.problem.orEmpty(), "Přihlásit", onClick = { if (settings.oneDrive) viewModel.connectMicrosoft() else viewModel.connect() })
-    settings.problem != null -> ProblemCard(settings.problem, "Zkusit znovu", onClick = { viewModel.retry() })
-    failed > 0 -> ProblemCard("Některé hovory se nezálohovaly", "Zkusit znovu", onClick = { viewModel.retry() })
+    settings.needsSignIn -> ProblemCard(settings.problem.orEmpty(), tr("Přihlásit"), onClick = { if (settings.oneDrive) viewModel.connectMicrosoft() else viewModel.connect() })
+    settings.problem != null -> ProblemCard(settings.problem, tr("Zkusit znovu"), onClick = { viewModel.retry() })
+    failed > 0 -> ProblemCard(tr("Některé hovory se nezálohovaly"), tr("Zkusit znovu"), onClick = { viewModel.retry() })
     else -> {}
 }
 
@@ -329,14 +330,14 @@ private fun Problem(settings: BackupSettings, failed: Int, viewModel: BackupView
 private fun NotConnected(busy: Boolean, connecting: Boolean, onConnect: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(AppIcons.Drive, null)
-        Text("Google Disk", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+        Text(tr("Google Disk"), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
     }
     Quiet(
-        "Po zapnutí zálohy se nahrávky uloží do složky ${BackupProcessor.FOLDER_NAME}. Jinou složku můžete vybrat po připojení. " +
-            "Aplikace na Disku uvidí jen to, co sama vytvořila nebo co jí vyberete.",
+        tr("Po zapnutí zálohy se nahrávky uloží do složky {0}. Jinou složku můžete vybrat po připojení. " +
+            "Aplikace na Disku uvidí jen to, co sama vytvořila nebo co jí vyberete.", BackupProcessor.FOLDER_NAME),
         Modifier.padding(top = 6.dp, bottom = 12.dp),
     )
-    Button(onConnect, enabled = !busy) { Text(if (connecting) "Chvilku" else "Připojit Google Disk") }
+    Button(onConnect, enabled = !busy) { Text(if (connecting) tr("Chvilku") else tr("Připojit Google Disk")) }
 }
 
 @Composable
@@ -348,24 +349,24 @@ private fun Drive(settings: BackupSettings, counts: BackupCounts?, busy: Boolean
         Icon(if (settings.oneDrive) AppIcons.Cloud else AppIcons.Drive, null)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(settings.service, style = MaterialTheme.typography.titleMedium)
-            Quiet(if (settings.oneDrive) "ID disku · ${settings.account}" else settings.account)
+            Quiet(if (settings.oneDrive) tr("ID disku · {0}", settings.account) else settings.account)
         }
         Switch(settings.enabled, onCheckedChange = null)
     }
     if (!settings.enabled) {
-        Quiet("Záloha je vypnutá. Zapnutím odešlete i starší hovory kromě soukromých.", Modifier.padding(top = 8.dp))
+        Quiet(tr("Záloha je vypnutá. Zapnutím odešlete i starší hovory kromě soukromých."), Modifier.padding(top = 8.dp))
         return
     }
-    if (settings.oneDrive) Quiet("OneDrive · složka aplikace") else Row(verticalAlignment = Alignment.CenterVertically) {
-        Quiet("Složka " + listOf(settings.folder, BackupProcessor.FOLDER_NAME).filter { it.isNotEmpty() }.joinToString(" / "), Modifier.weight(1f))
-        ActionText(if (busy) "Chvilku" else "Změnit", Modifier.padding(start = 12.dp), enabled = !busy) { viewModel.chooseFolder() }
+    if (settings.oneDrive) Quiet(tr("OneDrive · složka aplikace")) else Row(verticalAlignment = Alignment.CenterVertically) {
+        Quiet(tr("Složka ") + listOf(settings.folder, settings.ownFolder.ifEmpty { BackupProcessor.FOLDER_NAME }).filter { it.isNotEmpty() }.joinToString(" / "), Modifier.weight(1f))
+        ActionText(if (busy) tr("Chvilku") else tr("Změnit"), Modifier.padding(start = 12.dp), enabled = !busy) { viewModel.chooseFolder() }
     }
     if (counts == null || counts.total == 0) return
     val today = rememberToday()
-    Quiet("${counts.done} z ${counts.total} hovorů zálohováno" + settings.lastBackupAt?.let { ", naposledy " + momentLabel(it, today) }.orEmpty())
+    Quiet(tr("{0} z {1} hovorů zálohováno", counts.done, counts.total) + settings.lastBackupAt?.let { tr(", naposledy ") + momentLabel(it, today) }.orEmpty())
     if (counts.done < counts.total) {
         LinearProgressIndicator({ counts.done.toFloat() / counts.total }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        if (counts.done + counts.failed < counts.total) Quiet("Zbytek se odešle s další zálohou" + if (settings.wifiOnly) ", jen přes Wi-Fi" else "")
+        if (counts.done + counts.failed < counts.total) Quiet(tr("Zbytek se odešle s další zálohou") + if (settings.wifiOnly) tr(", jen přes Wi-Fi") else "")
     }
 }
 
@@ -378,6 +379,6 @@ private fun ComingSoon(name: String, icon: ImageVector) = Panel {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null)
         Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
-        Quiet("Připravujeme")
+        Quiet(tr("Připravujeme"))
     }
 }

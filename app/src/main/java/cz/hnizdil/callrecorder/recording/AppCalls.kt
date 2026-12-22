@@ -42,6 +42,8 @@ object AppCalls {
         "hovor", "hovoru", "volání", "videohovor", "videohovoru", "hlasový", "video", "probíhá", "probíhající", "příchozí", "odchozí", "aktivní",
         "vyzvánění", "vyzvání", "připojování", "přes", "v", "call", "calling", "voice", "audio", "ongoing", "incoming", "outgoing", "active", "current",
         "in", "ringing", "connecting", "via", "on",
+        "połączenie", "połączenia", "rozmowa", "rozmowy", "głosowe", "głosowa", "wideo", "wideorozmowa", "przychodzące", "przychodząca", "wychodzące",
+        "wychodząca", "trwa", "trwające", "trwająca", "aktywne", "aktywna", "dzwoni", "dzwonienie", "łączenie", "przez", "z", "w",
     )
 
     fun isTelegramCall(app: String, id: Int?): Boolean = id == TELEGRAM_CALL && app in TELEGRAM

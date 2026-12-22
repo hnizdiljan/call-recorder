@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
@@ -64,17 +65,17 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
     val wasRejected = remember { saved.rejectedKey == Account.AZURE }
     val address = normalizeEndpoint(endpoint)
     val problem = when {
-        address == null -> "Zadejte adresu ve tvaru https://….cognitiveservices.azure.com"
-        key.isBlank() && saved.key.isEmpty() -> "Vyplňte klíč"
+        address == null -> tr("Zadejte adresu ve tvaru https://….cognitiveservices.azure.com")
+        key.isBlank() && saved.key.isEmpty() -> tr("Vyplňte klíč")
         keyProblem(key) != null -> keyProblem(key)
-        model.isBlank() -> "Vyplňte model pro shrnutí"
+        model.isBlank() -> tr("Vyplňte model pro shrnutí")
         else -> null
     }
     FormPage("Azure", onBack) {
-        Explanation("Přepisuje hovory a dělá z nich shrnutí a úkoly ve vašem vlastním účtu Azure.")
-        Field(endpoint, { endpoint = it }, "Adresa", "https://….cognitiveservices.azure.com", KeyboardType.Uri)
+        Explanation(tr("Přepisuje hovory a dělá z nich shrnutí a úkoly ve vašem vlastním účtu Azure."))
+        Field(endpoint, { endpoint = it }, tr("Adresa"), "https://….cognitiveservices.azure.com", KeyboardType.Uri)
         KeyField(key, { key = it }, saved.key.isNotEmpty())
-        Field(model, { model = it }, "Model pro shrnutí", "Jméno nasazení v Azure, obvykle gpt-6.2-sol.", KeyboardType.Ascii)
+        Field(model, { model = it }, tr("Model pro shrnutí"), tr("Jméno nasazení v Azure, obvykle gpt-6.2-sol."), KeyboardType.Ascii)
         SaveAndCheck(
             problem,
             save = {
@@ -83,21 +84,21 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
                 store.current()
             },
             check = { settings -> check(settings).also { if (it == null) store.accept(Account.AZURE) } },
-            success = "Připojení funguje, přepis i shrnutí odpovídají." + when {
+            success = tr("Připojení funguje, přepis i shrnutí odpovídají.") + when {
                 wasRejected -> RETRY_FAILED
-                saved.transcribesLocally || saved.transcriptService == TranscriptService.GEMINI -> " Azure teď můžete vybrat na předchozí stránce."
+                saved.transcribesLocally || saved.transcriptService == TranscriptService.GEMINI -> tr(" Azure teď můžete vybrat na předchozí stránce.")
                 else -> ""
             },
         )
         if (saved.isConfigured) TextButton({ disconnecting = true }, Modifier.padding(horizontal = 8.dp)) {
-            Text("Odpojit Azure", color = MaterialTheme.colorScheme.error)
+            Text(tr("Odpojit Azure"), color = MaterialTheme.colorScheme.error)
         }
     }
     if (disconnecting) ConfirmDialog(
-        "Odpojit Azure?",
-        "Přepis, shrnutí a otázky přes Azure přestanou fungovat" + (if (saved.activeService == TranscriptService.GEMINI) ", i přepis přes Gemini" else "") +
-            ". Adresa a klíč se z aplikace smažou, hotové přepisy zůstanou.",
-        "Odpojit", onDismiss = { disconnecting = false },
+        tr("Odpojit Azure?"),
+        tr("Přepis, shrnutí a otázky přes Azure přestanou fungovat") + (if (saved.activeService == TranscriptService.GEMINI) tr(", i přepis přes Gemini") else "") +
+            tr(". Adresa a klíč se z aplikace smažou, hotové přepisy zůstanou."),
+        tr("Odpojit"), onDismiss = { disconnecting = false },
     ) {
         disconnecting = false
         endpoint = ""
@@ -106,7 +107,7 @@ fun AzurePage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Strin
     }
 }
 
-private const val RETRY_FAILED = " Nepovedené hovory doplníte v Nastavení, Přepis a shrnutí."
+private val RETRY_FAILED: String get() = tr(" Nepovedené hovory doplníte v Nastavení, Přepis a shrnutí.")
 
 /** Služba klíč právě přijala. */
 private suspend fun AzureSettingsStore.accept(account: Account) = update { if (it.rejectedKey == account) it.copy(rejectedKey = null) else it }
@@ -120,10 +121,10 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
     var key by remember { mutableStateOf("") }
     val wasRejected = remember { saved.rejectedKey == Account.GEMINI }
     var removing by remember { mutableStateOf(false) }
-    val problem = if (key.isBlank() && saved.geminiKey.isEmpty()) "Vyplňte klíč" else keyProblem(key)
+    val problem = if (key.isBlank() && saved.geminiKey.isEmpty()) tr("Vyplňte klíč") else keyProblem(key)
     FormPage("Gemini", onBack) {
-        Explanation("Když Gemini vyberete pro přepis, dostane Google nahrávky hovorů kratších než 15 minut. Aplikace ho žádá, ať je neukládá.")
-        Explanation("Klíč vytvoříte v Google AI Studiu. Pro použití v EU má být u placeného projektu.")
+        Explanation(tr("Když Gemini vyberete pro přepis, dostane Google nahrávky hovorů kratších než 15 minut. Aplikace ho žádá, ať je neukládá."))
+        Explanation(tr("Klíč vytvoříte v Google AI Studiu. Pro použití v EU má být u placeného projektu."))
         KeyField(key, { key = it }, saved.geminiKey.isNotEmpty())
         SaveAndCheck(
             problem,
@@ -133,18 +134,18 @@ fun GeminiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
                 store.current()
             },
             check = { settings -> check(settings).also { if (it == null) store.accept(Account.GEMINI) } },
-            success = if (!saved.isConfigured) "Klíč funguje. Připojte ještě Azure, bez něj se hovory nepřepíšou."
-            else if (saved.activeService == TranscriptService.GEMINI) "Klíč funguje." + (if (wasRejected) RETRY_FAILED else "") else "Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.",
+            success = if (!saved.isConfigured) tr("Klíč funguje. Připojte ještě Azure, bez něj se hovory nepřepíšou.")
+            else if (saved.activeService == TranscriptService.GEMINI) tr("Klíč funguje.") + (if (wasRejected) RETRY_FAILED else "") else tr("Klíč funguje. Gemini teď můžete vybrat na předchozí stránce."),
         )
         if (saved.geminiKey.isNotEmpty()) TextButton({ removing = true }, Modifier.padding(horizontal = 8.dp)) {
-            Text("Odebrat klíč", color = MaterialTheme.colorScheme.error)
+            Text(tr("Odebrat klíč"), color = MaterialTheme.colorScheme.error)
         }
     }
     if (removing) ConfirmDialog(
-        "Odebrat klíč?",
-        (if (saved.activeService == TranscriptService.GEMINI) { if (saved.isConfigured) "Hovory pak bude přepisovat Azure" else "Hovory se pak nebudou přepisovat, dokud nepřipojíte Azure" } else "Gemini pak nepůjde vybrat pro přepis") +
-            "; klíč se z aplikace smaže a zpátky ho vložíte z Google AI Studia.",
-        "Odebrat", onDismiss = { removing = false },
+        tr("Odebrat klíč?"),
+        (if (saved.activeService == TranscriptService.GEMINI) { if (saved.isConfigured) tr("Hovory pak bude přepisovat Azure") else tr("Hovory se pak nebudou přepisovat, dokud nepřipojíte Azure") } else tr("Gemini pak nepůjde vybrat pro přepis")) +
+            tr("; klíč se z aplikace smaže a zpátky ho vložíte z Google AI Studia."),
+        tr("Odebrat"), onDismiss = { removing = false },
     ) { scope.launch { store.update { it.withoutGemini() } } }
 }
 
@@ -159,23 +160,23 @@ fun OpenAiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
     val wasRejected = remember { saved.rejectedKey == Account.OPENAI }
     var removing by remember { mutableStateOf(false) }
     FormPage("OpenAI", onBack) {
-        Explanation("Model GPT-6 Luna připraví z přepisu shrnutí a úkoly. Dostane text hovoru, jeho čas a směr, vaše jméno a slovník. Nahrávku ani jméno a číslo z kontaktů aplikace neposílá.")
-        Explanation("OpenAI může text až 30 dní uchovat kvůli kontrole zneužití. Aplikace ho žádá, ať ho jinak neukládá.")
-        Explanation("Klíč vytvoříte na platform.openai.com/api-keys. Shrnutí i ověření klíče se účtují vašemu účtu.")
+        Explanation(tr("Model GPT-6 Luna připraví z přepisu shrnutí a úkoly. Dostane text hovoru, jeho čas a směr, vaše jméno a slovník. Nahrávku ani jméno a číslo z kontaktů aplikace neposílá."))
+        Explanation(tr("OpenAI může text až 30 dní uchovat kvůli kontrole zneužití. Aplikace ho žádá, ať ho jinak neukládá."))
+        Explanation(tr("Klíč vytvoříte na platform.openai.com/api-keys. Shrnutí i ověření klíče se účtují vašemu účtu."))
         KeyField(key, { key = it }, saved.openAiKey.isNotEmpty())
         CheckButton(
-            if (key.isBlank() && saved.openAiKey.isEmpty()) "Vyplňte klíč" else keyProblem(key), "Ověřit a uložit",
-            success = "Klíč funguje." + if (saved.summaryService != SummaryService.OPENAI) " OpenAI teď můžete vybrat na předchozí stránce." else if (wasRejected) RETRY_FAILED else "",
+            if (key.isBlank() && saved.openAiKey.isEmpty()) tr("Vyplňte klíč") else keyProblem(key), tr("Ověřit a uložit"),
+            success = tr("Klíč funguje.") + if (saved.summaryService != SummaryService.OPENAI) tr(" OpenAI teď můžete vybrat na předchozí stránce.") else if (wasRejected) RETRY_FAILED else "",
         ) { store.verifyOpenAiKey(key, check).also { if (it == null) key = "" } }
         if (saved.openAiKey.isNotEmpty()) TextButton({ removing = true }, Modifier.padding(horizontal = 8.dp)) {
-            Text("Odebrat klíč", color = MaterialTheme.colorScheme.error)
+            Text(tr("Odebrat klíč"), color = MaterialTheme.colorScheme.error)
         }
     }
     if (removing) ConfirmDialog(
-        "Odebrat klíč?",
-        (if (saved.summaryService == SummaryService.OPENAI) "Shrnutí a úkoly se přestanou připravovat, dokud nevyberete jinou službu" else "OpenAI pak nepůjde vybrat pro shrnutí") +
-            "; klíč se z aplikace smaže.",
-        "Odebrat", onDismiss = { removing = false },
+        tr("Odebrat klíč?"),
+        (if (saved.summaryService == SummaryService.OPENAI) tr("Shrnutí a úkoly se přestanou připravovat, dokud nevyberete jinou službu") else tr("OpenAI pak nepůjde vybrat pro shrnutí")) +
+            tr("; klíč se z aplikace smaže."),
+        tr("Odebrat"), onDismiss = { removing = false },
     ) { scope.launch { store.update { it.withoutOpenAi() } } }
 }
 
@@ -200,7 +201,7 @@ private fun SecureScreen(onSecure: (Boolean) -> Unit) {
 }
 
 private fun keyProblem(key: String): String? =
-    if (key.isNotBlank() && cleanKey(key) == null) "Klíč obsahuje nepovolené znaky, zkopírujte ho znovu." else null
+    if (key.isNotBlank() && cleanKey(key) == null) tr("Klíč obsahuje nepovolené znaky, zkopírujte ho znovu.") else null
 
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, label: String, hint: String, type: KeyboardType) = OutlinedTextField(
@@ -212,8 +213,8 @@ private fun Field(value: String, onChange: (String) -> Unit, label: String, hint
 @Composable
 private fun KeyField(value: String, onChange: (String) -> Unit, isSaved: Boolean) = OutlinedTextField(
     value, onChange, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 6.dp), singleLine = true,
-    label = { Text("Klíč") }, isError = keyProblem(value) != null,
-    supportingText = { Text(if (isSaved) "Klíč je uložený. Vyplňte, jen když ho chcete změnit." else "Uloží se šifrovaně a už se nezobrazí.") },
+    label = { Text(tr("Klíč")) }, isError = keyProblem(value) != null,
+    supportingText = { Text(if (isSaved) tr("Klíč je uložený. Vyplňte, jen když ho chcete změnit.") else tr("Uloží se šifrovaně a už se nezobrazí.")) },
     visualTransformation = PasswordVisualTransformation(),
     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
 )
@@ -221,7 +222,7 @@ private fun KeyField(value: String, onChange: (String) -> Unit, isSaved: Boolean
 /** Jedno tlačítko: uloží a hned vyzkouší. Při chybě ve vyplnění řekne, co chybí. */
 @Composable
 private fun SaveAndCheck(problem: String?, save: suspend () -> AzureSettings, check: suspend (AzureSettings) -> String?, success: String) =
-    CheckButton(problem, "Uložit a ověřit", success) { check(save())?.let { "Uloženo, ale nefunguje: $it" } }
+    CheckButton(problem, tr("Uložit a ověřit"), success) { check(save())?.let { tr("Uloženo, ale nefunguje: {0}", it) } }
 
 /** [run] vrací popis problému, nebo null. */
 @Composable
@@ -240,14 +241,14 @@ private fun CheckButton(problem: String?, label: String, success: String, run: s
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    CheckState(false, "Nastavení se nepodařilo uložit (${e.javaClass.simpleName})")
+                    CheckState(false, tr("Nastavení se nepodařilo uložit ({0})", e.javaClass.simpleName))
                 } finally {
                     busy = false
                 }
             }
         }) {
             if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
-            Text(if (busy) "Ověřuji" else label)
+            Text(if (busy) tr("Ověřuji") else label)
         }
         result?.let { CheckResult(it) }
     }

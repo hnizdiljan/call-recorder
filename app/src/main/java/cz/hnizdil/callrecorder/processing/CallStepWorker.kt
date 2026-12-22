@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.AiCall
 import cz.hnizdil.callrecorder.local.foreground
 import java.util.UUID
@@ -130,7 +131,7 @@ abstract class LocalCallStepWorker(ctx: Context, params: WorkerParameters, priva
 
 /** Přepis v telefonu. Služba podle nastavení. */
 open class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) :
-    LocalCallStepWorker(ctx, params, 7_002, "Přepisuje se hovor v telefonu") {
+    LocalCallStepWorker(ctx, params, 7_002, tr("Přepisuje se hovor v telefonu")) {
     override fun step(container: AppContainer): CallStep = container.transcription
 }
 
@@ -145,7 +146,7 @@ class SummarizeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(c
 
 /** Shrnutí v telefonu. Služba podle nastavení. */
 open class LocalSummarizeWorker(ctx: Context, params: WorkerParameters) :
-    LocalCallStepWorker(ctx, params, 7_003, "Shrnuje se hovor v telefonu") {
+    LocalCallStepWorker(ctx, params, 7_003, tr("Shrnuje se hovor v telefonu")) {
     override fun step(container: AppContainer): CallStep = container.summaries
 }
 

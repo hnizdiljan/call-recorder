@@ -48,6 +48,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.mark
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.checkConnection
 import cz.hnizdil.callrecorder.processing.checkTranscriber
 import cz.hnizdil.callrecorder.recording.DirectCallService
@@ -73,6 +76,7 @@ import cz.hnizdil.callrecorder.ui.settings.BackupPage
 import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
 import cz.hnizdil.callrecorder.ui.settings.DirectPage
 import cz.hnizdil.callrecorder.ui.settings.GeminiPage
+import cz.hnizdil.callrecorder.ui.settings.LanguagePage
 import cz.hnizdil.callrecorder.ui.settings.ModelsPage
 import cz.hnizdil.callrecorder.ui.settings.NoticesPage
 import cz.hnizdil.callrecorder.ui.settings.OpenAiPage
@@ -111,6 +115,7 @@ class MainActivity : ComponentActivity() {
     private var lockLoading: Job? = null
     private var lockEnabled = false
     private var secureScreens = 0
+    private lateinit var shownLanguage: String
 
     private fun updateSecureFlag() {
         if (lockEnabled || secureScreens > 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -126,6 +131,10 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Texts.load(this)
+        // Rozepsané obrazovky drží texty v předchozím jazyku.
+        savedInstanceState?.getString(STATE_LANGUAGE)?.let { if (it != Texts.language.tag) viewModelStore.clear() }
+        shownLanguage = Texts.language.tag
         // Aplikace nemá žádné přihlašování; správce hesel by jen nabízel uložení klíčů ke službám.
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         val container = (application as CallRecorderApp).container
@@ -157,6 +166,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_ROUTE, pendingRoute.value)
+        outState.putString(STATE_LANGUAGE, shownLanguage)
     }
 
     private fun loadLock(container: AppContainer) {
@@ -228,7 +238,7 @@ class MainActivity : ComponentActivity() {
         if (settings.locked && !container.lock.unlocked) {
             LockScreen {
                 // Bez zámku telefonu není čím uživatele ověřit; zrušit ho smí jen ten, kdo ho zná.
-                if (hasScreenLock) confirmOwner("Odemknout Call Recorder", container.lock::unlock) else container.lock.unlock()
+                if (hasScreenLock) confirmOwner(tr("Odemknout Call Recorder"), container.lock::unlock) else container.lock.unlock()
             }
         } else {
             screens.SaveableStateProvider("app") { content() }
@@ -244,7 +254,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as CallRecorderApp).container
         lifecycleScope.launch {
             val imported = withContext(Dispatchers.IO) { container.importAzureSettings() } ?: return@launch
-            val message = if (imported) "Připojení k Azure je uložené" else "Připojení k Azure se nepodařilo převzít"
+            val message = if (imported) tr("Připojení k Azure je uložené") else tr("Připojení k Azure se nepodařilo převzít")
             Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
         }
     }
@@ -267,14 +277,17 @@ class MainActivity : ComponentActivity() {
         /** Otevřít úkoly. */
         const val EXTRA_TASKS = "tasks"
         private const val STATE_ROUTE = "route"
+        private const val STATE_LANGUAGE = "language"
         private const val LOCK_TIMEOUT_MS = 3_000L
     }
 }
 
-private enum class TopLevel(val route: String, val label: String, val icon: ImageVector) {
-    CALLS("calls", "Hovory", AppIcons.Wave),
-    TASKS("tasks", "Úkoly", AppIcons.Tasks),
-    SETTINGS("settings", "Nastavení", AppIcons.Settings),
+private enum class TopLevel(val route: String, private val czech: String, val icon: ImageVector) {
+    CALLS("calls", mark("Hovory"), AppIcons.Wave),
+    TASKS("tasks", mark("Úkoly"), AppIcons.Tasks),
+    SETTINGS("settings", mark("Nastavení"), AppIcons.Settings);
+
+    val label: String get() = tr(czech)
 }
 
 @Composable
@@ -403,6 +416,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
             composable(SettingsPage.MODELS.route) { ModelsPage(container, onBack = ::back) }
             composable(SettingsPage.SUMMARY_MODELS.route) { ModelsPage(container, forSummary = true, onBack = ::back) }
             composable(SettingsPage.PROFILE.route) { ProfilePage(container.azureStore, ::back) }
+            composable(SettingsPage.LANGUAGE.route) { LanguagePage(::back) }
             composable(SettingsPage.PHONE.route) { SetupScreen(::back) }
             composable(SettingsPage.ABOUT.route) { AboutPage(::back) }
         }

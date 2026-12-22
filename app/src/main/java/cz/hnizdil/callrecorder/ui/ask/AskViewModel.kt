@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.ui.ask
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ArchiveAnswer
 import cz.hnizdil.callrecorder.processing.ServiceException
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,7 @@ class AskViewModel(private val ask: suspend (String, List<Pair<String, String>>)
                 throw e
             } catch (e: Exception) {
                 // Podrobnosti cizí výjimky by mohly obsahovat části hovorů.
-                Exchange(id, question, error = (e as? ServiceException)?.message ?: "Odpověď se nepodařila (${e.javaClass.simpleName})")
+                Exchange(id, question, error = (e as? ServiceException)?.message ?: tr("Odpověď se nepodařila ({0})", e.javaClass.simpleName))
             }
             state.update { all -> all.map { if (it.id == id) done else it } }
         }

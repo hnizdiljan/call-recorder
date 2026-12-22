@@ -54,6 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.i18n.counted
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.ui.components.ActionText
@@ -72,7 +74,6 @@ import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.components.TipCard
 import cz.hnizdil.callrecorder.ui.components.conversationOverview
 import cz.hnizdil.callrecorder.ui.components.rememberLevels
-import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
 import cz.hnizdil.callrecorder.ui.setup.SetupChecker
 import cz.hnizdil.callrecorder.ui.softText
@@ -104,15 +105,15 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
             if (searching) {
                 SearchBar(query, { viewModel.query.value = it }, ::stopSearching)
             } else {
-                AppBar("Hovory") {
+                AppBar(tr("Hovory")) {
                     val scheme = MaterialTheme.colorScheme
                     val round = Modifier.size(48.dp).padding(3.dp).background(scheme.surfaceContainerHigh, CircleShape)
                     IconButton({ onFix(SettingsPage.RECORDING) }, round) {
-                        Icon(if (recording) AppIcons.Microphone else AppIcons.MicrophoneOff, if (recording) "Nahrávání zapnuté, nastavit" else "Nahrávání vypnuté, nastavit",
+                        Icon(if (recording) AppIcons.Microphone else AppIcons.MicrophoneOff, if (recording) tr("Nahrávání zapnuté, nastavit") else tr("Nahrávání vypnuté, nastavit"),
                             tint = if (recording) scheme.primary else scheme.error)
                     }
-                    IconButton({ searching = true }, if (asks) round else Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Search, "Hledat v hovorech") }
-                    if (asks) IconButton(onAsk, Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Spark, "Zeptat se na hovory", tint = scheme.primary) }
+                    IconButton({ searching = true }, if (asks) round else Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Search, tr("Hledat v hovorech")) }
+                    if (asks) IconButton(onAsk, Modifier.padding(end = 8.dp).then(round)) { Icon(AppIcons.Spark, tr("Zeptat se na hovory"), tint = scheme.primary) }
                 }
             }
         },
@@ -120,35 +121,35 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
             // Bez služby usnadnění ho nemá co zastoupit, hovory by se nenahrály vůbec.
             if (directOnly && recording && (helper == DirectState.Off || helper is DirectState.Failed)) {
-                item(key = "directStopped") { ProblemCard("Hovory se teď nenahrávají, přímý záznam neběží", "Vyřešit") { onFix(SettingsPage.DIRECT) } }
-            } else problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
+                item(key = "directStopped") { ProblemCard(tr("Hovory se teď nenahrávají, přímý záznam neběží"), tr("Vyřešit")) { onFix(SettingsPage.DIRECT) } }
+            } else problem?.let { item(key = "problem") { ProblemCard(it.text, tr("Vyřešit")) { onFix(it.page) } } }
             if (directTip && !searching) item(key = "directTip") {
                 TipCard(
-                    "Nahrávejte obě strany čistě",
-                    "Přímý záznam nahraje hovor uvnitř telefonu, ne mikrofonem. Druhá strana je pak lépe slyšet a přepis je přesnější. Zprovoznění zabere pár minut.",
-                    "Ukázat jak", onHide = viewModel::hideDirectTip,
+                    tr("Nahrávejte obě strany čistě"),
+                    tr("Přímý záznam nahraje hovor uvnitř telefonu, ne mikrofonem. Druhá strana je pak lépe slyšet a přepis je přesnější. Zprovoznění zabere pár minut."),
+                    tr("Ukázat jak"), onHide = viewModel::hideDirectTip,
                 ) { onFix(SettingsPage.DIRECT) }
             }
             item(key = "filters") {
                 Filters(viewModel, state?.taskCalls ?: 0, transcribes)
             }
             if (!recording) item(key = "recording") {
-                ProblemCard("Nahrávání je vypnuté", "Zapnout") { viewModel.setRecordingEnabled(true) }
+                ProblemCard(tr("Nahrávání je vypnuté"), tr("Zapnout")) { viewModel.setRecordingEnabled(true) }
             }
             val loaded = state ?: return@LazyColumn
             if (loaded.sections.isEmpty()) item(key = "empty") {
                 if (filter == CallFilter.FAVORITES && query.isBlank()) {
-                    EmptyState(AppIcons.Bookmark, "Žádné oblíbené hovory", "Otevřete hovor a klepněte nahoře na záložku.")
+                    EmptyState(AppIcons.Bookmark, tr("Žádné oblíbené hovory"), tr("Otevřete hovor a klepněte nahoře na záložku."))
                 } else if (transcribes && filter == CallFilter.TASKS && query.isBlank()) {
-                    EmptyState(AppIcons.Tasks, "Žádný hovor s otevřeným úkolem", "Úkoly se tu objeví po shrnutí hovoru.")
+                    EmptyState(AppIcons.Tasks, tr("Žádný hovor s otevřeným úkolem"), tr("Úkoly se tu objeví po shrnutí hovoru."))
                 } else if (loaded.filtered) {
-                    EmptyState(AppIcons.Search, "Nic se nenašlo", if (filter == CallFilter.ALL) "Zkuste jiné slovo." else "Zkuste jiné slovo nebo vyberte Všechny.")
+                    EmptyState(AppIcons.Search, tr("Nic se nenašlo"), if (filter == CallFilter.ALL) tr("Zkuste jiné slovo.") else tr("Zkuste jiné slovo nebo vyberte Všechny."))
                 } else {
                     val ready = problem?.page != SettingsPage.PHONE
-                    EmptyState(AppIcons.Phone, "Zatím žádné hovory", when {
-                        !recording -> "Nahrávání je vypnuté. Zapněte ho nahoře."
-                        ready -> "Až dotelefonujete, nahrávka se tu sama objeví."
-                        else -> "Nejdřív dokončete nastavení telefonu, pak se hovory nahrají samy."
+                    EmptyState(AppIcons.Phone, tr("Zatím žádné hovory"), when {
+                        !recording -> tr("Nahrávání je vypnuté. Zapněte ho nahoře.")
+                        ready -> tr("Až dotelefonujete, nahrávka se tu sama objeví.")
+                        else -> tr("Nejdřív dokončete nastavení telefonu, pak se hovory nahrají samy.")
                     })
                 }
             }
@@ -174,8 +175,8 @@ private fun SearchBar(query: String, onChange: (String) -> Unit, onClose: () -> 
         title = {
             TextField(
                 query, onChange, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                placeholder = { Text("Jméno, číslo nebo o čem byla řeč", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ onChange("") }) { Icon(AppIcons.Close, "Smazat hledaný text") } },
+                placeholder = { Text(tr("Jméno, číslo nebo o čem byla řeč"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ onChange("") }) { Icon(AppIcons.Close, tr("Smazat hledaný text")) } },
                 textStyle = MaterialTheme.typography.bodyLarge,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
@@ -196,9 +197,9 @@ private fun Filters(viewModel: CallListViewModel, count: Int, transcribes: Boole
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Druhé klepnutí na vybraný štítek filtr zruší.
         fun toggle(to: CallFilter) { viewModel.filter.value = if (selected == to) CallFilter.ALL else to }
-        Pill("Všechny", selected == CallFilter.ALL) { viewModel.filter.value = CallFilter.ALL }
-        if (transcribes) Pill(if (count > 0) "S úkoly ($count)" else "S úkoly", selected == CallFilter.TASKS) { toggle(CallFilter.TASKS) }
-        Pill("Oblíbené", selected == CallFilter.FAVORITES) { toggle(CallFilter.FAVORITES) }
+        Pill(tr("Všechny"), selected == CallFilter.ALL) { viewModel.filter.value = CallFilter.ALL }
+        if (transcribes) Pill(if (count > 0) tr("S úkoly ({0})", count) else tr("S úkoly"), selected == CallFilter.TASKS) { toggle(CallFilter.TASKS) }
+        Pill(tr("Oblíbené"), selected == CallFilter.FAVORITES) { toggle(CallFilter.FAVORITES) }
     }
 }
 
@@ -217,7 +218,7 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(call.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (call.favorite) Icon(AppIcons.Bookmarked, "Oblíbené", Modifier.size(16.dp), tint = scheme.primary)
+                if (call.favorite) Icon(AppIcons.Bookmarked, tr("Oblíbené"), Modifier.size(16.dp), tint = scheme.primary)
                 TimeCode(call.time)
             }
             call.app?.let { Text(AppCalls.label(it), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
@@ -227,8 +228,8 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (call.app != null) AppIcon(call.app, 16.dp)
                 else when (call.direction) {
-                    CallDirection.INCOMING -> Icon(AppIcons.Incoming, "Příchozí", Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
-                    CallDirection.OUTGOING -> Icon(AppIcons.Outgoing, "Odchozí", Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
+                    CallDirection.INCOMING -> Icon(AppIcons.Incoming, tr("Příchozí"), Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
+                    CallDirection.OUTGOING -> Icon(AppIcons.Outgoing, tr("Odchozí"), Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
                     CallDirection.UNKNOWN -> {}
                 }
                 if (call.duration.isNotEmpty()) TimeCode(call.duration)
@@ -242,7 +243,7 @@ fun CallRow(call: CallListItem, segmentsOf: (Long) -> Flow<List<SpeechSegment>>,
             }
             call.warning?.let { Trouble(it) }
             call.statusLabel?.let { if (call.failed) Trouble(it) else Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
-            if (call.canRetry && onRetry != null) ActionText("Zkusit znovu", onClick = onRetry)
+            if (call.canRetry && onRetry != null) ActionText(tr("Zkusit znovu"), onClick = onRetry)
         }
     }
 }

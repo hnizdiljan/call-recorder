@@ -8,11 +8,12 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.foreground
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** WorkManager uchovává jedinečnou úlohu pro každý hovor i po restartu procesu.
@@ -20,7 +21,7 @@ import kotlinx.coroutines.withContext
 class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         // Dlouhé zpracování i čekání na předchozí hovor běží na popředí; když to systém nedovolí, pokračuje na pozadí.
-        runCatching { setForeground(applicationContext.foreground(NOTIFICATION_ID, "Zpracovává se nahrávka hovoru", processing = true)) }
+        runCatching { setForeground(applicationContext.foreground(NOTIFICATION_ID, tr("Zpracovává se nahrávka hovoru"), processing = true)) }
         serially { processRecording() }
     }
 
@@ -41,7 +42,7 @@ class FinalizeRecordingWorker(ctx: Context, params: WorkerParameters) : Coroutin
             if (runAttemptCount < 3) {
                 Result.retry()
             } else {
-                runCatching { finalizer.markFailed(callId, "Zpracování nahrávky se nepovedlo (${e.javaClass.simpleName})") }
+                runCatching { finalizer.markFailed(callId, tr("Zpracování nahrávky se nepovedlo ({0})", e.javaClass.simpleName)) }
                 Result.failure()
             }
         }

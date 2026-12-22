@@ -270,6 +270,10 @@ class AzureSummarizerTest {
         val full = ContactDetails("Petr Malý", "Topenářství Malý", "topenář", "602 111 222", "Petř@topení.cz", null, "Opravuje kotel.")
         assertEquals(full.copy(phone = "602111222", email = "petr@topeni.cz"), check(full))
         assertEquals(null, check(ContactDetails(name = "Karel Dvořák")))
+        // Anglické „at“ je v každém hovoru, samo o sobě e-mail nedokládá.
+        val english = unknown.copy(phrases = listOf(false to "This is Peter Small, I am at work. Write to peter at heating dot com."))
+        assertEquals("peter@heating.com", check(ContactDetails(name = "Peter Small", email = "peter@heating.com"), english)?.email)
+        assertEquals(null, check(ContactDetails(name = "Peter Small", email = "peter@gmail.com"), english)?.email)
         assertEquals("uživatel není druhá strana", null, check(ContactDetails(name = "Jan Novák")))
         assertEquals("ani jen příjmením", null, check(ContactDetails(name = "Novák")))
         assertEquals(null, check(ContactDetails(note = "Bez jména i firmy není co uložit.")))
@@ -285,5 +289,18 @@ class AzureSummarizerTest {
         val garbled = unknown.copy(phrases = listOf(false to "Tady Kindryl."), vocabulary = listOf("Kyndryl"))
         assertEquals("Kyndryl", check(ContactDetails(company = "Kyndryl"), garbled)!!.company)
         assertEquals("e-mail nikdo nediktoval", null, check(ContactDetails(name = "Eva", email = "eva@topeni.cz"), inflected)!!.email)
+    }
+
+    /** Kdo nemá telefon česky, dostane shrnutí ve svém jazyku, i když pro něj aplikace nemá vlastní zadání. */
+    @Test
+    fun writesInTheLanguageOfTheUser() {
+        respondWith(empty)
+        summarize(request.copy(language = "de-AT"))
+        val body = sentBody()
+        assertTrue("Write in German" in body.message(0))
+        assertTrue(body.message(1), body.message(1).startsWith("Direction: incoming\nOther participant: <kontakt>Petr Malý</kontakt>\nUser: Jan Novák\nCall started: Friday 18 December 2026 10:15\n"))
+        assertTrue(body.message(1), body.message(1).endsWith("Transcript:\n<prepis>\n0. Me: Prosím.\n1. Petr Malý: Dobrý den.\n</prepis>"))
+        summarize()
+        assertTrue("Piš česky" in sentBody().message(0))
     }
 }

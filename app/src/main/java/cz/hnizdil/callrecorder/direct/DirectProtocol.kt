@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -30,7 +31,7 @@ object DirectProtocol {
         output.writeByte(VERSION); output.write(mine); output.flush()
         val theirs = ByteArray(NONCE).also(input::readFully)
         val proof = ByteArray(MAC).also(input::readFully)
-        if (!MessageDigest.isEqual(proof, mac(key, "pomocnik", mine, theirs, 0))) throw IOException("Na portu pomocníka odpovídá něco jiného")
+        if (!MessageDigest.isEqual(proof, mac(key, "pomocnik", mine, theirs, 0))) throw IOException(tr("Na portu pomocníka odpovídá něco jiného"))
         output.write(mac(key, "aplikace", mine, theirs, command.ordinal)); output.writeByte(command.ordinal); output.flush()
         if (input.readByte().toInt() != 0) throw IOException(input.readUTF())
     }

@@ -10,6 +10,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import cz.hnizdil.callrecorder.i18n.tr
 
 private const val CODE_LENGTH = 6
 private const val ERASE = "⌫"
@@ -32,7 +33,7 @@ class PairingPad(private val context: Context, private val onCode: (String) -> U
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             // Nastavení pod číselnicí musí jít dál ovládat.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP; title = "Párovací kód" }
+        ).apply { gravity = Gravity.TOP; title = tr("Párovací kód") }
         windows.addView(view, params)
         shown = view
     }
@@ -75,7 +76,7 @@ class PairingPad(private val context: Context, private val onCode: (String) -> U
             orientation = LinearLayout.VERTICAL
             addView(row(digits, 48))
             (1..9).chunked(3).forEach { addView(row(it.map(::digit), 52)) }
-            addView(row(listOf(View(context), digit(0), key(ERASE, "Smazat číslici") { update(code.dropLast(1)) }), 52))
+            addView(row(listOf(View(context), digit(0), key(ERASE, tr("Smazat číslici")) { update(code.dropLast(1)) }), 52))
         }
         fun action(text: String, onClick: (TextView) -> Unit) = label(text, 16f).apply {
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -88,14 +89,14 @@ class PairingPad(private val context: Context, private val onCode: (String) -> U
             addView(
                 LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(label("Opište kód z okna níž", 17f).apply { gravity = Gravity.START }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(label(tr("Opište kód z okna níž"), 17f).apply { gravity = Gravity.START }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     // Na malém displeji nebo naležato číslice okno s kódem zakryjí.
-                    addView(action("Schovat") { button ->
+                    addView(action(tr("Schovat")) { button ->
                         val hidden = keys.visibility == View.GONE
                         keys.visibility = if (hidden) View.VISIBLE else View.GONE
-                        button.text = if (hidden) "Schovat" else "Ukázat"
+                        button.text = if (hidden) tr("Schovat") else tr("Ukázat")
                     })
-                    addView(action("Zrušit") { hide(); onCancel() })
+                    addView(action(tr("Zrušit")) { hide(); onCancel() })
                 },
             )
             addView(keys)

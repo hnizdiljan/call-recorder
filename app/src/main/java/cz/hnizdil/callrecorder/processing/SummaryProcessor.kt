@@ -14,6 +14,8 @@ import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.data.speakersKnown
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SummaryService
@@ -66,7 +68,7 @@ class SummaryProcessor(
     /** Před odesláním upozornění načte stav zámku aplikace z DataStore (důležité při studeném startu workeru). */
     private val beforeNotify: suspend () -> Unit = {},
     /** Shrnutí staženým modelem v telefonu a jeho fronta (bez sítě, na popředí). */
-    private val local: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected("Shrnutí v telefonu tu není") },
+    private val local: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected(tr("Shrnutí v telefonu tu není")) },
     private val localReady: (String) -> Boolean = { false },
     private val localScheduler: StepScheduler = scheduler,
     /** Fronta v telefonu, která čeká na nabíječku (volba „jen při nabíjení“). */
@@ -79,7 +81,7 @@ class SummaryProcessor(
     private val hasWork: suspend (Long) -> Boolean = { false },
     /** Výsledek je uložený, rozpracovaný text z telefonu už není potřeba. */
     private val forgetProgress: (Long) -> Unit = {},
-    private val openAi: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected("Shrnutí přes OpenAI tu není") },
+    private val openAi: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected(tr("Shrnutí přes OpenAI tu není")) },
     private val contacts: ContactSuggestions? = null,
 ) : CallStep {
     private fun queueFor(settings: AzureSettings) = when {
@@ -213,7 +215,7 @@ class SummaryProcessor(
             if (waitsForModel(settings)) return Outcome.DONE.also { summaries.setStatus(callId, StepStatus.QUEUED, null); backUp(callId) }
             if (!settings.summarizesInPhone && !settings.summarizesInCloud) {
                 // Přepis v telefonu jde i bez připojené služby, jen shrnutí pak není.
-                if (!settings.transcribesLocally) return fail(callId, if (settings.summaryService == SummaryService.OPENAI) "Chybí připojení k OpenAI" else "Chybí připojení k Azure")
+                if (!settings.transcribesLocally) return fail(callId, if (settings.summaryService == SummaryService.OPENAI) tr("Chybí připojení k OpenAI") else tr("Chybí připojení k Azure"))
                 summaries.setStatus(callId, StepStatus.NONE, null)
                 backUp(callId)
                 return Outcome.DONE
@@ -233,6 +235,7 @@ class SummaryProcessor(
                 inApp = call.app != null,
                 voices = if (call.app == null) emptyList() else participants(phrases),
                 vocabulary = settings.vocabulary,
+                language = Texts.output.toLanguageTag(),
             )
             val first = !summaries.hasSummary(callId)
             val result = summarizer(settings).summarize(request, settings)
@@ -263,14 +266,14 @@ class SummaryProcessor(
             Outcome.FAILED
         } catch (e: Exception) {
             // Podrobnosti výjimky by mohly obsahovat části hovoru, stačí její druh.
-            fail(callId, "Shrnutí selhalo (${e.javaClass.simpleName})")
+            fail(callId, tr("Shrnutí selhalo ({0})", e.javaClass.simpleName))
         }
     }
 
     override suspend fun giveUp(callId: Long) {
         val call = calls.getById(callId)
         // Systém mohl poslední pokus zastavit až po uložení výsledku.
-        if (call != null && call.summaryStatus != StepStatus.DONE) fail(callId, call.summaryError ?: "Shrnutí se nepodařilo dokončit")
+        if (call != null && call.summaryStatus != StepStatus.DONE) fail(callId, call.summaryError ?: tr("Shrnutí se nepodařilo dokončit"))
         startNext()
     }
 
@@ -295,7 +298,7 @@ class SummaryProcessor(
         }
     }
 
-    private val CallSummary.shownTitle get() = title.ifBlank { "Hovor" }
+    private val CallSummary.shownTitle get() = title.ifBlank { tr("Hovor") }
     private val CallSummary.myTasks get() = tasks.count { it.owner == TaskOwner.ME }
 
     /** Vrací false, když shrnutí mezitím přestalo platit. */
@@ -360,6 +363,9 @@ class SummaryProcessor(
             "ne", "neni", "nejsou", "nebude", "nebudou", "nebyl", "nebyla", "nebylo", "nebyli",
             "nebudu", "nikdy", "nikdo", "nic", "nechci", "nemuzu", "nemohu", "nesmi", "nesmim",
             "nemam", "nema", "nemame", "nemaji", "neplati", "odmitam", "zrusit", "zrusim", "nezaplatim",
+            // Anglicky („don’t“ se porovnává jako „don t“) a polsky. „No“ chybí, česky i polsky je to jen výplňové slovo.
+            "not", "never", "nobody", "nothing", "none", "without", "cannot", "t",
+            "nie", "nigdy", "nikt", "zaden", "zadna", "zadne",
         )
 
         /**
@@ -397,13 +403,15 @@ class SummaryProcessor(
             val negA = wordsA.count { it in NEGATION_WORDS }
             val negB = wordsB.count { it in NEGATION_WORDS }
             if (negA != negB) return true
-            // Zachytí i přidanou/odebranou předponu "ne-" u libovolného českého slovesa/přídavného jména (např. platí ↔ neplatí).
+            // Zachytí i přidanou/odebranou předponu „ne“ nebo polské „nie“ u libovolného slova (např. platí ↔ neplatí).
             val setA = wordsA.toSet()
             val setB = wordsB.toSet()
             val added = setB - setA
             val removed = setA - setB
-            return added.any { it.startsWith("ne") && it.length >= 4 && it.removePrefix("ne") in removed } ||
-                removed.any { it.startsWith("ne") && it.length >= 4 && it.removePrefix("ne") in added }
+            fun negated(words: Set<String>, plain: Set<String>) = words.any { word ->
+                word.length >= 4 && listOf("ne", "nie").any { word.startsWith(it) && word.removePrefix(it) in plain }
+            }
+            return negated(added, removed) || negated(removed, added)
         }
 
         private fun normalizeForCompare(text: String): String =

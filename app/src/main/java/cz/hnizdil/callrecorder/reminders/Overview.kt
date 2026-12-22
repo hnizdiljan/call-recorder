@@ -2,8 +2,9 @@ package cz.hnizdil.callrecorder.reminders
 
 import cz.hnizdil.callrecorder.data.OpenTask
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.i18n.counted
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.callerName
-import cz.hnizdil.callrecorder.ui.counted
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -22,14 +23,14 @@ fun overview(tasks: List<OpenTask>, today: LocalDate): Overview? {
     val (now, late) = mine.partition { (due, _) -> due == today }
     fun count(items: List<*>, one: String, few: String, many: String) = counted(items.size, one, few, many).takeIf { items.isNotEmpty() }
     val title = listOfNotNull(
-        count(now, "úkol", "úkoly", "úkolů")?.let { "dnes $it" },
-        count(late, "úkol", "úkoly", "úkolů")?.let { "$it po termínu" },
-        count(others, "slib", "sliby", "slibů")?.let { "$it od druhých" },
+        count(now, "úkol", "úkoly", "úkolů")?.let { tr("dnes {0}", it) },
+        count(late, "úkol", "úkoly", "úkolů")?.let { tr("{0} po termínu", it) },
+        count(others, "slib", "sliby", "slibů")?.let { tr("{0} od druhých", it) },
     ).joinToString(", ").replaceFirstChar(Char::uppercase)
     fun who(open: OpenTask) = callerName(open.contactName, open.phoneNumber, open.app)
     val lines = now.map { it.second }.sortedWith(compareBy(nullsLast()) { it.task.time?.let(LocalTime::parse) })
         .map { open -> listOfNotNull(open.task.time, "${open.task.text} (${who(open)})").joinToString(" ") } +
-        late.map { (_, open) -> "Po termínu: ${open.task.text} (${who(open)})" } +
+        late.map { (_, open) -> tr("Po termínu: {0} ({1})", open.task.text, who(open)) } +
         others.map { (_, open) -> "${who(open)}: ${open.task.text}" }
     return Overview(title, lines)
 }

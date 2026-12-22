@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.backup.BackupScheduler
 import cz.hnizdil.callrecorder.backup.BackupStart
+import cz.hnizdil.callrecorder.i18n.tr
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -58,7 +59,7 @@ internal class BackupNetwork(val available: () -> Boolean) : AbstractCoroutineCo
     fun check() {
         if (!available()) {
             interrupted = true
-            throw ServiceException.Temporary("Čeká se na Wi-Fi s přístupem k internetu")
+            throw ServiceException.Temporary(tr("Čeká se na Wi-Fi s přístupem k internetu"))
         }
     }
 }

@@ -13,6 +13,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -75,7 +76,7 @@ class GoogleDriveAuth(context: Context) : DriveAuth {
         val consent = pendingIntent
         if (hasResolution() && consent != null) return SignIn.NeedsConsent(consent)
         val picked = tokenResponseParams?.getString("picked_file_ids")?.substringBefore(',')?.trim()?.ifEmpty { null }
-        return SignIn.Granted(accessToken ?: throw ServiceException.Rejected("Google nevydal přístup k Disku"), picked)
+        return SignIn.Granted(accessToken ?: throw ServiceException.Rejected(tr("Google nevydal přístup k Disku")), picked)
     }
 
     private suspend fun <T> explain(block: suspend () -> T): T = try {
@@ -95,20 +96,20 @@ class GoogleDriveAuth(context: Context) : DriveAuth {
     }
 }
 
-private const val UNFINISHED = "Přihlášení se nedokončilo. Když se okno zavřelo samo, zkontrolujte projekt Google"
+private val UNFINISHED: String get() = tr("Přihlášení se nedokončilo. Když se okno zavřelo samo, zkontrolujte projekt Google")
 
 /** Co uživateli říct k chybě přihlášení od Google Play services. */
 internal fun signInProblem(statusCode: Int, details: String?): ServiceException = when {
     // Play services neznámou aplikaci hlásí pod obecným kódem 8, důvod je jen v textu.
     statusCode == CommonStatusCodes.DEVELOPER_ERROR || "UNREGISTERED_ON_API_CONSOLE" in details.orEmpty() ->
-        ServiceException.Rejected("Google tuto aplikaci nezná. Založte projekt Google podle návodu, nebo v něm opravte název balíčku a otisk SHA-1")
+        ServiceException.Rejected(tr("Google tuto aplikaci nezná. Založte projekt Google podle návodu, nebo v něm opravte název balíčku a otisk SHA-1"))
     // Takhle může skončit zavřené okno i chybně založený projekt.
     statusCode == CommonStatusCodes.CANCELED -> ServiceException.Rejected(UNFINISHED)
     statusCode == CommonStatusCodes.NETWORK_ERROR || statusCode == CommonStatusCodes.TIMEOUT ->
-        ServiceException.Temporary("Spojení s Googlem se přerušilo")
+        ServiceException.Temporary(tr("Spojení s Googlem se přerušilo"))
     statusCode == CommonStatusCodes.INTERNAL_ERROR ->
-        ServiceException.Temporary("Google přihlášení nedokončil. Zkuste to za chvíli; když to nepomůže, zkontrolujte projekt Google")
-    else -> ServiceException.Rejected("Přihlášení ke Googlu selhalo ($statusCode)")
+        ServiceException.Temporary(tr("Google přihlášení nedokončil. Zkuste to za chvíli; když to nepomůže, zkontrolujte projekt Google"))
+    else -> ServiceException.Rejected(tr("Přihlášení ke Googlu selhalo ({0})", statusCode))
 }
 
 /** Vypršelý token jednou obnoví; celé [block] jde bezpečně opakovat. */

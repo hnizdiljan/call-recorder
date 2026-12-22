@@ -4,6 +4,7 @@ import cz.hnizdil.callrecorder.data.BackupDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PrivacyRule
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.Outcome
 import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
@@ -98,7 +99,7 @@ class RestoreProcessor(
             } catch (e: ServiceException.Temporary) {
                 return Outcome.RETRY
             } catch (e: Exception) {
-                fail(if (e is ServiceException) e.message!! else "Obnova selhala (${e.javaClass.simpleName})", needsSignIn = e is ServiceException.SignedOut)
+                fail(if (e is ServiceException) e.message!! else tr("Obnova selhala ({0})", e.javaClass.simpleName), needsSignIn = e is ServiceException.SignedOut)
             }
             return Outcome.DONE
         }
@@ -107,7 +108,7 @@ class RestoreProcessor(
     /** Pokusy došly. */
     suspend fun giveUp() {
         val settings = store.current()
-        if (settings.restore != null) fail("Obnova se nedokončila, ${settings.service} neodpovídá. Spusťte ji znovu.")
+        if (settings.restore != null) fail(tr("Obnova se nedokončila, {0} neodpovídá. Spusťte ji znovu.", settings.service))
     }
 
     private suspend fun fail(message: String, needsSignIn: Boolean = false) {
@@ -173,7 +174,7 @@ class RestoreProcessor(
                 val size = there.audio.getValue(call.startedAt).size ?: 0L
                 spaceLock.withLock {
                     if (freeSpace() - reservedBytes < size + RESERVE) {
-                        throw ServiceException.Rejected("V telefonu není dost místa, nahrávky se neobnovily všechny")
+                        throw ServiceException.Rejected(tr("V telefonu není dost místa, nahrávky se neobnovily všechny"))
                     }
                     reservedBytes += size
                 }
@@ -193,8 +194,8 @@ class RestoreProcessor(
                 restoreLeft = 0,
                 restoreProblem = when {
                     refused.get() == 0 -> null
-                    source is OneDrive -> "Část zálohy na OneDrivu chybí nebo je poškozená. Dokončete zálohu a opakujte obnovu."
-                    else -> "Něco se z Disku nestáhlo, zkuste obnovu znovu"
+                    source is OneDrive -> tr("Část zálohy na OneDrivu chybí nebo je poškozená. Dokončete zálohu a opakujte obnovu.")
+                    else -> tr("Něco se z Disku nestáhlo, zkuste obnovu znovu")
                 },
             )
         }
@@ -263,7 +264,7 @@ class RestoreProcessor(
         // Samotný zvuk na OneDrivu může pocházet z přerušené zálohy. Bez JSON bychom
         // ztratili kontakt a další pokus by přeskočil přepis i úkoly.
         if (source is OneDrive && parsed?.startedAt != startedAt) {
-            throw ServiceException.Rejected("Neúplná záloha hovoru na OneDrivu")
+            throw ServiceException.Rejected(tr("Neúplná záloha hovoru na OneDrivu"))
         }
         val saved = parsed?.copy(startedAt = startedAt)
             ?: CallBackup.fromFileName(startedAt, (there.audio[startedAt] ?: there.data[startedAt])?.name.orEmpty())

@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.ui
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -17,11 +18,11 @@ fun safeErrorDetail(error: Throwable): String =
 fun safeErrorMessage(prefix: String, error: Throwable): String = "$prefix: ${safeErrorDetail(error)}"
 
 private fun knownErrorDetail(error: Throwable): String? = when {
-    ServiceHttp.isNoSpace(error) -> "v telefonu není volné místo"
-    error is UnknownHostException -> "server není dostupný"
-    error is SocketTimeoutException -> "vypršel čas spojení"
-    error is ConnectException -> "nepodařilo se připojit"
-    error is SSLException -> "chyba zabezpečeného spojení"
+    ServiceHttp.isNoSpace(error) -> tr("v telefonu není volné místo")
+    error is UnknownHostException -> tr("server není dostupný")
+    error is SocketTimeoutException -> tr("vypršel čas spojení")
+    error is ConnectException -> tr("nepodařilo se připojit")
+    error is SSLException -> tr("chyba zabezpečeného spojení")
     else -> null
 }
 

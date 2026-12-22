@@ -44,6 +44,17 @@ class SummaryProcessorTest {
         assertFalse(SummaryProcessor.isAcceptableCorrection("Viz https://a.cz/Abc", "Viz https://a.cz/abc"))
     }
 
+    @Test
+    fun correctionsKeepNegationInEveryLanguage() {
+        fun ok(from: String, to: String) = SummaryProcessor.isAcceptableCorrection(from, to)
+        assertFalse(ok("I will send you the contract.", "I won’t send you the contract."))
+        assertFalse(ok("We do not agree with the price.", "We do agree with the price."))
+        assertFalse(ok("Zapłacę panu za tę naprawę.", "Nie zapłacę panu za tę naprawę."))
+        assertFalse(ok("To jest dla nas ważne spotkanie.", "To jest dla nas nieważne spotkanie."))
+        assertTrue(ok("The heat pomp is ready on Monday.", "The heat pump is ready on Monday."))
+        assertTrue(ok("No tak vám tu fakturu pošlu.", "Tak vám tu fakturu pošlu."))
+    }
+
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
         .allowMainThreadQueries().build()
     private val calls = db.callDao()

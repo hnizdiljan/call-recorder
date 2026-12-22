@@ -13,6 +13,7 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mayRead
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.mayHear
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
@@ -107,22 +108,22 @@ private fun CallEntity.toItem(zone: ZoneId, summaryTitle: String?, openTasks: In
     failed = failed(transcribes),
     canRetry = if (status == CallStatus.FAILED) wavPath != null else failed(transcribes) && if (transcriptStatus == StepStatus.FAILED) mayHear else mayRead,
     statusLabel = when (status) {
-        CallStatus.RECORDING -> "Nahrává se"
-        CallStatus.FINALIZING -> "Zpracovává se"
+        CallStatus.RECORDING -> tr("Nahrává se")
+        CallStatus.FINALIZING -> tr("Zpracovává se")
         // Co se stalo, říká varování pod jménem.
-        CallStatus.FAILED -> "Chyba".takeIf { errorMessage == null }
-        CallStatus.RECORDED -> if (!transcribes) "Jen v telefonu".takeIf { localOnly } else when (transcriptStatus) {
-            StepStatus.NONE -> if (localOnly) "Jen v telefonu" else null
-            StepStatus.QUEUED -> "Čeká na přepis"
-            StepStatus.RUNNING -> "Přepisuje se"
+        CallStatus.FAILED -> tr("Chyba").takeIf { errorMessage == null }
+        CallStatus.RECORDED -> if (!transcribes) tr("Jen v telefonu").takeIf { localOnly } else when (transcriptStatus) {
+            StepStatus.NONE -> if (localOnly) tr("Jen v telefonu") else null
+            StepStatus.QUEUED -> tr("Čeká na přepis")
+            StepStatus.RUNNING -> tr("Přepisuje se")
             StepStatus.DONE -> when (summaryStatus) {
-                StepStatus.NONE -> "Přepsáno"
-                StepStatus.QUEUED -> "Čeká na shrnutí"
-                StepStatus.RUNNING -> "Shrnuje se"
+                StepStatus.NONE -> tr("Přepsáno")
+                StepStatus.QUEUED -> tr("Čeká na shrnutí")
+                StepStatus.RUNNING -> tr("Shrnuje se")
                 StepStatus.DONE -> null
-                StepStatus.FAILED -> "Shrnutí se nepodařilo"
+                StepStatus.FAILED -> tr("Shrnutí se nepodařilo")
             }
-            StepStatus.FAILED -> "Přepis se nepodařil"
+            StepStatus.FAILED -> tr("Přepis se nepodařil")
         }
     },
     warning = if (status == CallStatus.FAILED) errorMessage else qualityWarning(if (silentWarning) levelsCsv?.parseLevelsCsv().orEmpty() else null) ?: errorMessage,

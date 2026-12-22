@@ -57,6 +57,9 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import cz.hnizdil.callrecorder.i18n.AppLanguage
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Conversation
 import cz.hnizdil.callrecorder.ui.components.ConversationSeekBar
@@ -194,13 +197,13 @@ fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>
         val seek = remember(player) {
             SeekState(
                 fraction = { if (player.duration > 0) (player.position.toFloat() / player.duration).coerceIn(0f, 1f) else 0f },
-                label = { "${time(player.position)} z ${time(player.duration)}" },
+                label = { tr("{0} z {1}", time(player.position), time(player.duration)) },
                 onSeek = { player.seekTo((it * player.duration).toLong()) },
             )
         }
         ConversationSeekBar(conversation, levels, seek,
             if (compact) Modifier.height(48.dp) else Modifier)
-        if (player.failed) Text("Nahrávku se nepodařilo přehrát.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (player.failed) Text(tr("Nahrávku se nepodařilo přehrát."), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
         // Na šířku by lišta s časem zabrala půlku obrazovky.
         if (!compact || LocalConfiguration.current.screenHeightDp >= 480) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             // Samostatná část: každou čtvrtsekundu se překreslí jen čas, ne celá lišta.
@@ -212,17 +215,17 @@ fun PlayerBar(player: CallPlayer, conversation: Conversation?, levels: List<Int>
             val showInfo = maxWidth >= 206.dp + with(LocalDensity.current) { 56.sp.toDp() }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 val speed = speedLabel(player.speed)
-                TextButton(player::nextSpeed, Modifier.semantics { contentDescription = "Rychlost přehrávání $speed" },
+                TextButton(player::nextSpeed, Modifier.semantics { contentDescription = tr("Rychlost přehrávání {0}", speed) },
                     contentPadding = PaddingValues(0.dp)) {
                     Text(speed, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, color = scheme.onSurface)
                 }
-                IconButton({ player.skip(-SKIP_MS) }) { Icon(AppIcons.Rewind, "Zpět o 10 sekund", Modifier.size(28.dp)) }
+                IconButton({ player.skip(-SKIP_MS) }) { Icon(AppIcons.Rewind, tr("Zpět o 10 sekund"), Modifier.size(28.dp)) }
                 IconButton(player::toggle, Modifier.size(if (compact) 48.dp else 54.dp).background(scheme.primary, CircleShape)) {
-                    if (player.playing) Icon(AppIcons.Pause, "Pozastavit", Modifier.size(28.dp), tint = scheme.onPrimary)
-                    else Icon(AppIcons.Play, "Přehrát", Modifier.size(28.dp), tint = scheme.onPrimary)
+                    if (player.playing) Icon(AppIcons.Pause, tr("Pozastavit"), Modifier.size(28.dp), tint = scheme.onPrimary)
+                    else Icon(AppIcons.Play, tr("Přehrát"), Modifier.size(28.dp), tint = scheme.onPrimary)
                 }
-                IconButton({ player.skip(SKIP_MS) }) { Icon(AppIcons.Forward, "Dopředu o 10 sekund", Modifier.size(28.dp)) }
-                if (showInfo) IconButton(onInfo) { Icon(AppIcons.Wave, "O nahrávce") }
+                IconButton({ player.skip(SKIP_MS) }) { Icon(AppIcons.Forward, tr("Dopředu o 10 sekund"), Modifier.size(28.dp)) }
+                if (showInfo) IconButton(onInfo) { Icon(AppIcons.Wave, tr("O nahrávce")) }
             }
         }
     }
@@ -237,4 +240,4 @@ private val SPEECH = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setConten
 private const val SKIP_MS = 10_000L
 private val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
-fun speedLabel(speed: Float): String = (if (speed % 1 == 0f) "${speed.toInt()}" else "$speed".replace('.', ',')) + "×"
+fun speedLabel(speed: Float): String = (if (speed % 1 == 0f) "${speed.toInt()}" else "$speed".let { if (Texts.language == AppLanguage.ENGLISH) it else it.replace('.', ',') }) + "×"

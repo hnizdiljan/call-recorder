@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -40,7 +41,7 @@ class AacEncoder(private val bitRate: Int = 48_000) : AudioEncoder {
         }
 
         override fun finish(frames: Long) {
-            if (track < 0) throw IOException("Enkodér nevytvořil žádná data")
+            if (track < 0) throw IOException(tr("Enkodér nevytvořil žádná data"))
             muxer.stop()
         }
 
@@ -73,7 +74,7 @@ class FlacEncoder : AudioEncoder {
         }
 
         override fun finish(frames: Long) {
-            if (!hasAudio) throw IOException("Enkodér nevytvořil žádná data")
+            if (!hasAudio) throw IOException(tr("Enkodér nevytvořil žádná data"))
             stream.flush()
             writeLength(frames)
         }
@@ -82,7 +83,7 @@ class FlacEncoder : AudioEncoder {
         private fun writeLength(frames: Long) = RandomAccessFile(out, "rw").use { raf ->
             val head = ByteArray(STREAMINFO_LENGTH_AT + 5)
             raf.readFully(head)
-            if (String(head, 0, 4, Charsets.US_ASCII) != "fLaC" || head[4].toInt() and 0x7f != 0) throw IOException("Neplatná hlavička FLAC")
+            if (String(head, 0, 4, Charsets.US_ASCII) != "fLaC" || head[4].toInt() and 0x7f != 0) throw IOException(tr("Neplatná hlavička FLAC"))
             // 36 bitů: spodní půlka prvního bajtu a čtyři další.
             head[STREAMINFO_LENGTH_AT] = ((head[STREAMINFO_LENGTH_AT].toInt() and 0xf0) or ((frames shr 32).toInt() and 0x0f)).toByte()
             for (i in 1..4) head[STREAMINFO_LENGTH_AT + i] = (frames shr (32 - 8 * i)).toByte()
@@ -112,7 +113,7 @@ private fun encodeToFile(source: PcmSource, format: MediaFormat, out: File, open
         }
         // Po návratu se maže WAV, proto musí být výstup opravdu na disku.
         RandomAccessFile(out, "rw").use {
-            if (it.length() == 0L) throw IOException("Výstup je prázdný")
+            if (it.length() == 0L) throw IOException(tr("Výstup je prázdný"))
             it.fd.sync()
         }
     } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
@@ -12,7 +13,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Hlášky pro uživatele, když model neodpoví. */
-class ChatErrors(val filtered: String, val tooLong: String, val refused: String, val incomplete: String)
+class ChatErrors(private val filteredText: String, private val tooLongText: String, private val refusedText: String, private val incompleteText: String) {
+    val filtered: String get() = tr(filteredText)
+    val tooLong: String get() = tr(tooLongText)
+    val refused: String get() = tr(refusedText)
+    val incomplete: String get() = tr(incompleteText)
+}
 
 /** Chatovací model; odpověď má vždy předepsaný tvar. */
 interface ChatModel {
@@ -35,7 +41,7 @@ class AzureChat(private val http: AzureHttp) : ChatModel {
             JSON.encodeToString(body).toRequestBody("application/json".toMediaType()),
         ) { code, reply ->
             when {
-                code == 404 -> ServiceException.Rejected("Model „${azure.deployment}“ v Azure není")
+                code == 404 -> ServiceException.Rejected(tr("Model „{0}“ v Azure není", azure.deployment))
                 code == 400 && "content_filter" in reply -> ServiceException.Rejected(errors.filtered)
                 code == 400 && "context_length_exceeded" in reply -> ServiceException.Rejected(errors.tooLong)
                 else -> null
@@ -49,7 +55,7 @@ class AzureChat(private val http: AzureHttp) : ChatModel {
             if (choice?.finishReason != "stop") throw ServiceException.Temporary(errors.incomplete)
             JSON.decodeFromString(answer, choice.message.content.orEmpty())
         } catch (e: SerializationException) {
-            throw ServiceException.Temporary("Azure vrátil nečitelnou odpověď")
+            throw ServiceException.Temporary(tr("Azure vrátil nečitelnou odpověď"))
         }
     }
 

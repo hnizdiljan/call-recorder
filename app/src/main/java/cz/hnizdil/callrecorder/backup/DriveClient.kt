@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.backup
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.Service
 import cz.hnizdil.callrecorder.processing.ServiceAnswer
 import cz.hnizdil.callrecorder.processing.ServiceException
@@ -54,7 +55,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
             addQueryParameter("q", "$query and trashed = false")
             addQueryParameter("orderBy", "createdTime")
             addQueryParameter("pageSize", FIND_PAGE_SIZE.toString())
-            addQueryParameter("fields", "nextPageToken,files(id,size,md5Checksum)")
+            addQueryParameter("fields", "nextPageToken,files(id,name,size,md5Checksum)")
         }
         // Stránka může být prázdná, i když další stránka soubor má.
         var page = send(token, url).read(FileList.serializer())
@@ -151,7 +152,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         val started = send(token, url(path, id) { addQueryParameter("uploadType", "resumable") }, method, metadata)
         val target = started.location?.toHttpUrlOrNull()
         if (target == null || target.host != base.host || target.scheme != base.scheme || target.port != base.port) {
-            throw ServiceException.Temporary("Google Disk nepřijal začátek nahrávání")
+            throw ServiceException.Temporary(tr("Google Disk nepřijal začátek nahrávání"))
         }
         checkConsent()
         // Adresa nahrávání je sama jednorázovým klíčem, token už nepotřebuje.
@@ -170,7 +171,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         if (parsed != null) return parsed
         if (existingId != null) return existingId
         if (tags != null) find(token, tags)?.id?.takeIf(String::isNotBlank)?.let { return it }
-        throw ServiceException.Temporary("Google Disk vrátil nečitelnou odpověď")
+        throw ServiceException.Temporary(tr("Google Disk vrátil nečitelnou odpověď"))
     }
 
     private suspend fun send(token: String, url: HttpUrl, method: String = "GET", body: RequestBody? = null, refused: String? = null): ServiceAnswer =
@@ -183,11 +184,11 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         fun says(vararg reasons: String) = reasons.any { "\"$it\"" in answer.text }
         throw when {
             code == 401 || says("insufficientPermissions", "insufficientScopes") -> ServiceException.SignedOut()
-            code == 403 && says("rateLimitExceeded", "userRateLimitExceeded") -> ServiceException.Temporary("Google Disk je přetížený")
-            code == 403 && says("storageQuotaExceeded") -> ServiceException.Rejected("Na Google Disku není volné místo")
+            code == 403 && says("rateLimitExceeded", "userRateLimitExceeded") -> ServiceException.Temporary(tr("Google Disk je přetížený"))
+            code == 403 && says("storageQuotaExceeded") -> ServiceException.Rejected(tr("Na Google Disku není volné místo"))
             code == 403 && says("accessNotConfigured", "SERVICE_DISABLED") ->
-                ServiceException.Rejected("V projektu Google není zapnuté Google Drive API")
-            code == 403 || code == 404 -> ServiceException.Rejected(refused ?: "Google Disk zálohu odmítl ($code)")
+                ServiceException.Rejected(tr("V projektu Google není zapnuté Google Drive API"))
+            code == 403 || code == 404 -> ServiceException.Rejected(refused ?: tr("Google Disk zálohu odmítl ({0})", code))
             else -> http.failure(Service.DRIVE, code)
         }
     }
@@ -195,7 +196,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
     private fun <T> ServiceAnswer.read(type: DeserializationStrategy<T>): T = try {
         JSON.decodeFromString(type, text)
     } catch (e: SerializationException) {
-        throw ServiceException.Temporary("Google Disk vrátil nečitelnou odpověď")
+        throw ServiceException.Temporary(tr("Google Disk vrátil nečitelnou odpověď"))
     }
 
     private fun url(path: String, id: String? = null, configure: HttpUrl.Builder.() -> Unit) =
@@ -205,7 +206,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         }.build()
 
     private fun validId(id: String): String {
-        require(FILE_ID.matches(id)) { "Neplatné ID souboru na Google Disku" }
+        require(FILE_ID.matches(id)) { tr("Neplatné ID souboru na Google Disku") }
         return id
     }
 
@@ -226,7 +227,7 @@ class DriveClient(private val http: ServiceHttp, baseUrl: String = "https://www.
         const val FIND_PAGE_SIZE = 20
         /** Malé soubory (.json, .txt, krátké .m4a) jdou jedním požadavkem; větší přes resumable. */
         const val MULTIPART_LIMIT = 512L * 1024
-        private const val NOT_USABLE = "Do této složky nejde zálohovat, vyberte jinou na svém Disku"
+        private val NOT_USABLE: String get() = tr("Do této složky nejde zálohovat, vyberte jinou na svém Disku")
         private val FILE_ID = Regex("^[A-Za-z0-9_-]+$")
         private val JSON = Json { ignoreUnknownKeys = true; explicitNulls = false }
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()

@@ -2,6 +2,9 @@ package cz.hnizdil.callrecorder.processing
 
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.ContactDetails
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.mark
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.cleanKey
 import java.time.ZonedDateTime
@@ -31,9 +34,9 @@ class OpenAiChat(private val http: ServiceHttp, private val baseUrl: String = "h
         if (reply.code != 200) throw when {
             // Vyčerpaný kredit hlásí OpenAI stejně jako přetížení, čekání ale nepomůže.
             reply.code == 429 && ("insufficient_quota" in reply.text || "credit_balance_exhausted" in reply.text) ->
-                ServiceException.NoAccess("Na účtu OpenAI došel kredit")
+                ServiceException.NoAccess(tr("Na účtu OpenAI došel kredit"))
             // Klíč platí, jen nesmí k modelu; hláška o neplatném klíči by vedla k jeho zbytečné výměně.
-            reply.code == 403 || reply.code == 404 -> ServiceException.NoAccess("Účet OpenAI nemá přístup k modelu GPT-6 Luna")
+            reply.code == 403 || reply.code == 404 -> ServiceException.NoAccess(tr("Účet OpenAI nemá přístup k modelu GPT-6 Luna"))
             reply.code == 400 && "context_length_exceeded" in reply.text -> ServiceException.Rejected(errors.tooLong)
             else -> http.failure(Service.OPENAI, reply.code)
         }
@@ -48,7 +51,7 @@ class OpenAiChat(private val http: ServiceHttp, private val baseUrl: String = "h
             }
             JSON.decodeFromString(answer, parts.filter { it.type == "output_text" }.joinToString("") { it.text.orEmpty() })
         } catch (e: SerializationException) {
-            throw ServiceException.Temporary("OpenAI vrátilo nečitelnou odpověď")
+            throw ServiceException.Temporary(tr("OpenAI vrátilo nečitelnou odpověď"))
         }
     }
 
@@ -84,8 +87,8 @@ class OpenAiChat(private val http: ServiceHttp, private val baseUrl: String = "h
 class LunaSummarizer(http: ServiceHttp, baseUrl: String = "https://api.openai.com") : ChatSummarizer(
     OpenAiChat(http, baseUrl),
     ChatErrors(
-        filtered = "OpenAI obsah hovoru odmítlo (filtr obsahu)", tooLong = "Hovor je na shrnutí příliš dlouhý",
-        refused = "Model hovor shrnout odmítl", incomplete = "OpenAI vrátilo neúplné shrnutí",
+        filteredText = mark("OpenAI obsah hovoru odmítlo (filtr obsahu)"), tooLongText = mark("Hovor je na shrnutí příliš dlouhý"),
+        refusedText = mark("Model hovor shrnout odmítl"), incompleteText = mark("OpenAI vrátilo neúplné shrnutí"),
     ),
 ) {
     override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary =
@@ -96,7 +99,7 @@ class LunaSummarizer(http: ServiceHttp, baseUrl: String = "https://api.openai.co
 
     /** Ověří klíč shrnutím jedné věty; vrací popis problému, nebo null. */
     suspend fun check(settings: AzureSettings): String? = try {
-        summarize(SummaryRequest(CallDirection.UNKNOWN, null, "", ZonedDateTime.now(), listOf(true to "Dobrý den, to je jen zkouška.")), settings)
+        summarize(SummaryRequest(CallDirection.UNKNOWN, null, "", ZonedDateTime.now(), listOf(true to tr("Dobrý den, to je jen zkouška.")), language = Texts.output.toLanguageTag()), settings)
         null
     } catch (e: ServiceException) {
         e.message

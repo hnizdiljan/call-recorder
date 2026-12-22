@@ -1,0 +1,992 @@
+Odemknout Call Recorder	Unlock Call Recorder	Odblokuj Call Recorder
+Připojení k Azure je uložené	The Azure connection is saved	Połączenie z Azure zostało zapisane
+Připojení k Azure se nepodařilo převzít	The Azure connection could not be imported	Nie udało się przejąć połączenia z Azure
+Hovory	Calls	Rozmowy
+Úkoly	Tasks	Zadania
+Nastavení	Settings	Ustawienia
+Zálohu se nepodařilo spustit ({0})	The backup could not be started ({0})	Nie udało się uruchomić kopii zapasowej ({0})
+Pro změnu cíle nejprve odpojte původní účet	To change the destination, disconnect the current account first	Aby zmienić miejsce docelowe, najpierw odłącz dotychczasowe konto
+Vyberte složku, ne soubor	Choose a folder, not a file	Wybierz folder, a nie plik
+Tohle je složka samotné zálohy, vyberte jinou	This is the backup’s own folder, choose another one	To folder samej kopii zapasowej, wybierz inny
+Do složky {0} nemáte právo ukládat	You are not allowed to save to the folder {0}	Nie masz uprawnień do zapisu w folderze {0}
+{0} neodpovídá	{0} is not responding	{0} nie odpowiada
+Nahrávka chybí	The recording is missing	Brak nagrania
+Změnilo se nastavení zálohy	The backup settings have changed	Zmieniły się ustawienia kopii zapasowej
+Záloha selhala ({0})	The backup failed ({0})	Kopia zapasowa nie powiodła się ({0})
+Nahrávky hovorů	Call recordings	Nagrania rozmów
+Google Disk	Google Drive	Dysk Google
+d. M. yyyy H:mm	d MMM yyyy H:mm	d.MM.yyyy H:mm
+příchozí hovor	incoming call	połączenie przychodzące
+odchozí hovor	outgoing call	połączenie wychodzące
+, délka {0}	, length {0}	, czas trwania {0}
+\nÚkoly:	\nTasks:	\nZadania:
+\nPřepis:	\nTranscript:	\nTranskrypcja:
+Já	Me	Ja
+ (nejisté)	 (uncertain)	 (niepewne)
+Google nevydal přístup k Disku	Google did not grant access to Drive	Google nie przyznał dostępu do Dysku
+Přihlášení se nedokončilo. Když se okno zavřelo samo, zkontrolujte projekt Google	Sign-in was not completed. If the window closed on its own, check the Google project	Logowanie nie zostało ukończone. Jeśli okno zamknęło się samo, sprawdź projekt Google
+Google tuto aplikaci nezná. Založte projekt Google podle návodu, nebo v něm opravte název balíčku a otisk SHA-1	Google does not know this app. Set up a Google project following the guide, or correct the package name and SHA-1 fingerprint in it	Google nie zna tej aplikacji. Utwórz projekt Google według instrukcji albo popraw w nim nazwę pakietu i odcisk SHA-1
+Spojení s Googlem se přerušilo	The connection to Google was interrupted	Połączenie z Google zostało przerwane
+Google přihlášení nedokončil. Zkuste to za chvíli; když to nepomůže, zkontrolujte projekt Google	Google did not complete the sign-in. Try again in a while; if that does not help, check the Google project	Google nie dokończył logowania. Spróbuj ponownie za chwilę; jeśli to nie pomoże, sprawdź projekt Google
+Přihlášení ke Googlu selhalo ({0})	Signing in to Google failed ({0})	Logowanie do Google nie powiodło się ({0})
+Google Disk nepřijal začátek nahrávání	Google Drive did not accept the start of the upload	Dysk Google nie przyjął początku przesyłania
+Google Disk vrátil nečitelnou odpověď	Google Drive returned an unreadable response	Dysk Google zwrócił nieczytelną odpowiedź
+Google Disk je přetížený	Google Drive is overloaded	Dysk Google jest przeciążony
+Na Google Disku není volné místo	There is no free space on Google Drive	Na Dysku Google nie ma wolnego miejsca
+V projektu Google není zapnuté Google Drive API	Google Drive API is not turned on in the Google project	W projekcie Google nie włączono Google Drive API
+Google Disk zálohu odmítl ({0})	Google Drive rejected the backup ({0})	Dysk Google odrzucił kopię zapasową ({0})
+Neplatné ID souboru na Google Disku	Invalid Google Drive file ID	Nieprawidłowy identyfikator pliku na Dysku Google
+Do této složky nejde zálohovat, vyberte jinou na svém Disku	Backups cannot be saved to this folder, choose another one on your Drive	W tym folderze nie można zapisać kopii zapasowej, wybierz inny na swoim Dysku
+V sestavení chybí ONEDRIVE_CLIENT_ID. Viz docs/onedrive.md.	ONEDRIVE_CLIENT_ID is missing from this build. See docs/onedrive.md.	W kompilacji brakuje ONEDRIVE_CLIENT_ID. Zobacz docs/onedrive.md.
+Zkontrolujte registraci aplikace v Microsoft Entra	Check the app registration in Microsoft Entra	Sprawdź rejestrację aplikacji w Microsoft Entra
+Přihlášení k Microsoftu nebylo dokončeno. Zkuste to znovu.	Signing in to Microsoft was not completed. Try again.	Logowanie do Microsoft nie zostało ukończone. Spróbuj ponownie.
+Přihlaste se znovu k OneDrivu	Sign in to OneDrive again	Zaloguj się ponownie do OneDrive
+Microsoft vrátil nečitelnou odpověď	Microsoft returned an unreadable response	Microsoft zwrócił nieczytelną odpowiedź
+Na OneDrivu není volné místo	There is no free space on OneDrive	W OneDrive nie ma wolnego miejsca
+OneDrive je přetížený	OneDrive is overloaded	OneDrive jest przeciążony
+OneDrive nepovolil přístup k souboru nebo složce	OneDrive did not allow access to the file or folder	OneDrive nie zezwolił na dostęp do pliku lub folderu
+Soubor na OneDrivu je právě zamčený	The file on OneDrive is locked at the moment	Plik w OneDrive jest teraz zablokowany
+Soubor přesahuje limit 250 MB pro OneDrive	The file exceeds the 250 MB limit for OneDrive	Plik przekracza limit 250 MB dla OneDrive
+OneDrive nevrátil odkaz na soubor	OneDrive did not return a link to the file	OneDrive nie zwrócił linku do pliku
+Odkaz ke stažení už neplatí	The download link has expired	Link do pobrania stracił ważność
+Obnova selhala ({0})	The restore failed ({0})	Przywracanie nie powiodło się ({0})
+Obnova se nedokončila, {0} neodpovídá. Spusťte ji znovu.	The restore was not completed, {0} is not responding. Start it again.	Przywracanie nie zostało ukończone, {0} nie odpowiada. Uruchom je ponownie.
+V telefonu není dost místa, nahrávky se neobnovily všechny	There is not enough space on the phone, so not all recordings were restored	W telefonie jest za mało miejsca, nie przywrócono wszystkich nagrań
+Část zálohy na OneDrivu chybí nebo je poškozená. Dokončete zálohu a opakujte obnovu.	Part of the backup on OneDrive is missing or damaged. Complete the backup and run the restore again.	Części kopii zapasowej w OneDrive brakuje lub jest uszkodzona. Dokończ kopię zapasową i ponów przywracanie.
+Něco se z Disku nestáhlo, zkuste obnovu znovu	Something was not downloaded from Drive, try the restore again	Nie wszystko pobrało się z Dysku, spróbuj przywrócić ponownie
+Neúplná záloha hovoru na OneDrivu	Incomplete call backup on OneDrive	Niepełna kopia zapasowa rozmowy w OneDrive
+Telefon aplikaci nezná, spárujte ji znovu	The phone does not recognise the app, pair it again	Telefon nie zna aplikacji, sparuj ją ponownie
+Nečekaná odpověď ladění	Unexpected debugging response	Nieoczekiwana odpowiedź debugowania
+Nečitelná odpověď ladění	Unreadable debugging response	Nieczytelna odpowiedź debugowania
+Ladění nenabízí bezpečné spojení	Debugging does not offer a secure connection	Debugowanie nie oferuje bezpiecznego połączenia
+Spojení nejde ověřit	The connection cannot be verified	Nie można zweryfikować połączenia
+Kód nesouhlasí	The code does not match	Kod się nie zgadza
+Telefon poslal nečitelnou odpověď	The phone sent an unreadable response	Telefon wysłał nieczytelną odpowiedź
+Nečekaná odpověď při párování	Unexpected response during pairing	Nieoczekiwana odpowiedź podczas parowania
+Přímý záznam neběží. Spusťte ho znovu v nastavení.	Direct recording is not running. Start it again in settings.	Bezpośrednie nagrywanie nie działa. Uruchom je ponownie w ustawieniach.
+z přímého záznamu nepřišel žádný zvuk	direct recording delivered no sound	z bezpośredniego nagrywania nie dotarł żaden dźwięk
+přímý záznam skončil před koncem hovoru	direct recording ended before the call did	bezpośrednie nagrywanie zakończyło się przed końcem rozmowy
+přímý záznam hovoru	direct call recording	bezpośrednie nagrywanie rozmowy
+Na portu pomocníka odpovídá něco jiného	Something else is answering on the helper’s port	Na porcie modułu pomocniczego odpowiada coś innego
+Zapněte v telefonu Ladění přes USB, jinak se přímý záznam hned ukončí.	Turn on USB debugging on the phone, otherwise direct recording will stop right away.	Włącz w telefonie Debugowanie USB, inaczej bezpośrednie nagrywanie od razu się zakończy.
+Telefon není připojený k Wi-Fi. Přímý záznam se spouští přes bezdrátové ladění a to bez Wi-Fi nefunguje.	The phone is not connected to Wi-Fi. Direct recording is started through wireless debugging, which does not work without Wi-Fi.	Telefon nie jest połączony z Wi-Fi. Bezpośrednie nagrywanie uruchamia się przez debugowanie bezprzewodowe, a ono nie działa bez Wi-Fi.
+Okno s kódem se v nastavení telefonu neobjevilo	The window with the code did not appear in the phone settings	Okno z kodem nie pojawiło się w ustawieniach telefonu
+Kód jste nezadali, začněte znovu	No code was entered, start again	Nie podano kodu, zacznij od nowa
+Okno s kódem už není otevřené, začněte znovu	The window with the code is no longer open, start again	Okno z kodem nie jest już otwarte, zacznij od nowa
+Bezdrátové ladění není zapnuté	Wireless debugging is not turned on	Debugowanie bezprzewodowe nie jest włączone
+Pomocník se v telefonu nespustil	The helper did not start on the phone	Moduł pomocniczy nie uruchomił się w telefonie
+Pomocník neodpovídá	The helper is not responding	Moduł pomocniczy nie odpowiada
+Hovory se teď nahrávají přímo, i v autě. Bezdrátové ladění můžete vypnout a od Wi-Fi se odpojit.	Calls are now recorded directly, even in the car. You can turn off wireless debugging and disconnect from Wi-Fi.	Rozmowy są teraz nagrywane bezpośrednio, także w samochodzie. Możesz wyłączyć debugowanie bezprzewodowe i odłączyć się od Wi-Fi.
+Zapněte ještě Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.	Turn on USB debugging too. Without it, direct recording will stop as soon as you turn off wireless debugging.	Włącz jeszcze Debugowanie USB. Bez niego bezpośrednie nagrywanie zakończy się, gdy wyłączysz debugowanie bezprzewodowe.
+Kód nesouhlasí. Otevřete okno s kódem znovu a opište nový.	The code does not match. Open the window with the code again and enter the new one.	Kod się nie zgadza. Otwórz ponownie okno z kodem i przepisz nowy.
+Telefon aplikaci nezná, spárujte ji znovu.	The phone does not recognise the app, pair it again.	Telefon nie zna aplikacji, sparuj ją ponownie.
+Ladění neodpovídá. Nechte okno s kódem otevřené, dokud kód neodešlete.	Debugging is not responding. Keep the window with the code open until you send the code.	Debugowanie nie odpowiada. Nie zamykaj okna z kodem, dopóki nie wyślesz kodu.
+Párovací kód	Pairing code	Kod parowania
+Smazat číslici	Delete digit	Usuń cyfrę
+Opište kód z okna níž	Enter the code from the window below	Przepisz kod z okna poniżej
+Schovat	Hide	Ukryj
+Ukázat	Show	Pokaż
+Zrušit	Cancel	Anuluj
+přímý záznam skončil dřív než hovor	direct recording ended earlier than the call	bezpośrednie nagrywanie zakończyło się wcześniej niż rozmowa
+Systém zpracování v telefonu přerušil	The system interrupted processing on the phone	System przerwał przetwarzanie w telefonie
+Zpracování v telefonu nejde spustit	Processing on the phone cannot be started	Nie można uruchomić przetwarzania w telefonie
+Model právě pracuje na jiném hovoru	The model is working on another call	Model pracuje teraz nad inną rozmową
+Telefon tento model nepodporuje, zkuste jiný	The phone does not support this model, try another one	Telefon nie obsługuje tego modelu, wypróbuj inny
+Na zpracování v telefonu nestačí paměť, zkuste menší model	There is not enough memory for processing on the phone, try a smaller model	Za mało pamięci na przetwarzanie w telefonie, wypróbuj mniejszy model
+Zpracování v telefonu selhalo ({0})	Processing on the phone failed ({0})	Przetwarzanie w telefonie nie powiodło się ({0})
+Model není stažený	The model is not downloaded	Model nie jest pobrany
+Tento model neumí přepisovat	This model cannot transcribe	Ten model nie potrafi tworzyć transkrypcji
+Pro pracovní soubory modelu {0} je potřeba {1} volného místa	The working files of the model {0} need {1} of free space	Pliki robocze modelu {0} wymagają {1} wolnego miejsca
+Model nevrátil platné shrnutí. Zkuste to znovu.	The model did not return a valid summary. Try again.	Model nie zwrócił prawidłowego podsumowania. Spróbuj ponownie.
+V přepisu není řeč	There is no speech in the transcript	W transkrypcji nie ma mowy
+Nejpřesnější a rychlý.	The most accurate, and fast.	Najdokładniejszy i szybki.
+Skoro stejně přesný, ale několikrát pomalejší.	Almost as accurate, but several times slower.	Prawie tak samo dokładny, ale kilka razy wolniejszy.
+Upravený Parakeet, na hovorech o něco slabší.	A modified Parakeet, slightly weaker on calls.	Zmodyfikowany Parakeet, w rozmowach nieco słabszy.
+Původní model od NVIDIA.	The original model from NVIDIA.	Oryginalny model firmy NVIDIA.
+Whisper doučený na češtině, jiné jazyky neumí. Jen pro nekomerční použití.	Whisper trained further on Czech, does not know other languages. For non-commercial use only.	Whisper douczony na języku czeskim, nie zna innych języków. Tylko do użytku niekomercyjnego.
+Poloviční velikost, umí přes 90 jazyků.	Half the size, knows over 90 languages.	O połowę mniejszy, zna ponad 90 języków.
+Rychlejší a nenáročná na paměť.	Faster and light on memory.	Szybsza i nie wymaga dużo pamięci.
+Větší model, píše lépe, ale pomaleji.	A larger model, writes better but more slowly.	Większy model, pisze lepiej, ale wolniej.
+Na převod nahrávky není v telefonu dost místa	There is not enough space on the phone to convert the recording	W telefonie jest za mało miejsca na konwersję nagrania
+Nahrávka nejde přečíst	The recording cannot be read	Nie można odczytać nagrania
+Vaše strana	Your side	Twój głos
+Druhá strana	The other person	Głos rozmówcy
+Přepis a stahování v telefonu	Transcription and downloads on the phone	Transkrypcja i pobieranie w telefonie
+Stažení se nepovedlo	The download failed	Pobieranie nie powiodło się
+Stahuje se model {0}	Downloading the model {0}	Pobieranie modelu {0}
+Soubor se nestáhl správně. Zkuste to znovu.	The file was not downloaded correctly. Try again.	Plik nie został poprawnie pobrany. Spróbuj ponownie.
+V telefonu je málo místa. Něco smažte a zkuste to znovu.	The phone is low on space. Delete something and try again.	W telefonie jest mało miejsca. Usuń coś i spróbuj ponownie.
+Stahování se opakovaně přerušilo.	The download kept being interrupted.	Pobieranie było wielokrotnie przerywane.
+Soubor {0} se nestáhl správně	The file {0} was not downloaded correctly	Plik {0} nie został poprawnie pobrany
+V telefonu je málo místa	The phone is low on space	W telefonie jest mało miejsca
+Soubor {0} nejde uložit	The file {0} cannot be saved	Nie można zapisać pliku {0}
+Server poslal jinou část souboru	The server sent a different part of the file	Serwer wysłał inną część pliku
+Server odpověděl {0}	The server responded with {0}	Serwer odpowiedział {0}
+Stahování se přerušilo	The download was interrupted	Pobieranie zostało przerwane
+Server neposlal úsek {0}	The server did not send part {0}	Serwer nie wysłał fragmentu {0}
+Server poslal víc, než měl	The server sent more than it should have	Serwer wysłał więcej, niż powinien
+Knihovna pro model je poškozená. Stáhněte model v nastavení znovu.	The model’s library is damaged. Download the model again in settings.	Biblioteka modelu jest uszkodzona. Pobierz model ponownie w ustawieniach.
+Nahrávka nemá zvukovou stopu	The recording has no audio track	Nagranie nie ma ścieżki dźwiękowej
+Volné paměti je {0}, {1} začne od {2}	Free memory is {0}, {1} needs at least {2} to start	Wolna pamięć: {0}, {1} wymaga co najmniej {2}
+V telefonu docházela paměť (zbývalo {0}), zpracování se zastavilo	The phone was running out of memory ({0} left), so processing stopped	W telefonie kończyła się pamięć (pozostało {0}), przetwarzanie zostało zatrzymane
+Model se nepodařilo načíst. Smažte ho a stáhněte znovu.	The model could not be loaded. Delete it and download it again.	Nie udało się wczytać modelu. Usuń go i pobierz ponownie.
+Model přepis nedokončil. Zkuste jiný model.	The model did not finish the transcript. Try another model.	Model nie dokończył transkrypcji. Wypróbuj inny model.
+Azure otázku nebo hovory odmítl (filtr obsahu)	Azure rejected the question or the calls (content filter)	Azure odrzucił pytanie lub rozmowy (filtr treści)
+Hovorů k otázce je moc, zeptejte se přesněji	There are too many calls for this question, be more specific	Pytanie dotyczy zbyt wielu rozmów, zapytaj dokładniej
+Model na otázku odmítl odpovědět	The model refused to answer the question	Model odmówił odpowiedzi na pytanie
+Azure vrátil neúplnou odpověď	Azure returned an incomplete answer	Azure zwrócił niepełną odpowiedź
+Model „{0}“ v Azure není	There is no model “{0}” in Azure	W Azure nie ma modelu „{0}”
+Azure vrátil nečitelnou odpověď	Azure returned an unreadable response	Azure zwrócił nieczytelną odpowiedź
+Azure obsah hovoru odmítl (filtr obsahu)	Azure rejected the content of the call (content filter)	Azure odrzucił treść rozmowy (filtr treści)
+Hovor je na shrnutí příliš dlouhý	The call is too long to summarise	Rozmowa jest za długa, aby ją podsumować
+Model hovor shrnout odmítl	The model refused to summarise the call	Model odmówił podsumowania rozmowy
+Azure vrátil neúplné shrnutí	Azure returned an incomplete summary	Azure zwrócił niepełne podsumowanie
+Čeká se na Wi-Fi s přístupem k internetu	Waiting for Wi-Fi with internet access	Oczekiwanie na Wi-Fi z dostępem do internetu
+Chybí připojení k Azure	Azure is not connected	Brak połączenia z Azure
+Zatím tu není žádný přepsaný hovor, ze kterého by šlo odpovědět	There is no transcribed call yet to answer from	Nie ma tu jeszcze żadnej rozmowy z transkrypcją, na podstawie której można by odpowiedzieć
+V hovorech o tom nic není.	There is nothing about this in your calls.	W rozmowach nic o tym nie ma.
+Přepisuje se hovor v telefonu	Transcribing a call on the phone	Transkrypcja rozmowy w telefonie
+Shrnuje se hovor v telefonu	Summarising a call on the phone	Podsumowywanie rozmowy w telefonie
+Dobrý den, to je jen zkouška.	Hello, this is only a test.	Dzień dobry, to tylko próba.
+Test se nepodařilo připravit	The test could not be prepared	Nie udało się przygotować testu
+Gemini nevrátilo časy slov	Gemini did not return word times	Gemini nie zwróciło czasów słów
+Gemini vrátilo nečitelnou odpověď	Gemini returned an unreadable response	Gemini zwróciło nieczytelną odpowiedź
+Na účtu OpenAI došel kredit	Your OpenAI account has run out of credit	Na koncie OpenAI skończyły się środki
+Účet OpenAI nemá přístup k modelu GPT-6 Luna	Your OpenAI account has no access to the GPT-6 Luna model	Konto OpenAI nie ma dostępu do modelu GPT-6 Luna
+OpenAI vrátilo nečitelnou odpověď	OpenAI returned an unreadable response	OpenAI zwróciło nieczytelną odpowiedź
+OpenAI obsah hovoru odmítlo (filtr obsahu)	OpenAI rejected the content of the call (content filter)	OpenAI odrzuciło treść rozmowy (filtr treści)
+OpenAI vrátilo neúplné shrnutí	OpenAI returned an incomplete summary	OpenAI zwróciło niepełne podsumowanie
+Azure nepřečetl nahrávku	Azure could not read the recording	Azure nie odczytał nagrania
+Přihlaste se znovu ke Google Disku	Sign in to Google Drive again	Zaloguj się ponownie do Dysku Google
+V telefonu není dost volného místa	There is not enough free space on the phone	W telefonie jest za mało wolnego miejsca
+k Azure	for Azure	do Azure
+s Azure	with Azure	z Azure
+odmítl	rejected	odrzucił
+ke Gemini	for Gemini	do Gemini
+s Gemini	with Gemini	z Gemini
+odmítlo	rejected	odrzuciło
+k OpenAI	for OpenAI	do OpenAI
+s OpenAI	with OpenAI	z OpenAI
+k OneDrivu	for OneDrive	do OneDrive
+s OneDrivem	with OneDrive	z OneDrive
+ke Google Disku	for Google Drive	do Dysku Google
+s Google Diskem	with Google Drive	z Dyskiem Google
+Klíč {0} neplatí	The key {0} is not valid	Klucz {0} jest nieprawidłowy
+Adresa {0} nesedí	The address {0} is wrong	Adres {0} jest nieprawidłowy
+{0} teď neodpovídá ({1})	{0} is not responding now ({1})	{0} teraz nie odpowiada ({1})
+{0} požadavek {1} ({2})	{0} {1} the request ({2})	{0} {1} żądanie ({2})
+Spojení {0} se přerušilo	The connection {0} was interrupted	Połączenie {0} zostało przerwane
+Shrnutí v telefonu tu není	Summaries on the phone are not available here	Podsumowanie w telefonie nie jest tu dostępne
+Shrnutí přes OpenAI tu není	Summaries with OpenAI are not available here	Podsumowanie przez OpenAI nie jest tu dostępne
+Chybí připojení k OpenAI	OpenAI is not connected	Brak połączenia z OpenAI
+Shrnutí selhalo ({0})	The summary failed ({0})	Podsumowanie nie powiodło się ({0})
+Shrnutí se nepodařilo dokončit	The summary could not be completed	Nie udało się dokończyć podsumowania
+Hovor	Call	Rozmowa
+Přepis v telefonu tu není	Transcription on the phone is not available here	Transkrypcja w telefonie nie jest tu dostępna
+Přepis se nepodařilo spustit ({0})	The transcription could not be started ({0})	Nie udało się uruchomić transkrypcji ({0})
+Přepis selhal ({0})	The transcription failed ({0})	Transkrypcja nie powiodła się ({0})
+V nahrávce nebyla rozpoznaná řeč, zůstal původní přepis	No speech was recognised in the recording, the original transcript was kept	W nagraniu nie rozpoznano mowy, pozostała poprzednia transkrypcja
+Přepis se nepodařilo dokončit	The transcription could not be completed	Nie udało się dokończyć transkrypcji
+Nahrávku nelze uložit	The recording cannot be saved	Nie można zapisać nagrania
+mikrofon přestal dodávat zvuk (kód {0})	the microphone stopped delivering sound (code {0})	mikrofon przestał dostarczać dźwięk (kod {0})
+zápis nahrávky selhal	writing the recording failed	zapis nagrania nie powiódł się
+{0} {1} kanály {2}	{0} {1} channels {2}	{0} {1} kanały {2}
+Mikrofon se nepodařilo spustit	The microphone could not be started	Nie udało się uruchomić mikrofonu
+Enkodér nevytvořil žádná data	The encoder produced no data	Koder nie utworzył żadnych danych
+Neplatná hlavička FLAC	Invalid FLAC header	Nieprawidłowy nagłówek FLAC
+Výstup je prázdný	The output is empty	Wynik jest pusty
+Nahrávání se přerušilo. Co se stihlo nahrát, najdete v seznamu hovorů.	Recording was interrupted. You will find what was recorded in the list of calls.	Nagrywanie zostało przerwane. To, co udało się nagrać, znajdziesz na liście rozmów.
+Nahrávání se nepodařilo spustit ({0})	Recording could not be started ({0})	Nie udało się uruchomić nagrywania ({0})
+Nahrávání se přerušilo: {0}	Recording was interrupted: {0}	Nagrywanie zostało przerwane: {0}
+Naposledy {0}: {1}	Last time, {0}: {1}	Ostatnio {0}: {1}
+Kdo volá	Who is calling	Kto dzwoni
+Zavřít	Close	Zamknij
+Přímý záznam během hovoru skončil. Zbytek hovoru se nenahrává.	Direct recording stopped during the call. The rest of the call is not being recorded.	Bezpośrednie nagrywanie zakończyło się w trakcie rozmowy. Reszta rozmowy nie jest nagrywana.
+Zpracovává se nahrávka hovoru	Processing the call recording	Przetwarzanie nagrania rozmowy
+Zpracování nahrávky se nepovedlo ({0})	Processing the recording failed ({0})	Przetwarzanie nagrania nie powiodło się ({0})
+Neplatný WAV	Invalid WAV	Nieprawidłowy plik WAV
+Nahrávka je prázdná	The recording is empty	Nagranie jest puste
+Převod zvuku se nepovedl ({0})	Converting the sound failed ({0})	Konwersja dźwięku nie powiodła się ({0})
+Probíhající nahrávání	Recording in progress	Trwające nagrywanie
+Problémy s nahrávkou	Recording problems	Problemy z nagraniem
+Hotová shrnutí	Finished summaries	Gotowe podsumowania
+Párování přímého záznamu	Direct recording pairing	Parowanie bezpośredniego nagrywania
+Šestimístný kód	Six-digit code	Sześciocyfrowy kod
+Opište párovací kód	Enter the pairing code	Przepisz kod parowania
+Okno s kódem nechte otevřené.	Keep the window with the code open.	Nie zamykaj okna z kodem.
+Napsat kód	Enter code	Wpisz kod
+Přímý záznam běží	Direct recording is running	Bezpośrednie nagrywanie działa
+Přímý záznam se nespustil	Direct recording did not start	Bezpośrednie nagrywanie nie uruchomiło się
+Přímý záznam je vypnutý	Direct recording is turned off	Bezpośrednie nagrywanie jest wyłączone
+Aplikaci zůstalo právo zapínat bezdrátové ladění. Odebere se, když přímý záznam znovu spustíte a vypnete, nebo odinstalováním aplikace.	The app still has permission to turn on wireless debugging. It will be removed when you start direct recording again and turn it off, or when you uninstall the app.	Aplikacja nadal ma uprawnienie do włączania debugowania bezprzewodowego. Zostanie ono odebrane, gdy ponownie uruchomisz i wyłączysz bezpośrednie nagrywanie albo odinstalujesz aplikację.
+Přímý záznam neběží	Direct recording is not running	Bezpośrednie nagrywanie nie działa
+Hovory se zatím nahrávají mikrofonem. Spustí se automaticky na Wi-Fi, kde už běžel.	Calls are recorded with the microphone for now. It will start automatically on a Wi-Fi network where it has run before.	Na razie rozmowy są nagrywane mikrofonem. Bezpośrednie nagrywanie uruchomi się automatycznie w sieci Wi-Fi, w której już działało.
+Hovory se nahrávají jen mikrofonem. Klepněte a spusťte ho znovu.	Calls are recorded with the microphone only. Tap to start it again.	Rozmowy są nagrywane tylko mikrofonem. Kliknij i uruchom je ponownie.
+Přímý záznam je zapnutý	Direct recording is on	Bezpośrednie nagrywanie jest włączone
+Běžné hovory se nahrávají samy.	Regular calls are recorded automatically.	Zwykłe rozmowy nagrywają się same.
+Zprovozňuje se přímý záznam	Setting up direct recording	Konfigurowanie bezpośredniego nagrywania
+Dokončete párování v nastavení telefonu.	Complete the pairing in the phone settings.	Dokończ parowanie w ustawieniach telefonu.
+Přímý záznam se spouští	Direct recording is starting	Uruchamianie bezpośredniego nagrywania
+Může čekat na Wi-Fi, kde už běžel. Do té doby se hovory nenahrávají.	It may be waiting for a Wi-Fi network where it has run before. Until then, calls are not recorded.	Może czekać na sieć Wi-Fi, w której już działało. Do tego czasu rozmowy nie są nagrywane.
+Služba usnadnění je vypnutá	The accessibility service is off	Usługa ułatwień dostępu jest wyłączona
+Hovory z aplikací se bez ní nenahrávají a mikrofon není v záloze. Klepněte a zapněte ji znovu.	Without it, calls from apps are not recorded and the microphone is not there as a fallback. Tap to turn it on again.	Bez niej rozmowy z aplikacji nie są nagrywane, a mikrofon nie działa jako rezerwa. Kliknij i włącz ją ponownie.
+Hovory se teď nenahrávají	Calls are not being recorded	Rozmowy nie są teraz nagrywane
+Android aplikaci nenechal běžet na pozadí. Klepněte a nahrávání se obnoví. Příště tomu zabrání povolená Baterie bez omezení.	Android did not let the app run in the background. Tap to resume recording. Allowing Unrestricted battery prevents this next time.	Android nie pozwolił aplikacji działać w tle. Kliknij, a nagrywanie zostanie wznowione. W przyszłości zapobiegnie temu zezwolenie na opcję Bateria bez ograniczeń.
+Přímý záznam neběží. Klepněte a spusťte ho znovu.	Direct recording is not running. Tap to start it again.	Bezpośrednie nagrywanie nie działa. Kliknij i uruchom je ponownie.
+Opravdu zahodit nahrávku?	Really discard the recording?	Na pewno odrzucić nagranie?
+Nahrávám hovor	Recording a call	Nagrywanie rozmowy
+Zahodit	Discard	Odrzuć
+Nahrávat dál	Keep recording	Nagrywaj dalej
+Nahrávka není celá	The recording is incomplete	Nagranie jest niepełne
+Hovor se nenahrál	The call was not recorded	Rozmowa nie została nagrana
+V nahrávce není zvuk	There is no sound in the recording	W nagraniu nie ma dźwięku
+Zkontrolujte nahrávku a nastavení nahrávání.	Check the recording and the recording settings.	Sprawdź nagranie i ustawienia nagrywania.
+Hovor jde do sluchátek	The call is going to headphones	Rozmowa przez słuchawki
+Druhá strana v nahrávce nejspíš nebude. Přepněte hovor do telefonu.	The other person will probably be missing from the recording. Switch the call to the phone.	Rozmówcy prawdopodobnie nie będzie słychać w nagraniu. Przełącz rozmowę na telefon.
+Přepis hovoru se nepodařil	The call could not be transcribed	Transkrypcja rozmowy nie powiodła się
+Shrnutí hovoru se nepodařilo	The call could not be summarised	Podsumowanie rozmowy nie powiodło się
+nejspíš {0}	probably {0}	prawdopodobnie {0}
+úkol|úkoly|úkolů	task|tasks|tasks	zadanie|zadania|zadań
+ pro vás	 for you	 dla ciebie
+Shrnutí hovoru je připraveno	The call summary is ready	Podsumowanie rozmowy jest gotowe
+Shrnutí hovoru: {0}	Call summary: {0}	Podsumowanie rozmowy: {0}
+Otevřete aplikaci ({0})	Open the app ({0})	Otwórz aplikację ({0})
+Otevřete aplikaci pro zobrazení	Open the app to view it	Otwórz aplikację, aby zobaczyć
+Uložit do kontaktů?	Save to contacts?	Zapisać w kontaktach?
+Záloha nahrávek nefunguje	The recording backup is not working	Kopia zapasowa nagrań nie działa
+Ranní přehled úkolů	Morning task overview	Poranny przegląd zadań
+Otevřete aplikaci pro zobrazení úkolů	Open the app to view your tasks	Otwórz aplikację, aby zobaczyć zadania
+Připojit k Wi-Fi	Connect to Wi-Fi	Połącz z Wi-Fi
+dnes {0}	{0} today	dziś {0}
+{0} po termínu	{0} overdue	{0} po terminie
+slib|sliby|slibů	promise|promises|promises	obietnica|obietnice|obietnic
+{0} od druhých	{0} from others	{0} od innych
+Po termínu: {0} ({1})	Overdue: {0} ({1})	Po terminie: {0} ({1})
+Aplikace je zamčená	The app is locked	Aplikacja jest zablokowana
+Odemknout	Unlock	Odblokuj
+Nastavení aplikace se nepodařilo načíst	The app settings could not be loaded	Nie udało się wczytać ustawień aplikacji
+Zkusit znovu	Try again	Spróbuj ponownie
+Z hovoru {0}	From a call on {0}	Z rozmowy {0}
+V telefonu nejsou žádné kontakty	There is no contacts app on the phone	W telefonie nie ma żadnych kontaktów
+H:mm	H:mm	H:mm
+d. M. yyyy	d MMM yyyy	d.MM.yyyy
+Dnes	Today	Dziś
+Včera	Yesterday	Wczoraj
+v telefonu není volné místo	there is no free space on the phone	w telefonie nie ma wolnego miejsca
+server není dostupný	the server is not available	serwer jest niedostępny
+vypršel čas spojení	the connection timed out	upłynął limit czasu połączenia
+nepodařilo se připojit	could not connect	nie udało się połączyć
+chyba zabezpečeného spojení	secure connection error	błąd bezpiecznego połączenia
+Rozpoznávání řeči (VOICE_RECOGNITION)	Speech recognition (VOICE_RECOGNITION)	Rozpoznawanie mowy (VOICE_RECOGNITION)
+Mikrofon (MIC)	Microphone (MIC)	Mikrofon (MIC)
+Kamera (CAMCORDER)	Camera (CAMCORDER)	Kamera (CAMCORDER)
+Nezpracovaný (UNPROCESSED)	Unprocessed (UNPROCESSED)	Nieprzetworzony (UNPROCESSED)
+Hovor (VOICE_COMMUNICATION)	Call (VOICE_COMMUNICATION)	Rozmowa (VOICE_COMMUNICATION)
+spodní	bottom	dolny
+zadní	back	tylny
+nepoužitý, přímý záznam hovoru	not used, direct call recording	nieużywany, bezpośrednie nagrywanie rozmowy
+Probíhající hovor	Call in progress	Trwająca rozmowa
+Právě ukončený hovor	Call just ended	Właśnie zakończona rozmowa
+Hovor přes {0}	Call via {0}	Rozmowa przez {0}
+Skryté číslo	Hidden number	Numer ukryty
+Hovor přes Bluetooth, v nahrávce jste slyšet jen vy	Bluetooth call, only you can be heard in the recording	Rozmowa przez Bluetooth, w nagraniu słychać tylko ciebie
+Hovor přes sluchátka, {0} v nahrávce nejspíš chybí	Headphone call, {0} is probably missing from the recording	Rozmowa przez słuchawki, w nagraniu prawdopodobnie brakuje głosu: {0}
+druhá strana	the other person	rozmówca
+Vypnuto	Off	Wyłączony
+Systémově	By the system	Systemowo
+Klepnutím v aplikaci Telefon	By tapping in the Phone app	Kliknięciem w aplikacji Telefon
+d. M.	d MMM	d.MM
+po termínu {0}	overdue since {0}	po terminie {0}
+zítra{0}	tomorrow{0}	jutro{0}
+do {0}	by {0}	do {0}
+\n\nÚkoly:	\n\nTasks:	\n\nZadania:
+Já: 	Me: 	Ja: 
+ v {0}	 at {0}	 o {0}
+Sdílet shrnutí	Share summary	Udostępnij podsumowanie
+Co mám tento týden komu poslat?	What should I send, and to whom, this week?	Co mam komu wysłać w tym tygodniu?
+S kým mám domluvenou schůzku?	Who do I have a meeting with?	Z kim mam umówione spotkanie?
+Na jaké ceně jsme se naposledy domluvili?	What price did we last agree on?	Jaką cenę ostatnio ustaliliśmy?
+Zeptat se na hovory	Ask about your calls	Zapytaj o rozmowy
+Na co se chcete zeptat?	What would you like to ask?	O co chcesz zapytać?
+Zeptat se	Ask	Zapytaj
+Odpoví model v Azure podle shrnutí a přepisů vašich hovorů. Soukromé hovory se neposílají.	A model in Azure answers from the summaries and transcripts of your calls. Private calls are not sent.	Odpowie model w Azure na podstawie podsumowań i transkrypcji twoich rozmów. Prywatne rozmowy nie są wysyłane.
+Třeba	For example	Na przykład
+Procházím hovory	Going through your calls	Przeglądam rozmowy
+Otevřít hovor	Open call	Otwórz rozmowę
+, čas {0}	, at {0}	, czas {0}
+Odpověď se nepodařila ({0})	The answer failed ({0})	Nie udało się uzyskać odpowiedzi ({0})
+Nahrávání zapnuté, nastavit	Recording is on, change settings	Nagrywanie włączone, ustaw
+Nahrávání vypnuté, nastavit	Recording is off, change settings	Nagrywanie wyłączone, ustaw
+Hledat v hovorech	Search calls	Szukaj w rozmowach
+Hovory se teď nenahrávají, přímý záznam neběží	Calls are not being recorded, direct recording is not running	Rozmowy nie są teraz nagrywane, bezpośrednie nagrywanie nie działa
+Vyřešit	Fix	Rozwiąż
+Nahrávejte obě strany čistě	Record both sides clearly	Nagrywaj wyraźnie obie strony
+Přímý záznam nahraje hovor uvnitř telefonu, ne mikrofonem. Druhá strana je pak lépe slyšet a přepis je přesnější. Zprovoznění zabere pár minut.	Direct recording captures the call inside the phone, not with the microphone. The other person is easier to hear and the transcript is more accurate. Setting it up takes a few minutes.	Bezpośrednie nagrywanie rejestruje rozmowę wewnątrz telefonu, a nie mikrofonem. Rozmówcę lepiej wtedy słychać, a transkrypcja jest dokładniejsza. Konfiguracja zajmuje kilka minut.
+Ukázat jak	Show me how	Pokaż, jak
+Nahrávání je vypnuté	Recording is off	Nagrywanie jest wyłączone
+Zapnout	Turn on	Włącz
+Žádné oblíbené hovory	No favourite calls	Brak ulubionych rozmów
+Otevřete hovor a klepněte nahoře na záložku.	Open a call and tap the bookmark at the top.	Otwórz rozmowę i kliknij zakładkę u góry.
+Žádný hovor s otevřeným úkolem	No calls with open tasks	Brak rozmów z otwartym zadaniem
+Úkoly se tu objeví po shrnutí hovoru.	Tasks appear here once a call is summarised.	Zadania pojawią się tu po podsumowaniu rozmowy.
+Nic se nenašlo	Nothing found	Nic nie znaleziono
+Zkuste jiné slovo.	Try a different word.	Spróbuj użyć innego słowa.
+Zkuste jiné slovo nebo vyberte Všechny.	Try a different word or choose All.	Spróbuj użyć innego słowa lub wybierz Wszystkie.
+Zatím žádné hovory	No calls yet	Nie ma jeszcze rozmów
+Nahrávání je vypnuté. Zapněte ho nahoře.	Recording is off. Turn it on at the top.	Nagrywanie jest wyłączone. Włącz je u góry.
+Až dotelefonujete, nahrávka se tu sama objeví.	When you finish a call, its recording appears here automatically.	Gdy skończysz rozmawiać, nagranie samo się tu pojawi.
+Nejdřív dokončete nastavení telefonu, pak se hovory nahrají samy.	Finish setting up the phone first, then calls will be recorded automatically.	Najpierw dokończ konfigurację telefonu, potem rozmowy będą się nagrywać same.
+Jméno, číslo nebo o čem byla řeč	A name, a number or what you talked about	Imię, numer lub temat rozmowy
+Smazat hledaný text	Clear search	Wyczyść wyszukiwany tekst
+Všechny	All	Wszystkie
+S úkoly ({0})	With tasks ({0})	Z zadaniami ({0})
+S úkoly	With tasks	Z zadaniami
+Oblíbené	Favourites	Ulubione
+Příchozí	Incoming	Przychodzące
+Odchozí	Outgoing	Wychodzące
+Nahrává se	Recording	Nagrywanie
+Zpracovává se	Processing	Przetwarzanie
+Chyba	Error	Błąd
+Jen v telefonu	On the phone only	Tylko w telefonie
+Čeká na přepis	Waiting for transcription	Czeka na transkrypcję
+Přepisuje se	Transcribing	Transkrypcja w toku
+Přepsáno	Transcribed	Transkrypcja gotowa
+Čeká na shrnutí	Waiting for summary	Czeka na podsumowanie
+Shrnuje se	Summarising	Podsumowywanie
+Shrnutí se nepodařilo	The summary failed	Podsumowanie nie powiodło się
+Přepis se nepodařil	The transcription failed	Transkrypcja nie powiodła się
+Místo v nahrávce	Position in the recording	Miejsce w nagraniu
+Nechat	Cancel	Anuluj
+Zpět	Back	Wstecz
+Už nezobrazovat	Do not show again	Nie pokazuj więcej
+Vrátit	Undo	Cofnij
+Hovor už neexistuje	The call no longer exists	Rozmowa już nie istnieje
+Nejspíš jste ho smazali.	You have probably deleted it.	Prawdopodobnie została usunięta.
+Odebrat z oblíbených	Remove from favourites	Usuń z ulubionych
+Přidat do oblíbených	Add to favourites	Dodaj do ulubionych
+Historie s tímto člověkem	History with this person	Historia z tą osobą
+Vytvořit kontakt	Create contact	Utwórz kontakt
+Sdílet nahrávku	Share recording	Udostępnij nagranie
+Přepsat znovu	Transcribe again	Transkrybuj ponownie
+Přepsat v telefonu	Transcribe on the phone	Transkrybuj w telefonie
+Shrnout znovu	Summarise again	Podsumuj ponownie
+Shrnout v telefonu	Summarise on the phone	Podsumuj w telefonie
+Prohodit mluvčí	Swap speakers	Zamień mówiących
+Přehrávat upravený zvuk	Play enhanced sound	Odtwarzaj poprawiony dźwięk
+Přehrávat původní zvuk	Play original sound	Odtwarzaj oryginalny dźwięk
+O nahrávce	About the recording	O nagraniu
+Smazat hovor	Delete call	Usuń rozmowę
+{0} hovor	{0} call	połączenie {0}
+přes 	via 	przez 
+Nahrávka v telefonu není.	The recording is not on the phone.	W telefonie nie ma nagrania.
+Nahrávka v telefonu není, přepis a úkoly zůstaly.	The recording is not on the phone, the transcript and tasks were kept.	W telefonie nie ma nagrania, transkrypcja i zadania pozostały.
+Hlasitost po sekundách; šedě jsou tichá místa.	Volume by second; quiet parts are grey.	Głośność sekunda po sekundzie; na szaro ciche miejsca.
+Nahradit přepis?	Replace the transcript?	Zastąpić transkrypcję?
+Přepis z telefonu bývá méně přesný a nahradí ten současný.	A transcript made on the phone tends to be less accurate, and it will replace the current one.	Transkrypcja z telefonu bywa mniej dokładna i zastąpi obecną.
+Nový přepis nahradí ten současný i s opravami.	The new transcript will replace the current one, including corrections.	Nowa transkrypcja zastąpi obecną wraz z poprawkami.
+Nový přepis nahradí ten současný i s opravami a znovu se zaplatí.	The new transcript will replace the current one, including corrections, and will be charged again.	Nowa transkrypcja zastąpi obecną wraz z poprawkami, a opłata zostanie naliczona ponownie.
+Nahradit	Replace	Zastąp
+ Znovu se zaplatí.	 It will be charged again.	 Opłata zostanie naliczona ponownie.
+Prohodit mluvčí?	Swap speakers?	Zamienić mówiących?
+Nahradit shrnutí?	Replace the summary?	Zastąpić podsumowanie?
+Nové shrnutí nahradí to současné i s otevřenými úkoly, splněné zůstanou.{0}	The new summary will replace the current one, including open tasks; completed ones will stay.{0}	Nowe podsumowanie zastąpi obecne wraz z otwartymi zadaniami, ukończone pozostaną.{0}
+Shrnutí z telefonu bývá slabší a nahradí to současné i s otevřenými úkoly, splněné zůstanou.	A summary made on the phone tends to be weaker, and it will replace the current one, including open tasks; completed ones will stay.	Podsumowanie z telefonu bywa słabsze i zastąpi obecne wraz z otwartymi zadaniami, ukończone pozostaną.
+Shrnutí a otevřené úkoly se podle nových mluvčích vytvoří znovu.{0}	The summary and open tasks will be created again for the new speakers.{0}	Podsumowanie i otwarte zadania zostaną utworzone ponownie po zamianie mówiących.{0}
+Prohodit	Swap	Zamień
+Poslat soukromý hovor?	Send a private call?	Wysłać prywatną rozmowę?
+ Nový přepis nahradí ten současný.	 The new transcript will replace the current one.	 Nowa transkrypcja zastąpi obecną.
+Poslat	Send	Wyślij
+Nechat v telefonu	Keep on the phone	Zostaw w telefonie
+Smazat hovor?	Delete the call?	Usunąć rozmowę?
+Nahrávka, přepis, shrnutí i úkoly se z telefonu nevratně smažou.	The recording, transcript, summary and tasks will be permanently deleted from the phone.	Nagranie, transkrypcja, podsumowanie i zadania zostaną nieodwracalnie usunięte z telefonu.
+ Záloha v cloudu zůstane.	 The backup in the cloud will stay.	 Kopia zapasowa w chmurze pozostanie.
+Smazat	Delete	Usuń
+Další možnosti	More options	Więcej opcji
+ (zapnul se)	 (turned on)	 (włączył się)
+ (nezapnul se)	 (did not turn on)	 (nie włączył się)
+Mikrofon: {0}	Microphone: {0}	Mikrofon: {0}
+Zdroj: {0}	Source: {0}	Źródło: {0}
+není	none	brak
+čeká na odeslání	waiting to be uploaded	czeka na wysłanie
+v cloudu	in the cloud	w chmurze
+nepovedla se ({0})	failed ({0})	nie powiodła się ({0})
+{0}\nHlasitý odposlech: {1}\nZáloha: {2}	{0}\nSpeakerphone: {1}\nBackup: {2}	{0}\nTryb głośnomówiący: {1}\nKopia zapasowa: {2}
+{0} z {1}	{0} of {1}	{0} z {1}
+Nahrávku se nepodařilo přehrát.	The recording could not be played.	Nie udało się odtworzyć nagrania.
+Rychlost přehrávání {0}	Playback speed {0}	Szybkość odtwarzania {0}
+Zpět o 10 sekund	Back 10 seconds	10 sekund wstecz
+Pozastavit	Pause	Wstrzymaj
+Přehrát	Play	Odtwórz
+Dopředu o 10 sekund	Forward 10 seconds	10 sekund do przodu
+Přepsat a shrnout	Transcribe and summarise	Transkrybuj i podsumuj
+Přepsat	Transcribe	Transkrybuj
+Přesto přepsat	Transcribe anyway	Transkrybuj mimo to
+Shrnout	Summarise	Podsumuj
+Přesto shrnout	Summarise anyway	Podsumuj mimo to
+Nastavit	Set up	Ustaw
+Text přepisu se pošle do OpenAI ke shrnutí. Jméno ani číslo z kontaktů se k němu nepřidá.	The transcript text will be sent to OpenAI for summarising. The name and number from your contacts will not be added.	Tekst transkrypcji zostanie wysłany do OpenAI w celu podsumowania. Nie zostanie do niego dodana nazwa ani numer z kontaktów.
+Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure ke shrnutí.	The transcript text and the contact’s name or number will be sent to Azure for summarising.	Tekst transkrypcji oraz nazwa lub numer kontaktu zostaną wysłane do Azure w celu podsumowania.
+Nahrávka a jméno kontaktu se pošlou {0} k přepsání.	The recording and the contact’s name will be sent {0} for transcription.	Nagranie i nazwa kontaktu zostaną wysłane {0} w celu transkrypcji.
+Googlu	to Google	do Google
+do Azure	to Azure	do Azure
+Nahrávka a jméno kontaktu se pošlou {0} k přepsání, text přepisu do OpenAI ke shrnutí.	The recording and the contact’s name will be sent {0} for transcription, and the transcript text to OpenAI for summarising.	Nagranie i nazwa kontaktu zostaną wysłane {0} w celu transkrypcji, a tekst transkrypcji do OpenAI w celu podsumowania.
+Nahrávka a jméno kontaktu se pošlou Googlu k přepsání, text přepisu se jménem nebo číslem do Azure ke shrnutí.	The recording and the contact’s name will be sent to Google for transcription, and the transcript text with the name or number to Azure for summarising.	Nagranie i nazwa kontaktu zostaną wysłane do Google w celu transkrypcji, a tekst transkrypcji z nazwą lub numerem do Azure w celu podsumowania.
+Nahrávka a jméno nebo číslo kontaktu se pošlou do Azure k přepsání a shrnutí.	The recording and the contact’s name or number will be sent to Azure for transcription and summarising.	Nagranie oraz nazwa lub numer kontaktu zostaną wysłane do Azure w celu transkrypcji i podsumowania.
+ Vrátit to nejde.	 This cannot be undone.	 Tego nie można cofnąć.
+Hovor se právě nahrává	The call is being recorded	Rozmowa jest właśnie nagrywana
+Nahrávka se připravuje	The recording is being prepared	Nagranie jest przygotowywane
+Služba pro přepis odmítla klíč. Opravte ho v nastavení.	The transcription service rejected the key. Correct it in settings.	Usługa transkrypcji odrzuciła klucz. Popraw go w ustawieniach.
+Pro přepis stáhněte model do telefonu nebo připojte Azure.	To transcribe, download a model to the phone or connect Azure.	Aby uzyskać transkrypcję, pobierz model do telefonu lub połącz Azure.
+Pro přepis připojte Azure nebo stáhněte model do telefonu.	To transcribe, connect Azure or download a model to the phone.	Aby uzyskać transkrypcję, połącz Azure lub pobierz model do telefonu.
+Hovor zůstává jen v telefonu	The call stays on the phone only	Rozmowa pozostaje tylko w telefonie
+{0}, zkusím to znovu	{0}, trying again	{0}, próba zostanie ponowiona
+Přepíše se, až se stáhne model	It will be transcribed once the model is downloaded	Transkrypcja powstanie po pobraniu modelu
+Přepíše se, až bude telefon nabíjet	It will be transcribed when the phone is charging	Transkrypcja powstanie, gdy telefon będzie się ładować
+Přepis se nepodařil: {0}	The transcription failed: {0}	Transkrypcja nie powiodła się: {0}
+Shrne se, až se stáhne model	It will be summarised once the model is downloaded	Podsumowanie powstanie po pobraniu modelu
+Shrne se, až bude telefon nabíjet	It will be summarised when the phone is charging	Podsumowanie powstanie, gdy telefon będzie się ładować
+Pro shrnutí stáhněte model do telefonu.	To summarise, download a model to the phone.	Aby uzyskać podsumowanie, pobierz model do telefonu.
+Pro shrnutí připojte OpenAI.	To summarise, connect OpenAI.	Aby uzyskać podsumowanie, połącz OpenAI.
+Pro shrnutí připojte Azure.	To summarise, connect Azure.	Aby uzyskać podsumowanie, połącz Azure.
+Shrnutí se nepodařilo: {0}	The summary failed: {0}	Podsumowanie nie powiodło się: {0}
+Shrnutí a úkoly nemá kdo připravit. Vyberte to v nastavení.	Nothing is set up to prepare the summary and tasks. Choose it in settings.	Nie wybrano, co ma przygotować podsumowanie i zadania. Wybierz to w ustawieniach.
+Hovor zatím nemá shrnutí	The call has no summary yet	Rozmowa nie ma jeszcze podsumowania
+V nahrávce nebyla rozpoznaná žádná řeč	No speech was recognised in the recording	W nagraniu nie rozpoznano żadnej mowy
+Hovor zatím není přepsaný	The call is not transcribed yet	Rozmowa nie ma jeszcze transkrypcji
+Zpracovat nahrávku znovu	Process the recording again	Przetwórz nagranie ponownie
+Nenabízet	Do not suggest	Nie proponuj
+Shrnutí	Summary	Podsumowanie
+Není jasné, čí	Not clear whose	Nie wiadomo, czyje
+Přepis	Transcript	Transkrypcja
+Celý přepis	Full transcript	Cała transkrypcja
+Přehrát od této věty	Play from this sentence	Odtwórz od tego zdania
+Nejisté místo, raději si ho poslechněte	Uncertain part, better listen to it	Niepewne miejsce, lepiej je odsłuchaj
+Slyšeno: {0}	Heard: {0}	Usłyszano: {0}
+načítá se model	loading the model	wczytywanie modelu
+úsek {0} z {1}	part {0} of {1}	fragment {0} z {1}
+Volná paměť {0}, nejméně {1}	Free memory {0}, lowest {1}	Wolna pamięć {0}, najmniej {1}
+Přepis zabírá {0}, nejvíc {1}	The transcription uses {0}, highest {1}	Transkrypcja zajmuje {0}, najwięcej {1}
+Přepis v telefonu zabral nejvíc {0} paměti, volné zbylo nejméně {1}.	Transcribing on the phone used up to {0} of memory, at least {1} stayed free.	Transkrypcja w telefonie zajęła najwięcej {0} pamięci, wolnej pozostało co najmniej {1}.
+Hlasitost nahrávky: {0} s zvuku, {1} s ticha	Recording volume: {0} s of sound, {1} s of silence	Głośność nagrania: {0} s dźwięku, {1} s ciszy
+Průběh hovoru	Course of the call	Przebieg rozmowy
+Oba	Both	Obie strony
+Jen já	Only me	Tylko ja
+Jen {0}	Only {0}	Tylko {0}
+Přehrát od {0}	Play from {0}	Odtwórz od {0}
+Žádné hovory	No calls	Brak rozmów
+Hovory s tímto člověkem už v telefonu nejsou.	Calls with this person are no longer on the phone.	Rozmów z tą osobą nie ma już w telefonie.
+Soukromí	Privacy	Prywatność
+, podle kontaktu {0} se stejným číslem	, because of the contact {0} with the same number	, według kontaktu {0} z tym samym numerem
+Naposledy, {0}	Last time, {0}	Ostatnio, {0}
+Otevřené úkoly	Open tasks	Otwarte zadania
+hovor|hovory|hovorů	call|calls|calls	rozmowa|rozmowy|rozmów
+, celkem {0}	, {0} in total	, łącznie {0}
+Hovor bez shrnutí	Call without a summary	Rozmowa bez podsumowania
+Nahrávat a zpracovat	Record and process	Nagrywaj i przetwarzaj
+Jen uložit v telefonu	Only save on the phone	Tylko zapisuj w telefonie
+Nenahrávat	Do not record	Nie nagrywaj
+Přepis, shrnutí, úkoly i záloha.	Transcript, summary, tasks and backup.	Transkrypcja, podsumowanie, zadania i kopia zapasowa.
+Nahrávka se sama nikam nepošle. Přepsat ji můžete ručně v detailu hovoru.	The recording is not sent anywhere on its own. You can transcribe it manually in the call details.	Nagranie samo nigdzie nie zostanie wysłane. Możesz ręcznie utworzyć transkrypcję w szczegółach rozmowy.
+Z hovoru nezůstane nic. Když se přidá k hovoru s někým jiným, zůstane nahrávka jen v telefonu.	Nothing is kept from the call. If this person joins a call with someone else, the recording stays on the phone only.	Z rozmowy nic nie zostanie. Jeśli ta osoba dołączy do rozmowy z kimś innym, nagranie pozostanie tylko w telefonie.
+Zrušit soukromí?	Remove privacy?	Wyłączyć prywatność?
+I dosavadní hovory se budou moct přepisovat a shrnovat ve službách, které používáte. Se zapnutou zálohou se hned uloží i do cloudu.	Past calls can also be transcribed and summarised by the services you use. If backup is on, they will be saved to the cloud right away.	Także dotychczasowe rozmowy będzie można transkrybować i podsumowywać w usługach, których używasz. Jeśli kopia zapasowa jest włączona, od razu zostaną też zapisane w chmurze.
+ Zruší se i u dalších kontaktů se stejným číslem a všech jejich hovorů: {0}.	 It will also be removed for other contacts with the same number and all their calls: {0}.	 Zostanie wyłączona także dla innych kontaktów z tym samym numerem i wszystkich ich rozmów: {0}.
+Zrušit soukromí	Remove privacy	Wyłącz prywatność
+U soukromého kontaktu dosavadní hovory v telefonu zůstanou, jen se už nebudou nikam posílat. Co je v cloudu, smažte tam.	For a private contact, past calls stay on the phone and are no longer sent anywhere. Delete what is already in the cloud there.	Dotychczasowe rozmowy z prywatnym kontaktem pozostaną w telefonie, ale nie będą już nigdzie wysyłane. To, co jest w chmurze, usuń tam.
+O aplikaci	About	O aplikacji
+Verze {0}\nAutor Jan Hnízdil	Version {0}\nAuthor Jan Hnízdil	Wersja {0}\nAutor Jan Hnízdil
+Nahraje hovor a připraví z něj přepis, shrnutí a úkoly. Nahrávky jsou ve vašem telefonu a posílají se jen službám, které sami připojíte.	Records a call and prepares its transcript, summary and tasks. Recordings are on your phone and are sent only to services you connect yourself.	Nagrywa rozmowę i przygotowuje z niej transkrypcję, podsumowanie i zadania. Nagrania są w twoim telefonie i trafiają tylko do usług, które samodzielnie połączysz.
+Co je nového	What’s new	Co nowego
+Další informace	More information	Więcej informacji
+Nejnovější verze	Latest version	Najnowsza wersja
+Ke stažení na GitHubu	Download from GitHub	Do pobrania na GitHubie
+Zdrojový kód	Source code	Kod źródłowy
+Ikony	Icons	Ikony
+Tabler Icons, © Paweł Kuna, licence MIT	Tabler Icons, © Paweł Kuna, MIT licence	Tabler Icons, © Paweł Kuna, licencja MIT
+Verze {0}, {1}	Version {0}, {1}	Wersja {0}, {1}
+Složka se nevybrala, záloha zůstává, kde byla	No folder was chosen, the backup stays where it was	Nie wybrano folderu, kopia zapasowa pozostaje tam, gdzie była
+Nepodařilo se to ({0})	It did not work ({0})	Nie udało się ({0})
+Osobní účet Microsoft	Personal Microsoft account	Osobiste konto Microsoft
+Na {0} zadejte tento kód. Nikomu ho nesdělujte. Po potvrzení se vraťte sem.	Enter this code at {0}. Do not share it with anyone. Come back here after confirming.	Na stronie {0} wpisz ten kod. Nikomu go nie podawaj. Po potwierdzeniu wróć tutaj.
+Prohlížeč nelze otevřít. Zadejte adresu a kód na jiném zařízení.	The browser cannot be opened. Enter the address and the code on another device.	Nie można otworzyć przeglądarki. Wpisz adres i kod na innym urządzeniu.
+Otevřít Microsoft	Open Microsoft	Otwórz Microsoft
+Záloha	Backup	Kopia zapasowa
+V telefonu je všechno, co je v záloze	Everything in the backup is already on the phone	W telefonie jest wszystko, co jest w kopii zapasowej
+Osobní účet Microsoft. Přístup jen do složky aplikace. Po připojení můžete obnovit hovory nebo zapnout zálohu.	Personal Microsoft account. Access only to the app’s own folder. Once connected, you can restore calls or turn on backup.	Osobiste konto Microsoft. Dostęp tylko do folderu aplikacji. Po połączeniu możesz przywrócić rozmowy lub włączyć kopię zapasową.
+Chvilku	One moment	Chwileczkę
+Připojit OneDrive	Connect OneDrive	Połącz OneDrive
+Jen přes Wi-Fi	Wi-Fi only	Tylko przez Wi-Fi
+Jen neměřené připojení. Hodina hovoru má asi 22 MB	Unmetered connections only. An hour of calls is about 22 MB	Tylko sieć bez limitu danych. Godzina rozmowy zajmuje około 22 MB
+Přidat přepis, shrnutí a úkoly	Add transcript, summary and tasks	Dodaj transkrypcję, podsumowanie i zadania
+Textový soubor vedle nahrávky. Bez něj se při obnově vrátí jen nahrávky.	A text file next to the recording. Without it, only recordings can be restored.	Plik tekstowy obok nagrania. Bez niego przywracanie odtworzy tylko nagrania.
+Pro změnu cíle odpojte účet. Smazání hovoru v telefonu zálohu nesmaže. Aplikace soubory v cloudu nešifruje, otevře je každý, kdo má přístup k vašemu účtu.	To change the destination, disconnect the account. Deleting a call on the phone does not delete its backup. The app does not encrypt files in the cloud; anyone with access to your account can open them.	Aby zmienić miejsce docelowe, odłącz konto. Usunięcie rozmowy w telefonie nie usuwa kopii zapasowej. Aplikacja nie szyfruje plików w chmurze, otworzy je każdy, kto ma dostęp do twojego konta.
+Odpojit účet	Disconnect account	Odłącz konto
+Odpojit účet?	Disconnect the account?	Odłączyć konto?
+Hovory se přestanou zálohovat, soubory v cloudu zůstanou. Po novém připojení účtu zálohu znovu zapněte.	Calls will no longer be backed up, files in the cloud will stay. After connecting an account again, turn backup back on.	Rozmowy przestaną trafiać do kopii zapasowej, pliki w chmurze pozostaną. Po ponownym połączeniu konta włącz kopię zapasową jeszcze raz.
+Odpojit	Disconnect	Odłącz
+Zapnout zálohu?	Turn on backup?	Włączyć kopię zapasową?
+Na {0} se uloží nové i starší hovory kromě soukromých. Zapnout ji můžete i později přepínačem.	New and older calls, except private ones, will be saved to {0}. You can also turn it on later with the switch.	W usłudze {0} zostaną zapisane nowe i starsze rozmowy oprócz prywatnych. Możesz ją też włączyć później przełącznikiem.
+Obnovit hovory ze zálohy	Restore calls from backup	Przywróć rozmowy z kopii zapasowej
+Zjišťuji, co v telefonu chybí…	Finding out what is missing on the phone…	Sprawdzam, czego brakuje w telefonie…
+Doplní do telefonu, co v něm chybí	Adds to the phone what is missing there	Uzupełni w telefonie to, czego w nim brakuje
+Obnovuji hovory ze zálohy	Restoring calls from backup	Przywracanie rozmów z kopii zapasowej
+, stahuje se jen přes Wi-Fi	, downloads over Wi-Fi only	, pobieranie tylko przez Wi-Fi
+Zastavit	Stop	Zatrzymaj
+Zbývají 	Remaining: 	Pozostało: 
+Zbývá 	Remaining: 	Pozostało: 
+Obnovit hovory ze zálohy?	Restore calls from backup?	Przywrócić rozmowy z kopii zapasowej?
+ Stahuje se jen přes Wi-Fi.	 Downloads over Wi-Fi only.	 Pobieranie tylko przez Wi-Fi.
+Obnovit	Restore	Przywróć
+V záloze {0} navíc {1}. Vrátí se i ty, které jste v telefonu smazali.	The backup {0} {1} more. Calls you deleted on the phone will come back too.	W kopii zapasowej {0} dodatkowo: {1}. Wrócą także te, które zostały usunięte w telefonie.
+jsou	has	znaleziono
+je	has	znaleziono
+Nahrávka v telefonu chybí u {0}, stáhne se znovu.	The recording of {0} is missing on the phone and will be downloaded again.	Brak nagrania w telefonie dotyczy {0}, zostanie ono pobrane ponownie.
+1 hovoru	1 call	1 rozmowy
+{0} hovorů	{0} calls	{0} rozmów
+Soukromé kontakty v záloze nejsou, v novém telefonu je nejdřív nastavte v Nastavení, Soukromí.	Private contacts are not in the backup; on a new phone, set them up first in Settings, Privacy.	Prywatnych kontaktów nie ma w kopii zapasowej, w nowym telefonie najpierw ustaw je w sekcji Ustawienia, Prywatność.
+Přihlásit	Sign in	Zaloguj się
+Některé hovory se nezálohovaly	Some calls were not backed up	Niektóre rozmowy nie trafiły do kopii zapasowej
+Po zapnutí zálohy se nahrávky uloží do složky {0}. Jinou složku můžete vybrat po připojení. Aplikace na Disku uvidí jen to, co sama vytvořila nebo co jí vyberete.	When you turn on backup, recordings are saved to the folder {0}. You can choose another folder once connected. On Drive, the app only sees what it created itself or what you select for it.	Po włączeniu kopii zapasowej nagrania będą zapisywane w folderze {0}. Inny folder możesz wybrać po połączeniu. Aplikacja zobaczy na Dysku tylko to, co sama utworzyła lub co jej wskażesz.
+Připojit Google Disk	Connect Google Drive	Połącz Dysk Google
+ID disku · {0}	Drive ID · {0}	Identyfikator dysku · {0}
+Záloha je vypnutá. Zapnutím odešlete i starší hovory kromě soukromých.	Backup is off. Turning it on also uploads older calls, except private ones.	Kopia zapasowa jest wyłączona. Po włączeniu zostaną wysłane także starsze rozmowy oprócz prywatnych.
+OneDrive · složka aplikace	OneDrive · app folder	OneDrive · folder aplikacji
+Složka 	Folder 	Folder 
+Změnit	Change	Zmień
+{0} z {1} hovorů zálohováno	{0} of {1} calls backed up	{0} z {1} rozmów w kopii zapasowej
+, naposledy 	, last time 	, ostatnio 
+Zbytek se odešle s další zálohou	The rest will be uploaded with the next backup	Reszta zostanie wysłana z następną kopią zapasową
+, jen přes Wi-Fi	, Wi-Fi only	, tylko przez Wi-Fi
+Připravujeme	Coming soon	W przygotowaniu
+Zadejte adresu ve tvaru https://….cognitiveservices.azure.com	Enter the address as https://….cognitiveservices.azure.com	Podaj adres w postaci https://….cognitiveservices.azure.com
+Vyplňte klíč	Enter the key	Podaj klucz
+Vyplňte model pro shrnutí	Enter the model for summaries	Podaj model do podsumowań
+Přepisuje hovory a dělá z nich shrnutí a úkoly ve vašem vlastním účtu Azure.	Transcribes calls and turns them into summaries and tasks in your own Azure account.	Tworzy transkrypcje rozmów oraz podsumowania i zadania na twoim własnym koncie Azure.
+Adresa	Address	Adres
+Model pro shrnutí	Model for summaries	Model do podsumowań
+Jméno nasazení v Azure, obvykle gpt-6.2-sol.	The deployment name in Azure, usually gpt-6.2-sol.	Nazwa wdrożenia w Azure, zwykle gpt-6.2-sol.
+Připojení funguje, přepis i shrnutí odpovídají.	The connection works, both transcription and summaries respond.	Połączenie działa, transkrypcja i podsumowanie odpowiadają.
+ Azure teď můžete vybrat na předchozí stránce.	 You can now choose Azure on the previous page.	 Azure możesz teraz wybrać na poprzedniej stronie.
+Odpojit Azure	Disconnect Azure	Odłącz Azure
+Odpojit Azure?	Disconnect Azure?	Odłączyć Azure?
+Přepis, shrnutí a otázky přes Azure přestanou fungovat	Transcription, summaries and questions with Azure will stop working	Transkrypcja, podsumowania i pytania przez Azure przestaną działać
+, i přepis přes Gemini	, and so will transcription with Gemini	, podobnie jak transkrypcja przez Gemini
+. Adresa a klíč se z aplikace smažou, hotové přepisy zůstanou.	. The address and key will be deleted from the app, finished transcripts will stay.	. Adres i klucz zostaną usunięte z aplikacji, gotowe transkrypcje pozostaną.
+ Nepovedené hovory doplníte v Nastavení, Přepis a shrnutí.	 To retry failed calls, go to Settings, Transcription and summary.	 Nieudane rozmowy uzupełnisz w sekcji Ustawienia, Transkrypcja i podsumowanie.
+Když Gemini vyberete pro přepis, dostane Google nahrávky hovorů kratších než 15 minut. Aplikace ho žádá, ať je neukládá.	If you choose Gemini for transcription, Google receives recordings of calls shorter than 15 minutes. The app asks it not to store them.	Jeśli wybierzesz Gemini do transkrypcji, Google otrzyma nagrania rozmów krótszych niż 15 minut. Aplikacja prosi, aby ich nie przechowywał.
+Klíč vytvoříte v Google AI Studiu. Pro použití v EU má být u placeného projektu.	Create the key in Google AI Studio. For use in the EU, it should belong to a paid project.	Klucz utworzysz w Google AI Studio. Do użytku w UE powinien należeć do płatnego projektu.
+Klíč funguje. Připojte ještě Azure, bez něj se hovory nepřepíšou.	The key works. Connect Azure as well, calls will not be transcribed without it.	Klucz działa. Połącz jeszcze Azure, bez niego transkrypcje nie powstaną.
+Klíč funguje.	The key works.	Klucz działa.
+Klíč funguje. Gemini teď můžete vybrat na předchozí stránce.	The key works. You can now choose Gemini on the previous page.	Klucz działa. Gemini możesz teraz wybrać na poprzedniej stronie.
+Odebrat klíč	Remove key	Usuń klucz
+Odebrat klíč?	Remove the key?	Usunąć klucz?
+Hovory pak bude přepisovat Azure	Calls will then be transcribed by Azure	Transkrypcje rozmów będzie wtedy tworzyć Azure
+Hovory se pak nebudou přepisovat, dokud nepřipojíte Azure	Calls will then not be transcribed until you connect Azure	Transkrypcje rozmów nie będą wtedy powstawać, dopóki nie połączysz Azure
+Gemini pak nepůjde vybrat pro přepis	Gemini will then not be available for transcription	Gemini nie będzie można wtedy wybrać do transkrypcji
+; klíč se z aplikace smaže a zpátky ho vložíte z Google AI Studia.	; the key will be deleted from the app, and you can add it again from Google AI Studio.	; klucz zostanie usunięty z aplikacji, a ponownie wkleisz go z Google AI Studio.
+Odebrat	Remove	Usuń
+Model GPT-6 Luna připraví z přepisu shrnutí a úkoly. Dostane text hovoru, jeho čas a směr, vaše jméno a slovník. Nahrávku ani jméno a číslo z kontaktů aplikace neposílá.	The GPT-6 Luna model prepares the summary and tasks from the transcript. It receives the text of the call, its time and direction, your name and your vocabulary. The app does not send the recording or the name and number from your contacts.	Model GPT-6 Luna przygotuje z transkrypcji podsumowanie i zadania. Otrzyma tekst rozmowy, jej czas i kierunek, twoje imię i słownik. Aplikacja nie wysyła nagrania ani nazwy i numeru z kontaktów.
+OpenAI může text až 30 dní uchovat kvůli kontrole zneužití. Aplikace ho žádá, ať ho jinak neukládá.	OpenAI may keep the text for up to 30 days to check for abuse. The app asks it not to store it otherwise.	OpenAI może przechowywać tekst do 30 dni w celu wykrywania nadużyć. Aplikacja prosi, aby poza tym go nie zapisywać.
+Klíč vytvoříte na platform.openai.com/api-keys. Shrnutí i ověření klíče se účtují vašemu účtu.	Create the key at platform.openai.com/api-keys. Summaries and the key check are charged to your account.	Klucz utworzysz na platform.openai.com/api-keys. Podsumowania i weryfikacja klucza obciążają twoje konto.
+Ověřit a uložit	Check and save	Sprawdź i zapisz
+ OpenAI teď můžete vybrat na předchozí stránce.	 You can now choose OpenAI on the previous page.	 OpenAI możesz teraz wybrać na poprzedniej stronie.
+Shrnutí a úkoly se přestanou připravovat, dokud nevyberete jinou službu	Summaries and tasks will not be prepared until you choose another service	Podsumowania i zadania przestaną powstawać, dopóki nie wybierzesz innej usługi
+OpenAI pak nepůjde vybrat pro shrnutí	OpenAI will then not be available for summaries	OpenAI nie będzie można wtedy wybrać do podsumowań
+; klíč se z aplikace smaže.	; the key will be deleted from the app.	; klucz zostanie usunięty z aplikacji.
+Klíč obsahuje nepovolené znaky, zkopírujte ho znovu.	The key contains characters that are not allowed, copy it again.	Klucz zawiera niedozwolone znaki, skopiuj go ponownie.
+Klíč	Key	Klucz
+Klíč je uložený. Vyplňte, jen když ho chcete změnit.	The key is saved. Fill this in only to change it.	Klucz jest zapisany. Wypełnij tylko, jeśli chcesz go zmienić.
+Uloží se šifrovaně a už se nezobrazí.	It is stored encrypted and will not be shown again.	Zostanie zapisany w postaci zaszyfrowanej i nie będzie już wyświetlany.
+Uložit a ověřit	Save and check	Zapisz i sprawdź
+Uloženo, ale nefunguje: {0}	Saved, but it does not work: {0}	Zapisano, ale nie działa: {0}
+Nastavení se nepodařilo uložit ({0})	The settings could not be saved ({0})	Nie udało się zapisać ustawień ({0})
+Ověřuji	Checking	Sprawdzam
+Telefon je na Wi-Fi	The phone is on Wi-Fi	Telefon jest połączony z Wi-Fi
+Vývojářské možnosti jsou zapnuté	Developer options are on	Opcje programisty są włączone
+Ladění přes USB je zapnuté	USB debugging is on	Debugowanie USB jest włączone
+Bezdrátové ladění je zapnuté	Wireless debugging is on	Debugowanie bezprzewodowe jest włączone
+Spárováno	Paired	Sparowano
+Krok {0} z {1}	Step {0} of {1}	Krok {0} z {1}
+Připojte telefon k Wi-Fi	Connect the phone to Wi-Fi	Połącz telefon z Wi-Fi
+Přímý záznam se přes ni zprovozňuje. Hovory se nahrávají i bez ní.	It is needed to set up direct recording. Calls are recorded without it too.	Bezpośrednie nagrywanie konfiguruje się przez Wi-Fi. Rozmowy są nagrywane także bez niego.
+Otevřít Wi-Fi	Open Wi-Fi	Otwórz Wi-Fi
+Zapněte vývojářské možnosti	Turn on developer options	Włącz opcje programisty
+Klepněte na Informace o softwaru a pak sedmkrát na Číslo sestavení.	Tap Software information, then tap Build number seven times.	Kliknij Informacje o oprogramowaniu, a potem siedem razy Numer kompilacji.
+Najděte Číslo sestavení a sedmkrát na něj klepněte.	Find Build number and tap it seven times.	Znajdź Numer kompilacji i kliknij go siedem razy.
+ Telefon si může říct o PIN. Pak se vraťte sem.	 The phone may ask for your PIN. Then come back here.	 Telefon może poprosić o PIN. Potem wróć tutaj.
+Otevřít informace o telefonu	Open About phone	Otwórz informacje o telefonie
+Zapněte Ladění přes USB	Turn on USB debugging	Włącz Debugowanie USB
+Přepněte přepínač, potvrďte ho a vraťte se sem. Kabel nepotřebujete, zapnuté ale musí zůstat napořád.	Turn on the switch, confirm it and come back here. You do not need a cable, but it has to stay on permanently.	Użyj przełącznika, potwierdź i wróć tutaj. Kabel nie jest potrzebny, ale debugowanie musi pozostać włączone na stałe.
+Otevřít nastavení ladění	Open debugging settings	Otwórz ustawienia debugowania
+Zapněte Bezdrátové ladění	Turn on Wireless debugging	Włącz Debugowanie bezprzewodowe
+Přepněte přepínač. Když se telefon zeptá, povolte ho v této síti. Pak se vraťte sem, po zprovoznění ho zase vypnete.	Turn on the switch. If the phone asks, allow it on this network. Then come back here; you can turn it off once everything is set up.	Użyj przełącznika. Jeśli telefon zapyta, zezwól na debugowanie w tej sieci. Potem wróć tutaj, po konfiguracji znów je wyłączysz.
+1. Klepněte tady dole na Spárovat. Otevře se nastavení ladění.\n2. V nastavení klepněte na nápis Bezdrátové ladění, ne na přepínač, a pak na Párovat zařízení pomocí párovacího kódu.\n3. Nahoře se ukáže číselnice. Opište na ní kód z okna pod ní.	1. Tap Pair below. The debugging settings will open.\n2. In settings, tap the words Wireless debugging, not the switch, and then Pair device with pairing code.\n3. A keypad appears at the top. Use it to enter the code from the window below it.	1. Kliknij Sparuj tu na dole. Otworzą się ustawienia debugowania.\n2. W ustawieniach kliknij napis Debugowanie bezprzewodowe, a nie przełącznik, a potem Sparuj urządzenie za pomocą kodu parowania.\n3. U góry pojawi się klawiatura numeryczna. Wpisz na niej kod z okna pod nią.
+Spárovat	Pair	Sparuj
+Telefon hlásí, že tohle ještě hotové není.	The phone says this is not done yet.	Telefon zgłasza, że to jeszcze nie jest gotowe.
+Mám to hotové, pokračovat	I have done it, continue	Mam to gotowe, dalej
+Hotovo	Done	Gotowe
+Běží	Running	Działa
+Zprovozňuje se	Being set up	Konfigurowanie
+Zjišťuji stav	Checking the status	Sprawdzam stan
+Neběží, spusťte ho znovu	Not running, start it again	Nie działa, uruchom je ponownie
+Vypnutý	Turned off	Wyłączone
+Přímý záznam hovoru	Direct call recording	Bezpośrednie nagrywanie rozmowy
+Nahraje obě strany přímo z hovoru místo mikrofonem. Druhá strana je pak dobře slyšet i v autě přes handsfree.	Records both sides straight from the call instead of with the microphone. The other person can then be heard well even in the car over hands-free.	Nagrywa obie strony prosto z rozmowy zamiast mikrofonem. Rozmówcę dobrze wtedy słychać także w samochodzie przez zestaw głośnomówiący.
+Služba usnadnění je vypnutá. Přímý záznam se bez ní obejde, ale nahraje jen běžné hovory, ne hovory z aplikací jako WhatsApp, a mikrofon ho nezastoupí.	The accessibility service is off. Direct recording works without it, but it only records regular calls, not calls from apps such as WhatsApp, and the microphone cannot stand in for it.	Usługa ułatwień dostępu jest wyłączona. Bezpośrednie nagrywanie poradzi sobie bez niej, ale nagra tylko zwykłe rozmowy, a nie rozmowy z aplikacji takich jak WhatsApp, a mikrofon go nie zastąpi.
+Spouštím…	Starting…	Uruchamiam…
+Párovací kód se píše do upozornění. Nejdřív je povolte.	The pairing code is entered in a notification. Allow notifications first.	Kod parowania wpisuje się w powiadomieniu. Najpierw zezwól na powiadomienia.
+Otevřít	Open	Otwórz
+Po restartu telefonu se přímý záznam může spouštět automaticky, zapnete to tady.	Direct recording can start automatically after the phone restarts; you can turn that on here.	Po ponownym uruchomieniu telefonu bezpośrednie nagrywanie może włączać się automatycznie, ustawisz to tutaj.
+Spouštět přímý záznam automaticky?	Start direct recording automatically?	Uruchamiać bezpośrednie nagrywanie automatycznie?
+Po restartu telefonu a po přepnutí USB se přímý záznam vypne. Na Wi-Fi, kde už běžel, ho aplikace může znovu spustit automaticky. Dostane k tomu právo měnit nastavení telefonu a na pár vteřin zapne bezdrátové ladění.	Direct recording turns off when the phone restarts or the USB mode changes. On a Wi-Fi network where it has run before, the app can start it again automatically. For that, it gets permission to change phone settings and turns on wireless debugging for a few seconds.	Po ponownym uruchomieniu telefonu i po przełączeniu USB bezpośrednie nagrywanie się wyłącza. W sieci Wi-Fi, w której już działało, aplikacja może automatycznie uruchomić je ponownie. Otrzyma w tym celu uprawnienie do zmiany ustawień telefonu i na kilka sekund włączy debugowanie bezprzewodowe.
+Teď ne	Not now	Nie teraz
+Mikrofon nahrává zároveň jako záloha.	The microphone records at the same time as a fallback.	Mikrofon nagrywa równocześnie jako rezerwa.
+Hovory se zatím nenahrávají. Zapněte nahrávání a v oprávněních povolte stav telefonu.	Calls are not being recorded yet. Turn on recording and allow phone state in permissions.	Rozmowy nie są jeszcze nagrywane. Włącz nagrywanie i w uprawnieniach zezwól na stan telefonu.
+Spusťte přímý záznam jednou znovu: vymění se tím přístupový klíč, který starší verze ukládala i do systémového záznamu telefonu. Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu.	Start direct recording once more: this replaces the access key, which an older version also wrote to the phone’s system log. Turn on Wireless debugging, come back here and tap Start again.	Uruchom bezpośrednie nagrywanie jeszcze raz: wymieni to klucz dostępu, który starsze wersje zapisywały także w dzienniku systemowym telefonu. Włącz Debugowanie bezprzewodowe, wróć tutaj i kliknij Uruchom ponownie.
+Otevřít nastavení telefonu	Open phone settings	Otwórz ustawienia telefonu
+Spustit znovu	Start again	Uruchom ponownie
+Zapněte Ladění přes USB. Bez něj přímý záznam skončí, jakmile vypnete bezdrátové.	Turn on USB debugging. Without it, direct recording will stop as soon as you turn off wireless debugging.	Włącz Debugowanie USB. Bez niego bezpośrednie nagrywanie zakończy się, gdy wyłączysz debugowanie bezprzewodowe.
+Bezdrátové ladění teď kvůli bezpečnosti vypněte. Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí.	Now turn off wireless debugging for security. Leave USB debugging on, otherwise the phone will stop direct recording.	Ze względów bezpieczeństwa wyłącz teraz debugowanie bezprzewodowe. Debugowanie USB zostaw włączone, inaczej telefon zakończy bezpośrednie nagrywanie.
+Vypnout bezdrátové ladění	Turn off wireless debugging	Wyłącz debugowanie bezprzewodowe
+Ladění přes USB nechte zapnuté, jinak telefon přímý záznam ukončí.	Leave USB debugging on, otherwise the phone will stop direct recording.	Debugowanie USB zostaw włączone, inaczej telefon zakończy bezpośrednie nagrywanie.
+Spouštět automaticky po restartu a přepnutí USB	Start automatically after a restart or USB change	Uruchamiaj automatycznie po restarcie i przełączeniu USB
+Aplikace dostane právo měnit nastavení telefonu. Na Wi-Fi, kde přímý záznam už běžel, zapne na pár vteřin bezdrátové ladění a zase ho vypne.	The app gets permission to change phone settings. On a Wi-Fi network where direct recording has run before, it turns on wireless debugging for a few seconds and then turns it off again.	Aplikacja otrzyma uprawnienie do zmiany ustawień telefonu. W sieci Wi-Fi, w której bezpośrednie nagrywanie już działało, włączy na kilka sekund debugowanie bezprzewodowe i znów je wyłączy.
+Po restartu telefonu a po přepnutí USB (třeba Android Auto přes kabel) ho jinak musíte spustit tady. Aplikace vás na to upozorní.	Otherwise you have to start it here after the phone restarts or the USB mode changes (for example Android Auto over a cable). The app will remind you.	W przeciwnym razie po ponownym uruchomieniu telefonu i po przełączeniu USB (np. Android Auto przez kabel) trzeba je uruchomić tutaj. Aplikacja o tym powiadomi.
+Android párování za 7 dní zapomene a po dalším restartu by chtěl nový kód. Nechcete-li to, zapněte ve vývojářských možnostech „Vypnout časový limit autorizací adb“. Platí to pak i pro všechny spárované počítače.	Android forgets the pairing after 7 days and would ask for a new code after the next restart. To avoid that, turn on “Disable adb authorization timeout” in developer options. This then applies to all paired computers too.	Android po 7 dniach zapomina parowanie i po kolejnym restarcie zażąda nowego kodu. Aby tego uniknąć, włącz w opcjach programisty „Wyłącz limit czasu autoryzacji adb”. Dotyczy to wtedy także wszystkich sparowanych komputerów.
+Ještě jeden krok: přímý záznam se musí jednou spustit znovu. Zapněte Bezdrátové ladění, vraťte se sem a klepněte na Spustit znovu.	One more step: direct recording has to be started once more. Turn on Wireless debugging, come back here and tap Start again.	Jeszcze jeden krok: bezpośrednie nagrywanie trzeba raz uruchomić ponownie. Włącz Debugowanie bezprzewodowe, wróć tutaj i kliknij Uruchom ponownie.
+Vypnout přímý záznam	Turn off direct recording	Wyłącz bezpośrednie nagrywanie
+Vypnout přímý záznam?	Turn off direct recording?	Wyłączyć bezpośrednie nagrywanie?
+Hovory se budou nahrávat jen mikrofonem, takže druhá strana může být hůř slyšet	Calls will be recorded with the microphone only, so the other person may be harder to hear	Rozmowy będą nagrywane tylko mikrofonem, więc rozmówcę może być gorzej słychać
+Hovory se přestanou nahrávat, dokud nezapnete službu usnadnění	Calls will not be recorded until you turn on the accessibility service	Rozmowy przestaną być nagrywane, dopóki nie włączysz usługi ułatwień dostępu
+; znovu ho zprovozníte průvodcem na této stránce.	; you can set it up again with the guide on this page.	; ponownie skonfigurujesz je za pomocą przewodnika na tej stronie.
+Vypnout	Turn off	Wyłącz
+Opište kód	Enter the code	Przepisz kod
+Čekám na okno s kódem	Waiting for the window with the code	Czekam na okno z kodem
+Vraťte se do nastavení telefonu a kód z okna opište {0}. Když se okno zavřelo, klepněte na Zrušit a začněte znovu.	Go back to the phone settings and enter the code from the window {0}. If the window has closed, tap Cancel and start again.	Wróć do ustawień telefonu i wpisz kod z okna {0}. Jeśli okno się zamknęło, kliknij Anuluj i zacznij od nowa.
+na číselnici nahoře	on the keypad at the top	na klawiaturze u góry
+do upozornění aplikace, Napsat kód	in the app’s notification, Enter code	w powiadomieniu aplikacji, Wpisz kod
+V nastavení telefonu otevřete Bezdrátové ladění a klepněte na Párovat zařízení pomocí párovacího kódu.	In the phone settings, open Wireless debugging and tap Pair device with pairing code.	W ustawieniach telefonu otwórz Debugowanie bezprzewodowe i kliknij Sparuj urządzenie za pomocą kodu parowania.
+Spouští se přes Wi-Fi. Připojte se k ní a přímý záznam se pak spustí sám. Potom se od Wi-Fi zase můžete odpojit.	It starts over Wi-Fi. Connect to it and direct recording will start on its own. You can disconnect from Wi-Fi afterwards.	Uruchamia się przez Wi-Fi. Połącz się z siecią, a bezpośrednie nagrywanie uruchomi się samo. Potem możesz znów odłączyć się od Wi-Fi.
+Připojit k Wi-Fi a spustit	Connect to Wi-Fi and start	Połącz z Wi-Fi i uruchom
+Spárovat znovu	Pair again	Sparuj ponownie
+Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, klepněte na Spustit.	It will start automatically as soon as the phone is on a Wi-Fi network where it has run before. If you do not want to wait, tap Start.	Uruchomi się automatycznie, gdy telefon połączy się z siecią Wi-Fi, w której już działało. Jeśli nie chcesz czekać, kliknij Uruchom.
+Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. 	Turn on Wireless debugging on the phone, come back here and tap Start. 	Włącz w telefonie Debugowanie bezprzewodowe, wróć tutaj i kliknij Uruchom. 
+Zatím se hovory nahrávají mikrofonem.	Until then, calls are recorded with the microphone.	Na razie rozmowy są nagrywane mikrofonem.
+Do té doby se hovory nenahrávají.	Until then, calls are not recorded.	Do tego czasu rozmowy nie są nagrywane.
+Spustit	Start	Uruchom
+Jakmile se telefon připojí k Wi-Fi, přímý záznam se spustí sám. Potom se od ní zase můžete odpojit.	As soon as the phone connects to Wi-Fi, direct recording will start on its own. You can disconnect from it afterwards.	Gdy telefon połączy się z Wi-Fi, bezpośrednie nagrywanie uruchomi się samo. Potem możesz znów odłączyć się od sieci.
+Podle telefonu, {0}	Same as the phone, {0}	Jak w telefonie, {0}
+Jazyk	Language	Język
+Podle telefonu	Same as the phone	Jak w telefonie
+Pro jazyk, který aplikace neumí, bude v angličtině.	If the app does not know the phone’s language, it will be in English.	Jeśli aplikacja nie zna języka telefonu, będzie po angielsku.
+Shrnutí, úkoly a odpovědi se píšou v jazyku: {0}. Přepis zůstává v jazyku hovoru. Hotová shrnutí se nezmění, dokud je nenecháte připravit znovu.	Summaries, tasks and answers are written in: {0}. The transcript stays in the language of the call. Finished summaries do not change until you have them prepared again.	Podsumowania, zadania i odpowiedzi powstają w języku: {0}. Transkrypcja pozostaje w języku rozmowy. Gotowe podsumowania nie zmienią się, dopóki nie zlecisz ich ponownego przygotowania.
+V telefonu je málo místa (volných {0})	The phone is low on space ({0} free)	W telefonie jest mało miejsca (wolne: {0})
+Telefon má na tento model málo paměti	The phone does not have enough memory for this model	Telefon ma za mało pamięci na ten model
+Stahuje se, {0} %	Downloading, {0} %	Pobieranie, {0}%
+Čeká na Wi-Fi, staženo {0} %	Waiting for Wi-Fi, {0} % downloaded	Czeka na Wi-Fi, pobrano {0}%
+Čeká na Wi-Fi	Waiting for Wi-Fi	Czeka na Wi-Fi
+Pro další použití ho budete muset znovu stáhnout ({0}).	To use it again, you will have to download it again ({0}).	Aby znów go używać, trzeba będzie pobrać go ponownie ({0}).
+Shrnutí v telefonu	Summary on the phone	Podsumowanie w telefonie
+Přepis v telefonu	Transcription on the phone	Transkrypcja w telefonie
+Model se stáhne jednou a pak shrnuje zdarma a bez internetu. {0} Shrnutí je slabší než od Azure: může vynechat úkol nebo zaměnit údaje. Částky a termíny si ověřte v nahrávce.	The model is downloaded once and then summarises for free and without the internet. {0} The summary is weaker than one from Azure: it may miss a task or mix up details. Check amounts and dates in the recording.	Model pobiera się raz, a potem tworzy podsumowania za darmo i bez internetu. {0} Podsumowanie jest słabsze niż z Azure: może pominąć zadanie lub pomylić dane. Kwoty i terminy sprawdź w nagraniu.
+Model se stáhne jednou a pak přepisuje zdarma a bez internetu. {0} Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech.	The model is downloaded once and then transcribes for free and without the internet. {0} The transcript is less accurate than one from Azure and is mainly good for searching your calls.	Model pobiera się raz, a potem tworzy transkrypcje za darmo i bez internetu. {0} Transkrypcja jest mniej dokładna niż z Azure, przydaje się głównie do wyszukiwania w rozmowach.
+ Shrnutí a úkoly připraví Azure, OpenAI nebo další model v telefonu.	 The summary and tasks are prepared by Azure, OpenAI or another model on the phone.	 Podsumowanie i zadania przygotuje Azure, OpenAI lub inny model w telefonie.
+Chybí knihovna pro spuštění ({0})	The library needed to run it is missing ({0})	Brakuje biblioteki do uruchomienia ({0})
+Stahování přerušeno, staženo {0} %	Download interrupted, {0} % downloaded	Pobieranie przerwane, pobrano {0}%
+Smazat model?	Delete the model?	Usunąć model?
+Doporučený	Recommended	Zalecany
+, po prvním použití {0}	, {0} after first use	, po pierwszym użyciu {0}
+ · licence {0}	 · licence {0}	 · licencja {0}
+Používá se	In use	W użyciu
+Staženo, zatím se nepoužívá	Downloaded, not used yet	Pobrany, jeszcze nieużywany
+Používat	Use	Używaj
+Stáhnout	Download	Pobierz
+Pokračovat	Continue	Kontynuuj
+Přehled úkolů v {0}	Task overview at {0}	Przegląd zadań o {0}
+kdo volá	who is calling	kto dzwoni
+Vypnuté	Off	Wyłączone
+Upozornění	Notifications	Powiadomienia
+Co je na dnešek a co je po termínu. Když nic není, nepřijde.	What is due today and what is overdue. It does not come when there is nothing.	Co jest na dziś, a co po terminie. Jeśli nic nie ma, nie przyjdzie.
+Čas přehledu	Overview time	Godzina przeglądu
+Když někdo volá	When someone calls	Gdy ktoś dzwoni
+Připomenout poslední hovor	Remind me of the last call	Przypominaj ostatnią rozmowę
+Se zapnutým zámkem aplikace se neukazuje.	Not shown while the app lock is on.	Nie pokazuje się przy włączonej blokadzie aplikacji.
+Při zvonění ukáže, o čem jste mluvili naposledy a co jste si slíbili.	When the phone rings, it shows what you last talked about and what you promised each other.	Gdy telefon dzwoni, pokaże, o czym była ostatnia rozmowa i co sobie obiecaliście.
+I na zamčeném telefonu	On the locked phone too	Także na zablokowanym telefonie
+Přečte si to každý, kdo zvonící telefon uvidí.	Anyone who sees the ringing phone can read it.	Przeczyta to każdy, kto zobaczy dzwoniący telefon.
+Uložit	Save	Zapisz
+Nikdy	Never	Nigdy
+Po roce	After a year	Po roku
+Po půl roce	After six months	Po pół roku
+Po {0} dnech	After {0} days	Po {0} dniach
+zamčená aplikace	app locked	aplikacja zablokowana
+soukromý kontakt|soukromé kontakty|soukromých kontaktů	private contact|private contacts|private contacts	prywatny kontakt|prywatne kontakty|prywatnych kontaktów
+mazání nahrávek 	recordings deleted 	usuwanie nagrań 
+Zámek, soukromé kontakty, mazání nahrávek	Lock, private contacts, deleting recordings	Blokada, prywatne kontakty, usuwanie nagrań
+Kontakt se nepodařilo přečíst. Zkontrolujte oprávnění ke kontaktům.	The contact could not be read. Check the contacts permission.	Nie udało się odczytać kontaktu. Sprawdź uprawnienie do kontaktów.
+Zamykat aplikaci	Lock the app	Blokuj aplikację
+Otevře ji jen váš otisk, obličej nebo zámek telefonu.	It opens only with your fingerprint, face or phone lock.	Otworzy ją tylko twój odcisk palca, twarz lub blokada telefonu.
+Vypnout zámek Call Recorderu	Turn off the Call Recorder lock	Wyłącz blokadę Call Recorder
+Nejdřív si v telefonu nastavte zámek obrazovky.	Set up a screen lock on the phone first.	Najpierw ustaw w telefonie blokadę ekranu.
+Zamykat Call Recorder	Lock Call Recorder	Blokuj Call Recorder
+Soukromé kontakty	Private contacts	Prywatne kontakty
+Hovory s rodinou nebo lékařem se nemusí nahrávat, nebo mohou zůstat jen v telefonu.	Calls with family or a doctor do not have to be recorded, or can stay on the phone only.	Rozmowy z rodziną lub lekarzem nie muszą być nagrywane albo mogą pozostać tylko w telefonie.
+Přidat kontakt	Add contact	Dodaj kontakt
+Úklid	Clean-up	Porządki
+Mazat staré nahrávky	Delete old recordings	Usuwaj stare nagrania
+Smaže se jen zvuk hovorů, které už mají přepis. Se zapnutou zálohou až po uložení do cloudu; soukromé hovory se nezálohují, jejich zvuk se smaže také. Přepis, shrnutí a úkoly zůstanou.	Only the sound of calls that already have a transcript is deleted. With backup on, only after it is saved to the cloud; private calls are not backed up, and their sound is deleted too. Transcripts, summaries and tasks stay.	Usuwany jest tylko dźwięk rozmów, które mają już transkrypcję. Przy włączonej kopii zapasowej dopiero po zapisaniu w chmurze; prywatne rozmowy nie trafiają do kopii zapasowej, ich dźwięk też zostanie usunięty. Transkrypcja, podsumowanie i zadania pozostaną.
+Mazat nahrávky {0}?	Delete recordings {0}?	Usuwać nagrania {0}?
+Teď se nic nesmaže.	Nothing will be deleted now.	Teraz nic nie zostanie usunięte.
+Hned se {0} {1}.	{1} {0} right away.	Aplikacja od razu {0} {1}.
+smažou	will be deleted	usunie
+smaže	will be deleted	usunie
+nahrávka|nahrávky|nahrávek	recording|recordings|recordings	nagranie|nagrania|nagrań
+{0} Další se budou mazat samy. Smazanou nahrávku už nejde vrátit, přepis zůstane.	{0} More will be deleted automatically. A deleted recording cannot be brought back, the transcript stays.	{0} Kolejne będą usuwane automatycznie. Usuniętego nagrania nie można przywrócić, transkrypcja pozostanie.
+Mazat	Delete	Usuwaj
+Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.	Transcription right on the phone, free and without the internet. In Settings, Transcription and summary, download a model under “On the phone”.	Transkrypcja bezpośrednio w telefonie, za darmo i bez internetu. W sekcji Ustawienia, Transkrypcja i podsumowanie przy opcji „W telefonie” pobierzesz model.
+I shrnutí a úkoly umí připravit telefon sám, zdarma a bez odeslání textu. Model Gemma vyberete v Nastavení, Přepis a shrnutí.	The phone can prepare summaries and tasks too, for free and without sending the text anywhere. Choose the Gemma model in Settings, Transcription and summary.	Także podsumowanie i zadania telefon potrafi przygotować sam, za darmo i bez wysyłania tekstu. Model Gemma wybierzesz w sekcji Ustawienia, Transkrypcja i podsumowanie.
+Shrnutí umí i OpenAI (GPT-6 Luna) s vaším klíčem, za méně než 0,01 USD za hodinu hovoru. Jméno a číslo z kontaktů nedostane.	Summaries can also be made by OpenAI (GPT-6 Luna) with your own key, for less than 0.01 USD per hour of calls. It does not receive the name and number from your contacts.	Podsumowania tworzy też OpenAI (GPT-6 Luna) z twoim kluczem, za mniej niż 0,01 USD za godzinę rozmowy. Nie otrzymuje nazwy ani numeru z kontaktów.
+Model v telefonu běží odděleně od nahrávání: při dalším hovoru se zastaví a potom naváže, kde skončil.	The model on the phone runs separately from recording: it stops for the next call and then continues where it left off.	Model w telefonie działa oddzielnie od nagrywania: przy kolejnej rozmowie zatrzymuje się, a potem wznawia pracę tam, gdzie skończył.
+Aplikace je o 22 MB menší. Knihovna pro model v telefonu se stáhne s ním; komu chybí, tomu se doplní přes Wi-Fi.	The app is 22 MB smaller. The library for the model on the phone is downloaded with it; if yours is missing, it is added over Wi-Fi.	Aplikacja jest o 22 MB mniejsza. Biblioteka modelu w telefonie pobiera się razem z nim; jeśli jej brakuje, zostanie uzupełniona przez Wi-Fi.
+Nový vzhled Studio: přehrávač s průběhem hlasitosti, iniciály lidí a časy u vět přepisu. Světlý i tmavý podle telefonu.	New Studio look: a player with a volume graph, people’s initials and times next to transcript sentences. Light or dark, following the phone.	Nowy wygląd Studio: odtwarzacz z wykresem głośności, inicjały osób i czasy przy zdaniach transkrypcji. Jasny i ciemny, zgodnie z telefonem.
+Nová ikona: sluchátko se zvukovou vlnou místo mikrofonu. V oznámeních má při nahrávání sluchátko navíc bod.	New icon: a handset with a sound wave instead of a microphone. In notifications, the handset has a dot while recording.	Nowa ikona: słuchawka z falą dźwiękową zamiast mikrofonu. W powiadomieniach podczas nagrywania słuchawka ma dodatkowo kropkę.
+Když volá neznámé číslo, aplikace zjistí z přepisu jméno, firmu a další údaje a navrhne nový kontakt. Vypnete to v Nastavení, Přepis a shrnutí.	When an unknown number calls, the app finds the name, company and other details in the transcript and suggests a new contact. Turn it off in Settings, Transcription and summary.	Gdy dzwoni nieznany numer, aplikacja ustala z transkrypcji imię i nazwisko, firmę i inne dane i proponuje nowy kontakt. Wyłączysz to w sekcji Ustawienia, Transkrypcja i podsumowanie.
+Hovor si označíte záložkou a najdete ho pod štítkem Oblíbené.	Bookmark a call and find it under Favourites.	Rozmowę oznaczysz zakładką i znajdziesz ją pod etykietą Ulubione.
+Zálohovat a obnovit hovory jde i přes osobní OneDrive. Zálohu po připojení účtu zapnete přepínačem.	Calls can also be backed up and restored with a personal OneDrive. Turn on backup with the switch after connecting the account.	Kopię zapasową i przywracanie rozmów umożliwia też osobisty OneDrive. Po połączeniu konta włączysz kopię zapasową przełącznikiem.
+Mikrofon nahoře v Hovorech ukazuje, jestli se nahrává, a otevře nastavení, kde nahrávání zapnete nebo vypnete.	The microphone at the top of Calls shows whether calls are being recorded and opens the settings where you turn recording on or off.	Mikrofon u góry w sekcji Rozmowy pokazuje, czy trwa nagrywanie, i otwiera ustawienia, w których włączysz lub wyłączysz nagrywanie.
+Se zapnutým zámkem aplikace nejde udělat snímek obrazovky a vypnutí zámku se ověřuje.	With the app lock on, screenshots are not possible and turning the lock off requires verification.	Przy włączonej blokadzie aplikacji nie można zrobić zrzutu ekranu, a wyłączenie blokady wymaga weryfikacji.
+Soukromý hovor se odešle, až když to potvrdíte. Potvrzuje se i zahození nahrávky.	A private call is sent only after you confirm it. Discarding a recording is confirmed too.	Prywatna rozmowa zostanie wysłana dopiero po twoim potwierdzeniu. Potwierdzenia wymaga też odrzucenie nagrania.
+U přepisu a shrnutí je vidět přibližná cena a doplnění starších hovorů se na placené nejdřív zeptá.	Transcription and summary show an approximate price, and processing older calls asks first when it is paid.	Przy transkrypcji i podsumowaniu widać przybliżoną cenę, a przed płatnym uzupełnieniem starszych rozmów aplikacja najpierw zapyta.
+Shrnutí lépe určí termíny a zná váš slovník. Otázky na hovory najdou odpověď i uprostřed dlouhého hovoru.	Summaries get dates right more often and know your vocabulary. Questions about calls find answers even in the middle of a long call.	Podsumowanie lepiej określa terminy i zna twój słownik. Pytania o rozmowy znajdują odpowiedź także w środku długiej rozmowy.
+Aplikace umí hovory i jen nahrávat, bez připojení ke službám. Zapnete to tamtéž.	The app can also just record calls, without connecting to any service. Turn it on in the same place.	Aplikacja może też tylko nagrywać rozmowy, bez połączenia z usługami. Włączysz to w tym samym miejscu.
+Hovor bez přepisu ukáže svůj průběh. Klepnutím si ho pustíte od kteréhokoli místa.	A call without a transcript shows its course. Tap it to play from any point.	Rozmowa bez transkrypcji pokazuje swój przebieg. Kliknij, aby odtworzyć ją od dowolnego miejsca.
+Přepis po stranách se střídá jako skutečný rozhovor, už nejsou za sebou dlouhé bloky každé strany. Starší hovor opravíte v menu hovoru, Přepsat znovu.	When each side is transcribed separately, the transcript now alternates like a real conversation, without long blocks from each side. To fix an older call, use Transcribe again in the call menu.	W transkrypcji z podziałem na strony wypowiedzi przeplatają się jak w prawdziwej rozmowie, nie ma już długich bloków każdej ze stron. Starszą rozmowę poprawisz w menu rozmowy, Transkrybuj ponownie.
+U hovorů z Teams, Messengeru, WhatsAppu a dalších aplikací je vidět ikona aplikace a místo „Skryté číslo“ jméno volajícího nebo název schůzky.	Calls from Teams, Messenger, WhatsApp and other apps show the app’s icon, and the caller’s name or the meeting title instead of “Hidden number”.	Przy rozmowach z Teams, Messengera, WhatsAppa i innych aplikacji widać ikonę aplikacji, a zamiast „Numer ukryty” nazwę dzwoniącego lub spotkania.
+Jména u hovorů z aplikací teď fungují spolehlivě a nahrají se i hovory z Telegramu. V Nastavení, Oprávnění telefonu k tomu povolte Přístup k upozorněním.	Names for calls from apps now work reliably, and Telegram calls are recorded too. Allow Notification access for this in Settings, Phone permissions.	Nazwy przy rozmowach z aplikacji działają teraz niezawodnie i nagrywają się także rozmowy z Telegrama. W sekcji Ustawienia, Uprawnienia telefonu zezwól w tym celu na Dostęp do powiadomień.
+Přímý záznam nahraje běžné hovory i s vypnutou službou usnadnění, třeba když ji nedovolí Pokročilá ochrana.	Direct recording captures regular calls even with the accessibility service off, for example when Advanced Protection does not allow it.	Bezpośrednie nagrywanie rejestruje zwykłe rozmowy także przy wyłączonej usłudze ułatwień dostępu, na przykład gdy nie zezwala na nią Ochrona zaawansowana.
+Přímý záznam běží i na telefonech Samsung. Zprovozní ho průvodce po krocích a kód se opisuje na číselnici přímo nad nastavením. Po přepnutí USB (Android Auto přes kabel) se spustí znovu sám.	Direct recording also works on Samsung phones. A step-by-step guide sets it up, and you enter the code on a keypad right above the settings. After a USB change (Android Auto over a cable) it starts again on its own.	Bezpośrednie nagrywanie działa też na telefonach Samsung. Skonfigurujesz je krok po kroku z przewodnikiem, a kod wpisuje się na klawiaturze tuż nad ustawieniami. Po przełączeniu USB (Android Auto przez kabel) uruchomi się ponownie samo.
+Přepis v telefonu pozná, kdo co řekl, i ze společné nahrávky a hlídá volnou paměť telefonu.	Transcription on the phone can tell who said what even from a single shared recording, and keeps an eye on the phone’s free memory.	Transkrypcja w telefonie rozpoznaje, kto co powiedział, także ze wspólnego nagrania i pilnuje wolnej pamięci telefonu.
+Přepis v telefonu běží jen při nabíjení, dá se to vypnout. Původní bezztrátové nahrávky se po měsíci smažou, běžná nahrávka zůstává.	Transcription on the phone runs only while charging; you can turn this off. Original lossless recordings are deleted after a month, the regular recording stays.	Transkrypcja w telefonie działa tylko podczas ładowania, można to wyłączyć. Oryginalne nagrania bezstratne są usuwane po miesiącu, zwykłe nagranie pozostaje.
+Aplikace méně zatěžuje telefon: méně čtení nahrávek po hovoru, úspornější výpočet přepisu a seznam hovorů.	The app puts less load on the phone: less reading of recordings after a call, and more economical transcription and call list.	Aplikacja mniej obciąża telefon: rzadziej odczytuje nagrania po rozmowie, oszczędniej tworzy transkrypcje i wyświetla listę rozmów.
+Přímý záznam se spouští přes Wi-Fi. Bez ní aplikace nabídne Wi-Fi zapnout a po připojení ho spustí sama, pak se od Wi-Fi můžete odpojit.	Direct recording is started over Wi-Fi. Without it, the app offers to turn Wi-Fi on and starts it once connected; you can then disconnect from Wi-Fi.	Bezpośrednie nagrywanie uruchamia się przez Wi-Fi. Bez niego aplikacja zaproponuje włączenie Wi-Fi i po połączeniu sama uruchomi nagrywanie, potem możesz odłączyć się od Wi-Fi.
+Přímý záznam předává pomocníkovi klíč bezpečněji a po aktualizaci si ho sám vymění.	Direct recording passes the key to the helper more safely and replaces it on its own after an update.	Bezpośrednie nagrywanie bezpieczniej przekazuje klucz modułowi pomocniczemu i po aktualizacji samo go wymienia.
+V přímém záznamu má každá strana vlastní stopu a v režimu jen nahrávání jde poslouchat i samotnou.	In direct recording each side has its own track, and in record-only mode you can listen to just one side.	W bezpośrednim nagrywaniu każda strona ma własną ścieżkę, a w trybie samego nagrywania można słuchać każdej osobno.
+Hotová aplikace je ke stažení na GitHubu. Odkaz na nejnovější verzi najdete v Nastavení, O aplikaci.	The finished app can be downloaded from GitHub. Find the link to the latest version in Settings, About.	Gotowa aplikacja jest do pobrania na GitHubie. Link do najnowszej wersji znajdziesz w sekcji Ustawienia, O aplikacji.
+Aplikace je asi devětkrát menší.	The app is about nine times smaller.	Aplikacja jest około dziewięć razy mniejsza.
+Přímý záznam se umí po restartu telefonu spustit sám. Zapnete to v Nastavení, Nahrávání, Přímý záznam hovoru.	Direct recording can start on its own after the phone restarts. Turn it on in Settings, Recording, Direct call recording.	Bezpośrednie nagrywanie potrafi uruchomić się samo po restarcie telefonu. Włączysz to w sekcji Ustawienia, Nagrywanie, Bezpośrednie nagrywanie rozmowy.
+Obnova hovorů z Google Disku: na novém telefonu se vrátí nahrávky, přepisy, shrnutí i úkoly.	Restoring calls from Google Drive: recordings, transcripts, summaries and tasks come back on a new phone.	Przywracanie rozmów z Dysku Google: na nowym telefonie wrócą nagrania, transkrypcje, podsumowania i zadania.
+Ranní přehled úkolů a schůzek z hovorů; úkol s termínem přidáte do kalendáře jedním klepnutím.	A morning overview of tasks and meetings from your calls; add a task with a date to your calendar with one tap.	Poranny przegląd zadań i spotkań z rozmów; zadanie z terminem dodasz do kalendarza jednym kliknięciem.
+Soukromé kontakty: vybrané lidi aplikace nenahrává, nebo jejich hovory nechá jen v telefonu.	Private contacts: the app does not record selected people, or keeps their calls on the phone only.	Prywatne kontakty: wybranych osób aplikacja nie nagrywa albo zostawia ich rozmowy tylko w telefonie.
+Historie s člověkem na jedné stránce a připomenutí posledního hovoru, když vám volá.	History with a person on one page, and a reminder of the last call when they ring you.	Historia z daną osobą na jednej stronie i przypomnienie ostatniej rozmowy, gdy do ciebie dzwoni.
+Otázky na všechny hovory najednou, odpověď odkáže na místo v nahrávce.	Questions about all calls at once; the answer links to the place in the recording.	Pytania o wszystkie rozmowy naraz, odpowiedź wskazuje miejsce w nagraniu.
+Zámek aplikace otiskem nebo obličejem a automatické mazání starých nahrávek.	App lock with fingerprint or face, and automatic deletion of old recordings.	Blokada aplikacji odciskiem palca lub twarzą i automatyczne usuwanie starych nagrań.
+Přímý záznam se přepisuje každá strana zvlášť, takže přepis zvládne i skákání do řeči.	With direct recording, each side is transcribed separately, so the transcript copes with people talking over each other.	W bezpośrednim nagrywaniu każda strona jest transkrybowana osobno, więc transkrypcja radzi sobie także z wchodzeniem w słowo.
+V přímém záznamu se vaše věty už nepřipisují druhé straně.	In direct recording, your sentences are no longer attributed to the other person.	W bezpośrednim nagrywaniu twoje zdania nie są już przypisywane rozmówcy.
+Jméno volajícího se ukáže hned po zavěšení, ne až po zpracování nahrávky.	The caller’s name appears right after you hang up, not only after the recording is processed.	Nazwa dzwoniącego pojawia się od razu po rozłączeniu, a nie dopiero po przetworzeniu nagrania.
+Přímý záznam hovoru: obě strany jsou slyšet i v autě přes handsfree. Zapnete ho v Nastavení, Nahrávání.	Direct call recording: both sides can be heard even in the car over hands-free. Turn it on in Settings, Recording.	Bezpośrednie nagrywanie rozmowy: obie strony słychać także w samochodzie przez zestaw głośnomówiący. Włączysz je w sekcji Ustawienia, Nagrywanie.
+V přímém záznamu aplikace přesně ví, kdo mluví.	With direct recording, the app knows exactly who is speaking.	W bezpośrednim nagrywaniu aplikacja dokładnie wie, kto mówi.
+Složku pro zálohu na Google Disku si můžete vybrat.	You can choose the folder for backups on Google Drive.	Możesz wybrać folder kopii zapasowej na Dysku Google.
+Hovory, které volaný nepřijal, se neukládají ani nepřepisují.	Calls the other person did not answer are not saved or transcribed.	Połączenia, których odbiorca nie odebrał, nie są zapisywane ani transkrybowane.
+Ve shrnutí je jméno z kontaktů místo obecného označení.	Summaries use the name from your contacts instead of a general label.	W podsumowaniu jest nazwa z kontaktów zamiast ogólnego określenia.
+V hovoru nahraném mikrofonem auta se váš hlas už nepřipíše druhé straně.	In a call recorded with the car’s microphone, your voice is no longer attributed to the other person.	W rozmowie nagranej mikrofonem samochodu twój głos nie jest już przypisywany rozmówcy.
+Světlý a tmavý vzhled, nové ikony a stránka O aplikaci.	Light and dark look, new icons and the About page.	Jasny i ciemny wygląd, nowe ikony i strona O aplikacji.
+Automatická záloha nahrávek a přepisů na Google Disk.	Automatic backup of recordings and transcripts to Google Drive.	Automatyczna kopia zapasowa nagrań i transkrypcji na Dysku Google.
+Přepis přes Google Gemini jako volba vedle Azure.	Transcription with Google Gemini as an alternative to Azure.	Transkrypcja przez Google Gemini jako opcja obok Azure.
+Hledání v přepisech a přehlednější hovory, úkoly i nastavení.	Search in transcripts, and clearer calls, tasks and settings.	Wyszukiwanie w transkrypcjach oraz bardziej przejrzyste rozmowy, zadania i ustawienia.
+Přepis hovoru s rozlišením, kdo mluví.	A call transcript that tells who is speaking.	Transkrypcja rozmowy z rozróżnieniem, kto mówi.
+Shrnutí, hlavní body a úkoly z hovoru, které jde odškrtávat a sdílet.	Summary, key points and tasks from the call that you can tick off and share.	Podsumowanie, główne punkty i zadania z rozmowy, które można odhaczać i udostępniać.
+Slovník jmen a pojmů pro přesnější přepis.	A vocabulary of names and terms for a more accurate transcript.	Słownik nazw i pojęć zapewniający dokładniejszą transkrypcję.
+Nahrávání oběma mikrofony a úprava zvuku, aby bylo lépe rozumět.	Recording with both microphones and sound enhancement for better clarity.	Nagrywanie obydwoma mikrofonami i obróbka dźwięku, aby mowa była bardziej zrozumiała.
+Upozornění, když hovor jde do sluchátek a druhá strana v nahrávce nejspíš chybí.	A warning when the call goes to headphones and the other person is probably missing from the recording.	Powiadomienie, gdy rozmowa odbywa się przez słuchawki i rozmówcy prawdopodobnie nie słychać w nagraniu.
+Automatické nahrávání hovorů, seznam nahrávek a přehrávač.	Automatic call recording, a list of recordings and a player.	Automatyczne nagrywanie rozmów, lista nagrań i odtwarzacz.
+Telefon není plně nastavený	The phone is not fully set up	Telefon nie jest w pełni skonfigurowany
+Přímý záznam hovoru neběží	Direct call recording is not running	Bezpośrednie nagrywanie rozmowy nie działa
+Přímý záznam je potřeba jednou spustit znovu	Direct recording needs to be started once more	Bezpośrednie nagrywanie trzeba raz uruchomić ponownie
+Přepis nemá připojení k Azure	Transcription is not connected to Azure	Transkrypcja nie ma połączenia z Azure
+Klíč k Azure neplatí	The Azure key is not valid	Klucz do Azure jest nieprawidłowy
+Klíč ke Gemini neplatí	The Gemini key is not valid	Klucz do Gemini jest nieprawidłowy
+Klíč k OpenAI neplatí	The OpenAI key is not valid	Klucz do OpenAI jest nieprawidłowy
+Shrnutí nemá připojení k OpenAI	Summaries are not connected to OpenAI	Podsumowanie nie ma połączenia z OpenAI
+Model pro přepis v telefonu není stažený	The model for transcription on the phone is not downloaded	Model transkrypcji w telefonie nie jest pobrany
+Model pro shrnutí v telefonu není stažený	The model for summaries on the phone is not downloaded	Model podsumowań w telefonie nie jest pobrany
+Některé hovory nemají zálohu ({0})	Some calls are not backed up ({0})	Niektóre rozmowy nie mają kopii zapasowej ({0})
+Zapnuté, s hlasitým odposlechem	On, with speakerphone	Włączone, z trybem głośnomówiącym
+Zapnuté, hlasitost na maximum	On, volume at maximum	Włączone, maksymalna głośność
+Zapnuté	On	Włączone
+Vypnuté, hovory se jen nahrávají	Off, calls are only recorded	Wyłączone, rozmowy są tylko nagrywane
+V telefonu, model není vybraný	On the phone, no model chosen	W telefonie, nie wybrano modelu
+V telefonu, {0}	On the phone, {0}	W telefonie, {0}
+V telefonu, {0} se nestáhl	On the phone, {0} was not downloaded	W telefonie, model {0} nie został pobrany
+Nepřipojeno	Not connected	Nie połączono
+, hned po hovoru	, right after the call	, od razu po rozmowie
+, jen na požádání	, on request only	, tylko na żądanie
+asi 0,10 USD za hodinu hovoru	about 0.10 USD per hour of calls	około 0,10 USD za godzinę rozmowy
+, u přímého záznamu s přepisem po stranách 0,20 USD	, or 0.20 USD for direct recording with each side transcribed separately	, przy bezpośrednim nagrywaniu z osobną transkrypcją każdej strony 0,20 USD
+asi 0,05–0,10 USD za hodinu hovoru	about 0.05–0.10 USD per hour of calls	około 0,05–0,10 USD za godzinę rozmowy
+U čísla, které nemáte v kontaktech, se z přepisu zjistí jméno, firma a další údaje. Kontakt uložíte až vy.	For a number that is not in your contacts, the name, company and other details are found in the transcript. You save the contact yourself.	Dla numeru, którego nie masz w kontaktach, z transkrypcji zostaną ustalone imię i nazwisko, firma i inne dane. Kontakt zapiszesz dopiero ty.
+ Za každý takový hovor se zaplatí jeden dotaz navíc.	 Each such call costs one extra request.	 Za każdą taką rozmowę płaci się za jedno dodatkowe zapytanie.
+méně než 0,01 USD za hodinu hovoru	less than 0.01 USD per hour of calls	mniej niż 0,01 USD za godzinę rozmowy
+Shrnutí stojí {0}.	Summaries cost {0}.	Podsumowanie kosztuje {0}.
+Cena shrnutí závisí na modelu {0}.	The price of summaries depends on the model {0}.	Cena podsumowania zależy od modelu {0}.
+asi 0,19 USD za hodinu hovoru	about 0.19 USD per hour of calls	około 0,19 USD za godzinę rozmowy
+, u přímého záznamu s přepisem po stranách 0,38 USD	, or 0.38 USD for direct recording with each side transcribed separately	, przy bezpośrednim nagrywaniu z osobną transkrypcją każdej strony 0,38 USD
+. Nahrávky dostane Google. Hovory od 15 minut přepíše Azure.	. Google receives the recordings. Calls of 15 minutes or more are transcribed by Azure.	. Nagrania otrzyma Google. Transkrypcję rozmów od 15 minut wykona Azure.
+ Potřebuje i připojený Azure.	 Azure has to be connected too.	 Wymaga też połączonego Azure.
+. Nahrávky se posílají do vašeho účtu Azure.	. Recordings are sent to your Azure account.	. Nagrania są wysyłane na twoje konto Azure.
+, text přepisu se kvůli shrnutí pošle do {0}	, the transcript text is sent to {0} for the summary	, tekst transkrypcji zostanie wysłany do {0} w celu podsumowania
+Nahrávky se kvůli přepisu nikam neposílají{0}. Záloha je ale ukládá na {1}.	Recordings are not sent anywhere for transcription{0}. The backup, however, saves them to {1}.	Na potrzeby transkrypcji nagrania nie są nigdzie wysyłane{0}. Kopia zapasowa zapisuje je jednak w usłudze {1}.
+Nahrávky telefon neopustí{0}.	Recordings do not leave the phone{0}.	Nagrania nie opuszczają telefonu{0}.
+Text hovoru se kvůli shrnutí nikam neposílá, záloha ho ale ukládá na {0}.	The text of the call is not sent anywhere for the summary, but the backup saves it to {0}.	Na potrzeby podsumowania tekst rozmowy nie jest nigdzie wysyłany, ale kopia zapasowa zapisuje go w usłudze {0}.
+Text hovoru telefon neopustí.	The text of the call does not leave the phone.	Tekst rozmowy nie opuszcza telefonu.
+Model GPT-6 Luna, {0}. Text přepisu se posílá do vašeho účtu OpenAI, bez jména a čísla z kontaktů.	GPT-6 Luna model, {0}. The transcript text is sent to your OpenAI account, without the name and number from your contacts.	Model GPT-6 Luna, {0}. Tekst transkrypcji jest wysyłany na twoje konto OpenAI, bez nazwy i numeru z kontaktów.
+Model {0}. Text přepisu se posílá do vašeho účtu Azure.	Model {0}. The transcript text is sent to your Azure account.	Model {0}. Tekst transkrypcji jest wysyłany na twoje konto Azure.
+Model {0}, {1}. Text přepisu se posílá do vašeho účtu Azure.	Model {0}, {1}. The transcript text is sent to your Azure account.	Model {0}, {1}. Tekst transkrypcji jest wysyłany na twoje konto Azure.
+{0}. Text přepisu se posílá do vašeho účtu Azure.	{0}. The transcript text is sent to your Azure account.	{0}. Tekst transkrypcji jest wysyłany na twoje konto Azure.
+Přepisy budou za několik minut, shrnutí 	Transcripts will be ready in a few minutes, summaries 	Transkrypcje będą gotowe za kilka minut, a podsumowania 
+se připraví, až bude telefon nabíjet.	will be prepared when the phone is charging.	zostaną przygotowane, gdy telefon będzie się ładować.
+se připraví postupně v telefonu.	will be prepared gradually on the phone.	będą przygotowywane stopniowo w telefonie.
+Během několika minut budou hotové.	They will be ready within a few minutes.	Wszystko będzie gotowe w ciągu kilku minut.
+Přepíšou se, až bude telefon nabíjet.	They will be transcribed when the phone is charging.	Transkrypcje powstaną, gdy telefon będzie się ładować.
+Přepíšou se postupně.	They will be transcribed gradually.	Transkrypcje będą powstawać stopniowo.
+Přepis v telefonu je zdarma. Text přepisu se pošle do {0}. {1}	Transcription on the phone is free. The transcript text will be sent to {0}. {1}	Transkrypcja w telefonie jest bezpłatna. Tekst transkrypcji zostanie wysłany do {0}. {1}
+Bez připojení k Azure se doplní jen shrnutí hotových přepisů. Text se pošle do {0}. {1}	Without Azure connected, only summaries of finished transcripts will be added. The text will be sent to {0}. {1}	Bez połączenia z Azure uzupełnione zostaną tylko podsumowania gotowych transkrypcji. Tekst zostanie wysłany do {0}. {1}
+Text přepisu se pošle do OpenAI. {0}	The transcript text will be sent to OpenAI. {0}	Tekst transkrypcji zostanie wysłany do OpenAI. {0}
+Shrnutí v telefonu je zdarma.	Summaries on the phone are free.	Podsumowanie w telefonie jest bezpłatne.
+Gemini stojí {0}	Gemini costs {0}	Gemini kosztuje {0}
+Azure stojí {0}	Azure costs {0}	Azure kosztuje {0}
+Doplnění je placené. Přepis přes {0}. {1}	This is a paid operation. Transcription with {0}. {1}	Uzupełnienie jest płatne. Transkrypcja przez {0}. {1}
+{0} je připojený, záloha je vypnutá	{0} is connected, backup is off	{0} jest połączony, kopia zapasowa jest wyłączona
+Vypnutá	Off	Wyłączona
+{0}, naposledy {1}	{0}, last time {1}	{0}, ostatnio {1}
+{0}, čeká na první hovor	{0}, waiting for the first call	{0}, czeka na pierwszą rozmowę
+pojem|pojmy|pojmů	term|terms|terms	pojęcie|pojęcia|pojęć
+ ve slovníku	 in the vocabulary	 w słowniku
+Nevyplněno	Not filled in	Nie uzupełniono
+Nahrávání	Recording	Nagrywanie
+přepis	transcription	transkrypcja
+záloha	backup	kopia zapasowa
+ i 	 and 	 i 
+Přepis a shrnutí	Transcription and summary	Transkrypcja i podsumowanie
+Moje jméno a slovník	My name and vocabulary	Moje imię i słownik
+Oprávnění telefonu	Phone permissions	Uprawnienia telefonu
+Hotovo {0} z {1}	{0} of {1} done	Gotowe {0} z {1}
+Verze {0} a co je nového	Version {0} and what’s new	Wersja {0} i co nowego
+Vše funguje	Everything is working	Wszystko działa
+Nahrávat hovory	Record calls	Nagrywaj rozmowy
+Každý hovor se nahraje sám, bez klepnutí.	Every call is recorded automatically, without tapping.	Każda rozmowa nagra się sama, bez klikania.
+Když nahrává jen mikrofon	When only the microphone records	Gdy nagrywa tylko mikrofon
+Hlasitost hovoru na maximum	Call volume at maximum	Maksymalna głośność rozmowy
+Jen s telefonem u ucha. Po hovoru se hlasitost vrátí.	Only with the phone at your ear. The volume goes back after the call.	Tylko z telefonem przy uchu. Po rozmowie głośność wróci do poprzedniej.
+Zapínat hlasitý odposlech	Turn on speakerphone	Włączaj tryb głośnomówiący
+Na začátku hovoru za vás aplikace klepne na Reproduktor.	At the start of a call, the app taps Speaker for you.	Na początku rozmowy aplikacja kliknie za ciebie Głośnik.
+Přepis stojí {0}.	Transcription costs {0}.	Transkrypcja kosztuje {0}.
+Přepis dělá	Transcribed by	Sposób transkrypcji
+V telefonu	On the phone	W telefonie
+Zdarma a bez internetu, ale méně přesné. {0}	Free and without the internet, but less accurate. {0}	Za darmo i bez internetu, ale mniej dokładnie. {0}
+Staženo	Downloaded	Pobrano
+Vybrat model	Choose a model	Wybierz model
+Nikdo, jen nahrávat	Nobody, only record	Brak, tylko nagrywanie
+Zdarma a bez připojení. U hovoru uvidíte, kdy se mluví, ale shrnutí ani úkoly se nepřipraví.	Free and without connecting anything. You will see when someone speaks in the call, but no summary or tasks are prepared.	Za darmo i bez połączenia. Przy rozmowie zobaczysz, kiedy ktoś mówi, ale podsumowanie ani zadania nie powstaną.
+Přepis se připraví sám.	The transcript is prepared automatically.	Transkrypcja powstanie sama.
+Přepis, shrnutí a úkoly se připraví samy.	The transcript, summary and tasks are prepared automatically.	Transkrypcja, podsumowanie i zadania powstaną same.
+Zpracovat hned po hovoru	Process right after the call	Przetwarzaj od razu po rozmowie
+Poznat jazyk hovoru	Detect the language of the call	Rozpoznawaj język rozmowy
+Zapněte, když telefonujete i v jiném jazyku, než jaký má aplikace. U krátkých hovorů se model může splést.	Turn this on if you also make calls in a language other than the app’s. The model may get short calls wrong.	Włącz, jeśli rozmawiasz też w innym języku niż język aplikacji. Przy krótkich rozmowach model może się pomylić.
+Model v telefonu	Model on the phone	Model w telefonie
+V telefonu, 	On the phone, 	W telefonie, 
+trvá dvakrát déle	takes twice as long	trwa dwa razy dłużej
+stojí dvojnásobek	costs twice as much	kosztuje dwa razy więcej
+Přepisovat každou stranu zvlášť	Transcribe each side separately	Transkrybuj każdą stronę osobno
+Jen u přímého záznamu hovoru. Pozná, kdo co řekl, hlavně když mluvíte oba najednou, ale přepis {0}.	Only for direct call recording. It tells who said what, especially when you both talk at once, but transcription {0}.	Tylko przy bezpośrednim nagrywaniu rozmowy. Rozpoznaje, kto co powiedział, zwłaszcza gdy obie strony mówią naraz, ale transkrypcja {0}.
+Shrnutí a úkoly připraví	Summary and tasks prepared by	Podsumowanie i zadania
+Zdarma a bez internetu, shrne i soukromé hovory. Trvá několik minut, může něco vynechat nebo splést, důležité si ověřte.	Free and without the internet, summarises private calls too. Takes several minutes and may leave out or mix up something, so check what matters.	Za darmo i bez internetu, podsumuje też prywatne rozmowy. Trwa kilka minut, może coś pominąć lub pomylić, ważne rzeczy sprawdź.
+Nikdo, jen přepis	Nobody, transcript only	Brak, tylko transkrypcja
+Text hovoru zůstane bez shrnutí a úkolů.	The text of the call stays without a summary and tasks.	Tekst rozmowy pozostanie bez podsumowania i zadań.
+Navrhovat nové kontakty	Suggest new contacts	Proponuj nowe kontakty
+V telefonu jen při nabíjení	On the phone only while charging	W telefonie tylko podczas ładowania
+Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte.	Processing keeps the phone busy for several minutes. While charging it does not use the battery, but the call waits until you plug the phone in.	Praca w telefonie obciąża go na kilka minut. Podczas ładowania nie zużywa baterii, ale rozmowa poczeka, aż podłączysz telefon.
+Přepnout na {0}?	Switch to {0}?	Przełączyć na {0}?
+Pošlou se tam i čekající hovory ({0}). {1}	Waiting calls will be sent there too ({0}). {1}	Zostaną tam wysłane także oczekujące rozmowy ({0}). {1}
+Přepnout	Switch	Przełącz
+Klíč neplatí	The key is not valid	Klucz jest nieprawidłowy
+Připojeno	Connected	Połączono
+Připojit	Connect	Połącz
+Upravit	Edit	Edytuj
+Zjišťuje se, kolik jich je	Counting the calls	Sprawdzanie, ile ich jest
+Všechny hovory jsou zpracované.	All calls are processed.	Wszystkie rozmowy są przetworzone.
+{0} bez přepisu nebo shrnutí	{0} without a transcript or summary	{0} bez transkrypcji lub podsumowania
+Nejdřív stáhněte model.	Download a model first.	Najpierw pobierz model.
+Nejdřív připojte Azure.	Connect Azure first.	Najpierw połącz Azure.
+Zbylé hovory čekají na připojení ke službě, která je přepíše.	The remaining calls are waiting for a connection to a service that will transcribe them.	Pozostałe rozmowy czekają na połączenie z usługą, która wykona transkrypcję.
+Zařazeno: {0}. 	Queued: {0}. 	W kolejce: {0}. 
+Doplnit starší hovory	Process older calls	Uzupełnij starsze rozmowy
+Doplnit {0}?	Process {0}?	Uzupełnić: {0}?
+Doplnit	Process	Uzupełnij
+Moje jméno	My name	Moje imię
+Shrnutí pak pozná, kdy se mluví o vás, a přepis jméno nezkomolí.	The summary then knows when people talk about you, and the transcript does not garble your name.	Podsumowanie rozpozna wtedy, kiedy mowa o tobie, a transkrypcja nie zniekształci imienia.
+Slovník	Vocabulary	Słownik
+Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují.	Names, companies and terms the transcript would otherwise garble. They are sent to the services that transcribe and summarise your calls.	Imiona, firmy i pojęcia, które transkrypcja inaczej zniekształca. Są wysyłane do usług, które tworzą transkrypcje i podsumowania rozmów.
+Nový pojem	New term	Nowe pojęcie
+Přidat	Add	Dodaj
+Odebráno ze slovníku: {0}	Removed from the vocabulary: {0}	Usunięto ze słownika: {0}
+Mikrofon	Microphone	Mikrofon
+Stav telefonu	Phone state	Stan telefonu
+Výpis hovorů	Call log	Rejestr połączeń
+Kontakty	Contacts	Kontakty
+Služba usnadnění	Accessibility service	Usługa ułatwień dostępu
+Baterie bez omezení	Unrestricted battery	Bateria bez ograniczeń
+Přístup k upozorněním	Notification access	Dostęp do powiadomień
+Nahrává hovor, když neběží přímý záznam.	Records the call when direct recording is not running.	Nagrywa rozmowę, gdy nie działa bezpośrednie nagrywanie.
+Pozná začátek a konec hovoru.	Knows when a call starts and ends.	Rozpoznaje początek i koniec rozmowy.
+Doplní číslo a kdo komu volal.	Adds the number and who called whom.	Uzupełnia numer oraz to, kto do kogo dzwonił.
+Místo čísla ukáže jméno.	Shows a name instead of a number.	Zamiast numeru pokazuje nazwę.
+Řekne vám o hotovém shrnutí i o problému.	Tells you about a finished summary or a problem.	Powiadamia o gotowym podsumowaniu i o problemach.
+Bez ní Android nedovolí nahrávat hovor mikrofonem.	Without it, Android does not allow recording a call with the microphone.	Bez niej Android nie pozwoli nagrywać rozmowy mikrofonem.
+Android pak aplikaci neuspí a hovor neunikne.	Android then does not put the app to sleep and no call is missed.	Android nie uśpi wtedy aplikacji i żadna rozmowa nie umknie.
+U hovorů z WhatsAppu, Teams a dalších aplikací doplní jméno. Bez něj se nenahrají hovory z Telegramu. Čte jen upozornění na hovory.	Adds the name to calls from WhatsApp, Teams and other apps. Without it, Telegram calls are not recorded. It reads only call notifications.	Przy rozmowach z WhatsAppa, Teams i innych aplikacji uzupełnia nazwę. Bez niego nie nagrają się rozmowy z Telegrama. Czyta tylko powiadomienia o rozmowach.
+Ještě povolte	Still to allow	Zezwól jeszcze na
+1. V usnadnění zapněte službu Call Recorder.	1. In accessibility settings, turn on the Call Recorder service.	1. W ułatwieniach dostępu włącz usługę Call Recorder.
+Otevřít usnadnění	Open accessibility	Otwórz ułatwienia dostępu
+2. Když to Android odmítne, v informacích o aplikaci klepněte na ⋮, zvolte Povolit omezená nastavení a službu zapněte znovu.	2. If Android refuses, tap ⋮ in the app info, choose Allow restricted settings and turn the service on again.	2. Jeśli Android odmówi, w informacjach o aplikacji kliknij ⋮, wybierz Zezwól na ustawienia z ograniczonym dostępem i włącz usługę ponownie.
+Informace o aplikaci	App info	Informacje o aplikacji
+Nejde zapnout kvůli Pokročilé ochraně? Zprovozněte Nastavení, Nahrávání, Přímý záznam hovoru. Obejde se bez ní.	Cannot turn it on because of Advanced Protection? Set up Settings, Recording, Direct call recording. It works without it.	Nie da się włączyć z powodu Ochrony zaawansowanej? Skonfiguruj Ustawienia, Nagrywanie, Bezpośrednie nagrywanie rozmowy. Ono działa bez tej usługi.
+Android se už znovu nezeptá. Povolte to v Oprávněních.	Android will not ask again. Allow it in Permissions.	Android już więcej nie zapyta. Zezwól na to w Uprawnieniach.
+Otevřít nastavení aplikace	Open app settings	Otwórz ustawienia aplikacji
+Povolit	Allow	Zezwól
+Nahrává běžné hovory místo služby usnadnění.	Records regular calls instead of the accessibility service.	Nagrywa zwykłe rozmowy zamiast usługi ułatwień dostępu.
+Zastupuje službu usnadnění, teď ale neběží.	Stands in for the accessibility service, but is not running now.	Zastępuje usługę ułatwień dostępu, ale teraz nie działa.
+ Když ji zapnete, nahrají se i hovory z aplikací a mikrofon bude záložní.	 If you turn it on, calls from apps are recorded too and the microphone serves as a fallback.	 Jeśli ją włączysz, nagrają się też rozmowy z aplikacji, a mikrofon będzie rezerwą.
+Neběží	Not running	Nie działa
+Telefon je připravený, hovory se nahrají samy.	The phone is ready, calls will be recorded automatically.	Telefon jest gotowy, rozmowy nagrają się same.
+Za to, že smíte hovor nahrát a dál zpracovat, odpovídáte vy; často je potřeba druhou stranu informovat nebo mít její souhlas.	You are responsible for being allowed to record and process a call; you often need to tell the other person or have their consent.	Odpowiadasz za to, czy wolno ci nagrać rozmowę i dalej ją przetwarzać; często trzeba poinformować rozmówcę lub uzyskać jego zgodę.
+Povoleno	Allowed	Zezwolono
+Chybí	Missing	Brak
+Z hovoru: {0}, {1}	From a call: {0}, {1}	Z rozmowy: {0}, {1}
+V telefonu není žádný kalendář	There is no calendar on the phone	W telefonie nie ma żadnego kalendarza
+Hotovo: {0}	Done: {0}	Ukończone: {0}
+Přidat do kalendáře: {0}	Add to calendar: {0}	Dodaj do kalendarza: {0}
+Úkol je hotový	The task is done	Zadanie jest ukończone
+Úkol je zase otevřený	The task is open again	Zadanie jest znów otwarte
+Otevřené	Open	Otwarte
+Hotové	Done	Ukończone
+Zatím nic hotového	Nothing done yet	Na razie nic ukończonego
+Odškrtnuté úkoly najdete tady.	You will find ticked-off tasks here.	Tu znajdziesz odhaczone zadania.
+Žádné otevřené úkoly	No open tasks	Brak otwartych zadań
+Co si v hovoru domluvíte, se tu objeví po jeho shrnutí.	What you agree on in a call appears here once it is summarised.	To, co ustalisz w rozmowie, pojawi się tu po jej podsumowaniu.
+Úkoly vznikají ze shrnutí, a to teď nemá kdo připravit. Vyberte ho v Nastavení, Přepis a shrnutí.	Tasks come from summaries, and nothing is set up to prepare them. Choose it in Settings, Transcription and summary.	Zadania powstają z podsumowania, ale nie wybrano, co ma je przygotować. Wybierz to w sekcji Ustawienia, Transkrypcja i podsumowanie.
+není jasné, čí	not clear whose	nie wiadomo, czyje
+Později	Later	Później
+Po termínu	Overdue	Po terminie
+Čekám na druhé	Waiting for others	Czekam na innych
+oba	both	oba
+Vy	You	Ty
+hovor	call	połączenie
+dnes{0}	today{0}	dziś{0}
+Aplikace je i v angličtině a polštině. Jazyk se řídí telefonem a změníte ho v Nastavení, Jazyk; při aktualizaci zůstane čeština.	The app is now also in English and Polish. It follows the language of the phone and you can change it in Settings, Language; after an update it stays in Czech.	Aplikacja jest teraz także po angielsku i po polsku. Używa języka telefonu, a zmienisz go w sekcji Ustawienia, Język; po aktualizacji pozostaje czeski.
+Azure i Gemini poznají jazyk hovoru samy. Přepis zůstane v jazyku, kterým se mluvilo.	Azure and Gemini detect the language of the call. The transcript stays in the language that was spoken.	Azure i Gemini same rozpoznają język rozmowy. Transkrypcja pozostaje w języku, w którym rozmawiano.
+Shrnutí, úkoly, odpovědi a návrhy kontaktů jsou v jazyku aplikace, i když se v hovoru mluví jiným.	Summaries, tasks, answers and contact suggestions are in the language of the app, even when the call is in another one.	Podsumowania, zadania, odpowiedzi i propozycje kontaktów są w języku aplikacji, nawet gdy rozmowa toczy się w innym.
+Shrnutí v telefonu bez něj nepůjde. 	Summaries on the phone will not work without it. 	Podsumowanie w telefonie nie będzie bez niego działać. 
+Přepis v telefonu bez něj nepůjde. 	Transcription on the phone will not work without it. 	Transkrypcja w telefonie nie będzie bez niego działać. 
+Stahuje se jen přes Wi-Fi. Shrnutí hovoru trvá několik minut a víc vybíjí baterii.	Downloads over Wi-Fi only. Summarising a call takes several minutes and uses more battery.	Pobieranie tylko przez Wi-Fi. Podsumowanie rozmowy trwa kilka minut i zużywa więcej baterii.
+Stahuje se jen přes Wi-Fi. Přepis hovoru trvá několik minut a víc vybíjí baterii.	Downloads over Wi-Fi only. Transcribing a call takes several minutes and uses more battery.	Pobieranie tylko przez Wi-Fi. Transkrypcja rozmowy trwa kilka minut i zużywa więcej baterii.
+Data pro obnovu	Restore data	Dane do przywracania

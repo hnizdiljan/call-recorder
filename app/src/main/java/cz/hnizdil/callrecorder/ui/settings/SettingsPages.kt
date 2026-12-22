@@ -45,6 +45,9 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.BuildConfig
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.counted
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.local.ModelFamily
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
@@ -69,7 +72,6 @@ import cz.hnizdil.callrecorder.ui.components.SectionTitle
 import cz.hnizdil.callrecorder.ui.components.SettingRow
 import cz.hnizdil.callrecorder.ui.components.SwitchRow
 import cz.hnizdil.callrecorder.ui.components.rememberUndo
-import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.setup.SetupChecker
 import cz.hnizdil.callrecorder.ui.setup.SetupItem
@@ -100,7 +102,7 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val today = rememberToday()
     val total = SetupItem.entries.size
 
-    FormPage("Nastavení", onBack = null) {
+    FormPage(tr("Nastavení"), onBack = null) {
         val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
         val localReady = remember(downloads, azure.localModel) { container.modelStore.isReady(azure.localModel) }
         val problems = settingsProblems(
@@ -108,21 +110,22 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
             directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
             summaryReady = remember(downloads, azure.summaryModel) { container.modelStore.isReady(azure.summaryModel) },
         )
-        if (problems.isEmpty()) AllWorks(workingParts(backup, azure)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
-        SettingRow("Nahrávání", recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
-        SettingRow("Přepis a shrnutí", processingLine(azure, localReady), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
+        if (problems.isEmpty()) AllWorks(workingParts(backup, azure)) else problems.forEach { ProblemCard(it.text, tr("Vyřešit")) { onOpen(it.page) } }
+        SettingRow(tr("Nahrávání"), recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
+        SettingRow(tr("Přepis a shrnutí"), processingLine(azure, localReady), icon = AppIcons.Document, onClick = { onOpen(SettingsPage.PROCESSING) })
         SettingRow(
-            "Záloha", backupLine(backup, backup.lastBackupAt?.let { momentLabel(it, today) }),
+            tr("Záloha"), backupLine(backup, backup.lastBackupAt?.let { momentLabel(it, today) }),
             icon = AppIcons.CloudUpload, onClick = { onOpen(SettingsPage.BACKUP) },
         )
-        SettingRow("Upozornění", noticesLine(app), icon = AppIcons.Bell, onClick = { onOpen(SettingsPage.NOTICES) })
-        SettingRow("Soukromí", privacyLine(app, privateContacts.size), icon = AppIcons.Lock, onClick = { onOpen(SettingsPage.PRIVACY) })
-        SettingRow("Moje jméno a slovník", profileLine(azure), icon = AppIcons.Person, onClick = { onOpen(SettingsPage.PROFILE) })
+        SettingRow(tr("Upozornění"), noticesLine(app), icon = AppIcons.Bell, onClick = { onOpen(SettingsPage.NOTICES) })
+        SettingRow(tr("Soukromí"), privacyLine(app, privateContacts.size), icon = AppIcons.Lock, onClick = { onOpen(SettingsPage.PRIVACY) })
+        SettingRow(tr("Moje jméno a slovník"), profileLine(azure), icon = AppIcons.Person, onClick = { onOpen(SettingsPage.PROFILE) })
+        SettingRow(tr("Jazyk"), languageLine(context), icon = AppIcons.Language, onClick = { onOpen(SettingsPage.LANGUAGE) })
         SettingRow(
-            "Oprávnění telefonu", "Hotovo ${total - missing} z $total",
+            tr("Oprávnění telefonu"), tr("Hotovo {0} z {1}", total - missing, total),
             icon = AppIcons.Smartphone, onClick = { onOpen(SettingsPage.PHONE) },
         )
-        SettingRow("O aplikaci", "Verze ${BuildConfig.VERSION_NAME} a co je nového", icon = AppIcons.Info, onClick = { onOpen(SettingsPage.ABOUT) })
+        SettingRow(tr("O aplikaci"), tr("Verze {0} a co je nového", BuildConfig.VERSION_NAME), icon = AppIcons.Info, onClick = { onOpen(SettingsPage.ABOUT) })
     }
 }
 
@@ -131,7 +134,7 @@ private fun AllWorks(parts: String) = Panel {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(AppIcons.Done, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.padding(start = 14.dp)) {
-            Text("Vše funguje", style = MaterialTheme.typography.titleMedium)
+            Text(tr("Vše funguje"), style = MaterialTheme.typography.titleMedium)
             Text(parts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -143,17 +146,17 @@ fun RecordingPage(store: SettingsStore, direct: DirectSetup, onOpen: (SettingsPa
     val directState by direct.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { direct.refresh() } }
     val settings = store.settings.collectAsStateWithLifecycle(null).value ?: return
-    FormPage("Nahrávání", onBack) {
-        SwitchRow("Nahrávat hovory", "Každý hovor se nahraje sám, bez klepnutí.", settings.enabled) { on ->
+    FormPage(tr("Nahrávání"), onBack) {
+        SwitchRow(tr("Nahrávat hovory"), tr("Každý hovor se nahraje sám, bez klepnutí."), settings.enabled) { on ->
             scope.launch { store.update { it.copy(enabled = on) } }
         }
-        SettingRow("Přímý záznam hovoru", directLine(directState, direct.isSetUp), onClick = { onOpen(SettingsPage.DIRECT) })
-        SectionTitle("Když nahrává jen mikrofon")
-        SwitchRow("Hlasitost hovoru na maximum", "Jen s telefonem u ucha. Po hovoru se hlasitost vrátí.", settings.maxCallVolume) { on ->
+        SettingRow(tr("Přímý záznam hovoru"), directLine(directState, direct.isSetUp), onClick = { onOpen(SettingsPage.DIRECT) })
+        SectionTitle(tr("Když nahrává jen mikrofon"))
+        SwitchRow(tr("Hlasitost hovoru na maximum"), tr("Jen s telefonem u ucha. Po hovoru se hlasitost vrátí."), settings.maxCallVolume) { on ->
             scope.launch { store.update { it.copy(maxCallVolume = on) } }
         }
         SwitchRow(
-            "Zapínat hlasitý odposlech", "Na začátku hovoru za vás aplikace klepne na Reproduktor.", settings.speakerMethod != SpeakerMethod.OFF,
+            tr("Zapínat hlasitý odposlech"), tr("Na začátku hovoru za vás aplikace klepne na Reproduktor."), settings.speakerMethod != SpeakerMethod.OFF,
         ) { on ->
             scope.launch { store.update { it.copy(speakerMethod = if (on) SpeakerMethod.DIALER_CLICK else SpeakerMethod.OFF) } }
         }
@@ -173,13 +176,13 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         val waiting = if (settings.transcribesLocally && service != TranscriptService.NONE && service != TranscriptService.LOCAL) container.database.transcriptDao().countWaiting() else 0
         val change: (AzureSettings) -> AzureSettings = { it.copy(transcriptService = service) }
         if (waiting == 0) store.update(change)
-        else switching = Switch(if (service == TranscriptService.GEMINI) "Gemini" else "Azure", "Přepis stojí ${transcriptPrice(settings, service)}.", waiting, change)
+        else switching = Switch(if (service == TranscriptService.GEMINI) "Gemini" else "Azure", tr("Přepis stojí {0}.", transcriptPrice(settings, service)), waiting, change)
     }
     val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
     val localReady = remember(downloads, settings.localModel) { container.modelStore.isReady(settings.localModel) }
     val summaryReady = remember(downloads, settings.summaryModel) { container.modelStore.isReady(settings.summaryModel) }
-    FormPage("Přepis a shrnutí", onBack) {
-        SectionTitle("Přepis dělá")
+    FormPage(tr("Přepis a shrnutí"), onBack) {
+        SectionTitle(tr("Přepis dělá"))
         Column(Modifier.selectableGroup()) {
             ServiceOption(
                 "Azure", azureText(settings),
@@ -192,37 +195,37 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) }, connectedLabel = keyLabel(settings, Account.GEMINI),
             )
             ServiceOption(
-                "V telefonu", "Zdarma a bez internetu, ale méně přesné. ${inPhonePrivacy(settings, backup)}",
+                tr("V telefonu"), tr("Zdarma a bez internetu, ale méně přesné. {0}", inPhonePrivacy(settings, backup)),
                 selected = settings.transcribesLocally, connected = localReady,
                 onSelect = { choose(TranscriptService.LOCAL) }, onConnect = { onOpen(SettingsPage.MODELS) },
-                connectedLabel = "Staženo", connectLabel = "Vybrat model",
+                connectedLabel = tr("Staženo"), connectLabel = tr("Vybrat model"),
             )
             ServiceOption(
-                "Nikdo, jen nahrávat", "Zdarma a bez připojení. U hovoru uvidíte, kdy se mluví, ale shrnutí ani úkoly se nepřipraví.",
+                tr("Nikdo, jen nahrávat"), tr("Zdarma a bez připojení. U hovoru uvidíte, kdy se mluví, ale shrnutí ani úkoly se nepřipraví."),
                 selected = !settings.transcribes, onSelect = { choose(TranscriptService.NONE) },
             )
         }
         if (!settings.transcribes) return@FormPage
-        val auto = if (!settings.summarizesInPhone && !settings.summarizesInCloud) "Přepis se připraví sám." else "Přepis, shrnutí a úkoly se připraví samy."
-        SwitchRow("Zpracovat hned po hovoru", auto, settings.autoTranscribe) { on ->
+        val auto = if (!settings.summarizesInPhone && !settings.summarizesInCloud) tr("Přepis se připraví sám.") else tr("Přepis, shrnutí a úkoly se připraví samy.")
+        SwitchRow(tr("Zpracovat hned po hovoru"), auto, settings.autoTranscribe) { on ->
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
-        if (settings.transcribesLocally && LocalModels.byId(settings.localModel).let { it?.family == ModelFamily.WHISPER_CPP && it.multilingual }) {
-            SwitchRow("Poznat jazyk hovoru", "Zapněte, když telefonujete i jinak než česky. Krátké české hovory pak model může splést.", settings.whisperAutoLanguage) { on ->
+        if (settings.transcribesLocally && LocalModels.byId(settings.localModel).let { (it?.family == ModelFamily.WHISPER_CPP || it?.family == ModelFamily.WHISPER) && it.multilingual }) {
+            SwitchRow(tr("Poznat jazyk hovoru"), tr("Zapněte, když telefonujete i v jiném jazyku, než jaký má aplikace. U krátkých hovorů se model může splést."), settings.detectsSpeech(Texts.output.language)) { on ->
                 scope.launch { store.update { it.copy(whisperAutoLanguage = on) } }
             }
         }
         if (settings.transcribesLocally) {
-            SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
+            SettingRow(tr("Model v telefonu"), processingLine(settings, localReady).removePrefix(tr("V telefonu, ")), onClick = { onOpen(SettingsPage.MODELS) })
         }
         // Kdo co řekl, pozná model s časy slov i ze společné nahrávky.
         if (!settings.timesWordsInPhone) {
-            val sidesCost = if (settings.transcribesLocally) "trvá dvakrát déle" else "stojí dvojnásobek"
-            SwitchRow("Přepisovat každou stranu zvlášť", "Jen u přímého záznamu hovoru. Pozná, kdo co řekl, hlavně když mluvíte oba najednou, ale přepis $sidesCost.", settings.splitSides) { on ->
+            val sidesCost = if (settings.transcribesLocally) tr("trvá dvakrát déle") else tr("stojí dvojnásobek")
+            SwitchRow(tr("Přepisovat každou stranu zvlášť"), tr("Jen u přímého záznamu hovoru. Pozná, kdo co řekl, hlavně když mluvíte oba najednou, ale přepis {0}.", sidesCost), settings.splitSides) { on ->
                 scope.launch { store.update { it.copy(splitSides = on) } }
             }
         }
-        SectionTitle("Shrnutí a úkoly připraví")
+        SectionTitle(tr("Shrnutí a úkoly připraví"))
         fun summarizeBy(service: SummaryService) = scope.launch {
             // I mezi službami: čekající hovory by dostal někdo jiný, než komu byly určené.
             val waiting = if (service.account != null && service != settings.summaryService) container.database.summaryDao().countWaiting() else 0
@@ -241,29 +244,29 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 onSelect = { summarizeBy(SummaryService.OPENAI) }, onConnect = { onOpen(SettingsPage.OPENAI) }, connectedLabel = keyLabel(settings, Account.OPENAI),
             )
             ServiceOption(
-                "V telefonu", "Zdarma a bez internetu, shrne i soukromé hovory. Trvá několik minut, může něco vynechat nebo splést, důležité si ověřte.",
+                tr("V telefonu"), tr("Zdarma a bez internetu, shrne i soukromé hovory. Trvá několik minut, může něco vynechat nebo splést, důležité si ověřte."),
                 selected = settings.summarizesInPhone, connected = summaryReady,
                 onSelect = { summarizeBy(SummaryService.LOCAL) }, onConnect = { onOpen(SettingsPage.SUMMARY_MODELS) },
-                connectedLabel = "Staženo", connectLabel = "Vybrat model",
+                connectedLabel = tr("Staženo"), connectLabel = tr("Vybrat model"),
             )
             ServiceOption(
-                "Nikdo, jen přepis", "Text hovoru zůstane bez shrnutí a úkolů.",
+                tr("Nikdo, jen přepis"), tr("Text hovoru zůstane bez shrnutí a úkolů."),
                 selected = settings.summaryService == SummaryService.NONE, onSelect = { summarizeBy(SummaryService.NONE) },
             )
         }
         if (settings.summaryService != SummaryService.NONE) SwitchRow(
-            "Navrhovat nové kontakty", contactsText(settings), settings.suggestContacts,
+            tr("Navrhovat nové kontakty"), contactsText(settings), settings.suggestContacts,
         ) { on -> scope.launch { store.update { it.copy(suggestContacts = on) } } }
         if (settings.transcribesLocally || settings.summarizesInPhone) SwitchRow(
-            "V telefonu jen při nabíjení",
-            "Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte.",
+            tr("V telefonu jen při nabíjení"),
+            tr("Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte."),
             settings.inPhoneWhenCharging,
         ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
         OlderCalls(container)
     }
     switching?.let { s ->
         ConfirmDialog(
-            "Přepnout na ${s.service}?", "Pošlou se tam i čekající hovory (${s.waiting}). ${s.price}", "Přepnout",
+            tr("Přepnout na {0}?", s.service), tr("Pošlou se tam i čekající hovory ({0}). {1}", s.waiting, s.price), tr("Přepnout"),
             onDismiss = { switching = null }, danger = false,
         ) { switching = null; scope.launch { store.update(s.change) } }
     }
@@ -272,13 +275,13 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
 /** Přepnutí na placenou službu, které čeká na potvrzení. */
 private class Switch(val service: String, val price: String, val waiting: Int, val change: (AzureSettings) -> AzureSettings)
 
-private fun keyLabel(settings: AzureSettings, account: Account) = if (settings.isRejected(account)) "Klíč neplatí" else "Připojeno"
+private fun keyLabel(settings: AzureSettings, account: Account) = if (settings.isRejected(account)) tr("Klíč neplatí") else tr("Připojeno")
 
 /** [onConnect] null = volba žádné připojení nepotřebuje. */
 @Composable
 private fun ServiceOption(
     name: String, text: String, selected: Boolean, onSelect: () -> Unit, connected: Boolean = true, onConnect: (() -> Unit)? = null,
-    connectedLabel: String = "Připojeno", connectLabel: String = "Připojit",
+    connectedLabel: String = tr("Připojeno"), connectLabel: String = tr("Připojit"),
 ) = Panel(
     Modifier.selectable(selected, role = Role.RadioButton, onClick = if (connected || onConnect == null) onSelect else onConnect), selected,
 ) {
@@ -292,7 +295,7 @@ private fun ServiceOption(
         Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (connected) Badge(connectedLabel)
-        ActionText(if (connected) "Upravit" else connectLabel, onClick = onConnect)
+        ActionText(if (connected) tr("Upravit") else connectLabel, onClick = onConnect)
     }
 }
 
@@ -313,25 +316,25 @@ private fun OlderCalls(container: AppContainer) {
     var confirming by remember { mutableStateOf(false) }
     val calls = counted(missing ?: 0, "hovor", "hovory", "hovorů")
     val state = message ?: when (missing) {
-        null -> "Zjišťuje se, kolik jich je"
-        0 -> "Všechny hovory jsou zpracované."
-        else -> "$calls bez přepisu nebo shrnutí"
+        null -> tr("Zjišťuje se, kolik jich je")
+        0 -> tr("Všechny hovory jsou zpracované.")
+        else -> tr("{0} bez přepisu nebo shrnutí", calls)
     }
     fun start() {
         busy = true
         scope.launch {
             message = when (val count = container.processMissing()) {
-                null -> if (container.azureStore.current().transcribesLocally) "Nejdřív stáhněte model." else "Nejdřív připojte Azure."
-                0 -> "Zbylé hovory čekají na připojení ke službě, která je přepíše."
-                else -> "Zařazeno: ${counted(count, "hovor", "hovory", "hovorů")}. " + olderCallsWhen(container.azureStore.current())
+                null -> if (container.azureStore.current().transcribesLocally) tr("Nejdřív stáhněte model.") else tr("Nejdřív připojte Azure.")
+                0 -> tr("Zbylé hovory čekají na připojení ke službě, která je přepíše.")
+                else -> tr("Zařazeno: {0}. ", counted(count, "hovor", "hovory", "hovorů")) + olderCallsWhen(container.azureStore.current())
             }
             busy = false
         }
     }
-    SettingRow("Doplnit starší hovory", state, trailing = {
-        if ((missing ?: 0) > 0) ActionText("Spustit", enabled = !busy) { if (cost != null) confirming = true else start() }
+    SettingRow(tr("Doplnit starší hovory"), state, trailing = {
+        if ((missing ?: 0) > 0) ActionText(tr("Spustit"), enabled = !busy) { if (cost != null) confirming = true else start() }
     })
-    if (confirming && cost != null) ConfirmDialog("Doplnit $calls?", cost, "Doplnit", onDismiss = { confirming = false }, danger = false) { start() }
+    if (confirming && cost != null) ConfirmDialog(tr("Doplnit {0}?", calls), cost, tr("Doplnit"), onDismiss = { confirming = false }, danger = false) { start() }
 }
 
 /** Údaje, které pomáhají přepisu a shrnutí. Ukládají se samy při psaní. */
@@ -368,11 +371,11 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
         if (added.isNotEmpty()) save { it.copy(vocabulary = (it.vocabulary + added).distinct()) }
     }
     val undo = rememberUndo()
-    FormPage("Moje jméno a slovník", onBack, undo) {
+    FormPage(tr("Moje jméno a slovník"), onBack, undo) {
         OutlinedTextField(
             name, { name = it },
-            Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), label = { Text("Moje jméno") }, singleLine = true,
-            supportingText = { Text("Shrnutí pak pozná, kdy se mluví o vás, a přepis jméno nezkomolí.") },
+            Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp), label = { Text(tr("Moje jméno")) }, singleLine = true,
+            supportingText = { Text(tr("Shrnutí pak pozná, kdy se mluví o vás, a přepis jméno nezkomolí.")) },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = {
                 if (pendingName != lastSavedName) {
@@ -382,12 +385,12 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
                 }
             }),
         )
-        SectionTitle("Slovník")
-        Explanation("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují.")
+        SectionTitle(tr("Slovník"))
+        Explanation(tr("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují."))
         OutlinedTextField(
             word, { word = it }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp),
-            label = { Text("Nový pojem") }, singleLine = true,
-            trailingIcon = { if (word.isNotBlank()) TextButton(::add) { Text("Přidat") } },
+            label = { Text(tr("Nový pojem")) }, singleLine = true,
+            trailingIcon = { if (word.isNotBlank()) TextButton(::add) { Text(tr("Přidat")) } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
         )
         FlowRow(Modifier.padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -395,10 +398,10 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
                 InputChip(
                     selected = false, onClick = {
                         save { it.copy(vocabulary = it.vocabulary - item) }
-                        undo.show("Odebráno ze slovníku: $item") { save { it.copy(vocabulary = (it.vocabulary + item).distinct()) } }
+                        undo.show(tr("Odebráno ze slovníku: {0}", item)) { save { it.copy(vocabulary = (it.vocabulary + item).distinct()) } }
                     }, label = { Text(item) },
                     modifier = Modifier.semantics(mergeDescendants = true) {},
-                    trailingIcon = { Icon(AppIcons.Close, "Odebrat", Modifier.size(18.dp)) },
+                    trailingIcon = { Icon(AppIcons.Close, tr("Odebrat"), Modifier.size(18.dp)) },
                 )
             }
         }

@@ -335,14 +335,14 @@ class RestoreProcessorTest {
     @Test
     fun longRestoreContinuesAndCanBeStopped() = runBlocking {
         drive.pageSize = 100
-        (95L..99L).forEach { backedUpCall(it) }
+        (80L..99L).forEach { backedUpCall(it) }
         new.restore.start(new.restore.check())
         // Stahuje se ve více vláknech, přičtení se nesmí ztratit.
         drive.intercept = { synchronized(drive) { now += 100_000 }; null }
         assertEquals(Outcome.DONE, new.restore.run())
         assertEquals(listOf(BackupStart.RESTART, BackupStart.APPEND), enqueued)
         val here = new.calls().size
-        assertTrue("$here", here in 1..4)
+        assertTrue("$here", here in 1..19)
         new.restore.stop()
         new.restore.run()
         assertEquals(here, new.calls().size)

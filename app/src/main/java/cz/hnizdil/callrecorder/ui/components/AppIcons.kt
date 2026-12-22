@@ -50,6 +50,7 @@ object AppIcons {
     )
     val Person by icon("M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0 M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2")
     val Smartphone by icon("M6 5a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z M11 4h2 M12 17v.01")
+    val Language by icon("M4 5h7 M9 3v2c0 4.418 -2.239 8 -5 8 M5 9c0 2.144 2.952 3.908 6.7 4 M12 20l4 -9l4 9 M19.1 18h-6.2")
     val Info by icon("$CIRCLE M12 9h.01 M11 12h1v4h1")
     val Check by icon("M5 12l5 5l10 -10")
     val Done by icon("$CIRCLE M9 12l2 2l4 -4")

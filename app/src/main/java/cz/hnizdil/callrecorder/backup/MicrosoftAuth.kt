@@ -1,17 +1,18 @@
 package cz.hnizdil.callrecorder.backup
 
 import cz.hnizdil.callrecorder.BuildConfig
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.Service.ONEDRIVE
 import cz.hnizdil.callrecorder.processing.ServiceException
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.settings.SecretCipher
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
 class DeviceCode(val code: String, val url: String)
@@ -40,13 +41,13 @@ class MicrosoftAuth(
     ).also { if (it.code != 400 && it.code != 200) throw http.failure(ONEDRIVE, it.code) }
 
     private fun checkConfiguration() {
-        if (clientId.isBlank()) throw ServiceException.Rejected("V sestavení chybí ONEDRIVE_CLIENT_ID. Viz docs/onedrive.md.")
+        if (clientId.isBlank()) throw ServiceException.Rejected(tr("V sestavení chybí ONEDRIVE_CLIENT_ID. Viz docs/onedrive.md."))
     }
 
     suspend fun login(show: (DeviceCode) -> Unit): MicrosoftLogin {
         checkConfiguration()
         val start = post("devicecode", "scope" to scope)
-        if (start.code != 200) throw ServiceException.Rejected("Zkontrolujte registraci aplikace v Microsoft Entra")
+        if (start.code != 200) throw ServiceException.Rejected(tr("Zkontrolujte registraci aplikace v Microsoft Entra"))
         val challenge = start.json()
         var interval = challenge.number("interval").coerceAtLeast(1)
         val end = System.nanoTime() + challenge.number("expires_in") * 1_000_000_000
@@ -73,7 +74,7 @@ class MicrosoftAuth(
                 else -> break
             }
         }
-        throw ServiceException.Rejected("Přihlášení k Microsoftu nebylo dokončeno. Zkuste to znovu.")
+        throw ServiceException.Rejected(tr("Přihlášení k Microsoftu nebylo dokončeno. Zkuste to znovu."))
     }
 
     override suspend fun clear(token: String) = lock.withLock {

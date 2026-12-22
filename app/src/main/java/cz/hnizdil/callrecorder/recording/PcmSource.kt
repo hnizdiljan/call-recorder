@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.recording
 
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -35,14 +36,14 @@ class WavSource(file: File) : PcmSource {
         val header = ByteArray(WavWriter.HEADER_SIZE)
         if (input.readNBytes(header, 0, header.size) < header.size) {
             input.close()
-            throw IOException("Neplatný WAV")
+            throw IOException(tr("Neplatný WAV"))
         }
         fun u8(i: Int) = header[i].toInt() and 0xff
         channels = u8(22) or (u8(23) shl 8)
         sampleRate = u8(24) or (u8(25) shl 8) or (u8(26) shl 16) or (u8(27) shl 24)
         if (channels !in 1..2 || sampleRate <= 0) {
             input.close()
-            throw IOException("Neplatný WAV")
+            throw IOException(tr("Neplatný WAV"))
         }
     }
 

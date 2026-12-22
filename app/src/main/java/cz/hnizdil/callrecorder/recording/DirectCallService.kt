@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.direct.DirectOnlyCapture
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.usbChanges
 import cz.hnizdil.callrecorder.direct.whileRunning
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.AiClient
 import cz.hnizdil.callrecorder.logErrors
 import cz.hnizdil.callrecorder.ui.setup.accessibilityConfigured
@@ -108,7 +109,7 @@ class DirectCallService : Service() {
             storage = container.storage,
             capture = DirectOnlyCapture(
                 container.directCapture {
-                    notifications.showFailure("Přímý záznam během hovoru skončil. Zbytek hovoru se nenahrává.", saved = true)
+                    notifications.showFailure(tr("Přímý záznam během hovoru skončil. Zbytek hovoru se nenahrává."), saved = true)
                 },
             ),
             speaker = { false },
@@ -191,6 +192,12 @@ class DirectCallService : Service() {
                 val denied = watch.value.let { w -> w != null && w != DirectWatch.OFF } && instance == null
                 Phone(accessibility, allowed, (it?.attempt ?: 0) + if (denied) 1 else 0)
             }
+        }
+
+        /** Trvalé oznámení se jinak mění jen se stavem; po změně jazyka by zůstalo ve starém. */
+        fun showAgain(app: CallRecorderApp) {
+            val now = watch.value
+            if (instance != null && now != null && now != DirectWatch.OFF) app.container.notifications.update(now)
         }
 
         /** Drží službu zapnutou, dokud je k čemu; volá se jednou při startu procesu. */

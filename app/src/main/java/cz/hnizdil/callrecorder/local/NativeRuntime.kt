@@ -2,6 +2,7 @@ package cz.hnizdil.callrecorder.local
 
 import android.annotation.SuppressLint
 import android.os.Build
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
 import java.io.FileOutputStream
@@ -57,7 +58,7 @@ data class NativePart(
         val have = part.length()
         val range = "${offset + have}-${offset + packed - 1}"
         http.newCall(Request.Builder().url(url).header("Range", "bytes=$range").build()).execute().use { response ->
-            if (response.code != 206 || response.header("Content-Range") != "bytes $range/$archiveSize") throw IOException("Server neposlal úsek $name")
+            if (response.code != 206 || response.header("Content-Range") != "bytes $range/$archiveSize") throw IOException(tr("Server neposlal úsek {0}", name))
             var size = have
             FileOutputStream(part, true).use { out ->
                 val buffer = ByteArray(BUFFER)
@@ -66,13 +67,13 @@ data class NativePart(
                     currentCoroutineContext().ensureActive()
                     val n = input.read(buffer)
                     if (n < 0) break
-                    if (size + n > packed) throw IOException("Server poslal víc, než měl")
+                    if (size + n > packed) throw IOException(tr("Server poslal víc, než měl"))
                     out.write(buffer, 0, n)
                     size += n
                     progress(size)
                 }
             }
-            if (size != packed) throw IOException("Stahování se přerušilo")
+            if (size != packed) throw IOException(tr("Stahování se přerušilo"))
         }
     }
 
@@ -168,7 +169,7 @@ enum class NativeRuntime(val parts: List<NativePart>) {
             val file = part.target(dir)
             if (!verified(file, part.bytes, part.sha)) {
                 file.delete()
-                throw ServiceException.Rejected("Knihovna pro model je poškozená. Stáhněte model v nastavení znovu.")
+                throw ServiceException.Rejected(tr("Knihovna pro model je poškozená. Stáhněte model v nastavení znovu."))
             }
         }
         for (part in parts) System.load(part.target(dir).absolutePath)

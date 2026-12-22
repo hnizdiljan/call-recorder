@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.os.Process
 import cz.hnizdil.callrecorder.data.MIC_INPUT_PREFIX
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.ui.safeErrorMessage
@@ -76,7 +77,7 @@ class AudioRecordCapture(
             WavWriter(wav, sampleRate, channels)
         } catch (e: Exception) {
             rec.release()
-            throw CaptureException(safeErrorMessage("Nahrávku nelze uložit", e), e)
+            throw CaptureException(safeErrorMessage(tr("Nahrávku nelze uložit"), e), e)
         }
         try {
             rec.startRecording()
@@ -122,7 +123,7 @@ class AudioRecordCapture(
                 // Restart zvukové služby telefonu; mikrofon jde většinou hned otevřít znovu.
                 if (wasReset(n) && reopen(channels)) continue
                 if (n < 0) {
-                    error = "mikrofon přestal dodávat zvuk (kód $n)"
+                    error = tr("mikrofon přestal dodávat zvuk (kód {0})", n)
                     break
                 }
                 if (n > 0) {
@@ -132,7 +133,7 @@ class AudioRecordCapture(
             }
         } catch (e: Throwable) {
             // Chyba zápisu (např. plné úložiště) nesmí shodit aplikaci uprostřed hovoru.
-            error = safeErrorMessage("zápis nahrávky selhal", e)
+            error = safeErrorMessage(tr("zápis nahrávky selhal"), e)
         } finally {
             running = false
         }
@@ -165,7 +166,7 @@ class AudioRecordCapture(
         try {
             writer?.close()
         } catch (e: Throwable) {
-            if (error == null) error = safeErrorMessage("zápis nahrávky selhal", e)
+            if (error == null) error = safeErrorMessage(tr("zápis nahrávky selhal"), e)
         }
         val levels = meter?.levels().orEmpty()
         record = null; thread = null; writer = null; meter = null
@@ -174,7 +175,7 @@ class AudioRecordCapture(
 
     private fun describeMicrophones(rec: AudioRecord): String =
         "$MIC_INPUT_PREFIX${rec.routedDevice?.address}; " + rec.activeMicrophones.joinToString {
-            "${it.description} ${it.address} kanály ${it.channelMapping.map { c -> "${c.first}:${c.second}" }}"
+            tr("{0} {1} kanály {2}", it.description, it.address, it.channelMapping.map { c -> "${c.first}:${c.second}" })
         }
 
     companion object {
@@ -189,6 +190,6 @@ class AudioRecordCapture(
 
         private const val MAX_REOPENS = 3
         private val REOPEN_WAITS_MS = longArrayOf(200, 400, 800, 1_600, 2_000)
-        private const val START_FAILED = "Mikrofon se nepodařilo spustit"
+        private val START_FAILED: String get() = tr("Mikrofon se nepodařilo spustit")
     }
 }

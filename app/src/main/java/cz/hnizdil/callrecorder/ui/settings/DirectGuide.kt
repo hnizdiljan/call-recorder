@@ -21,18 +21,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.direct.PhoneCheck
+import cz.hnizdil.callrecorder.i18n.mark
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
 
 /** Kroky zprovoznění přímého záznamu; [done] je krátce, co už je hotové. */
-enum class GuideStep(val done: String) {
-    WIFI("Telefon je na Wi-Fi"),
-    DEVELOPER("Vývojářské možnosti jsou zapnuté"),
-    USB("Ladění přes USB je zapnuté"),
-    WIRELESS("Bezdrátové ladění je zapnuté"),
-    PAIR("Spárováno"),
+enum class GuideStep(private val czech: String) {
+    WIFI(mark("Telefon je na Wi-Fi")),
+    DEVELOPER(mark("Vývojářské možnosti jsou zapnuté")),
+    USB(mark("Ladění přes USB je zapnuté")),
+    WIRELESS(mark("Bezdrátové ladění je zapnuté")),
+    PAIR(mark("Spárováno"));
+
+    val done: String get() = tr(czech)
 }
 
 private fun GuideStep.isDone(phone: PhoneCheck) = when (this) {
@@ -55,45 +59,45 @@ fun DirectGuide(context: Context, phone: PhoneCheck, onPair: () -> Unit) {
     /** Krok, kvůli kterému uživatel naposledy odešel do nastavení. */
     var visited by rememberSaveable { mutableStateOf<GuideStep?>(null) }
     val step = currentStep(phone, confirmed)
-    SectionTitle("Krok ${step.ordinal + 1} z ${GuideStep.entries.size}")
+    SectionTitle(tr("Krok {0} z {1}", step.ordinal + 1, GuideStep.entries.size))
     GuideStep.entries.takeWhile { it != step }.forEach { Done(it.done) }
     val samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     when (step) {
-        GuideStep.WIFI -> Task("Připojte telefon k Wi-Fi", "Přímý záznam se přes ni zprovozňuje. Hovory se nahrávají i bez ní.", "Otevřít Wi-Fi") {
+        GuideStep.WIFI -> Task(tr("Připojte telefon k Wi-Fi"), tr("Přímý záznam se přes ni zprovozňuje. Hovory se nahrávají i bez ní."), tr("Otevřít Wi-Fi")) {
             visited = step; context.openSettings(Settings.ACTION_WIFI_SETTINGS)
         }
         GuideStep.DEVELOPER -> Task(
-            "Zapněte vývojářské možnosti",
-            (if (samsung) "Klepněte na Informace o softwaru a pak sedmkrát na Číslo sestavení." else "Najděte Číslo sestavení a sedmkrát na něj klepněte.") +
-                " Telefon si může říct o PIN. Pak se vraťte sem.",
-            "Otevřít informace o telefonu",
+            tr("Zapněte vývojářské možnosti"),
+            (if (samsung) tr("Klepněte na Informace o softwaru a pak sedmkrát na Číslo sestavení.") else tr("Najděte Číslo sestavení a sedmkrát na něj klepněte.")) +
+                tr(" Telefon si může říct o PIN. Pak se vraťte sem."),
+            tr("Otevřít informace o telefonu"),
         ) { visited = step; context.openSettings(Settings.ACTION_DEVICE_INFO_SETTINGS) }
         GuideStep.USB -> Task(
-            "Zapněte Ladění přes USB", "Přepněte přepínač, potvrďte ho a vraťte se sem. Kabel nepotřebujete, zapnuté ale musí zůstat napořád.", "Otevřít nastavení ladění",
+            tr("Zapněte Ladění přes USB"), tr("Přepněte přepínač, potvrďte ho a vraťte se sem. Kabel nepotřebujete, zapnuté ale musí zůstat napořád."), tr("Otevřít nastavení ladění"),
         ) { visited = step; context.openUsbDebugging() }
         GuideStep.WIRELESS -> Task(
-            "Zapněte Bezdrátové ladění", "Přepněte přepínač. Když se telefon zeptá, povolte ho v této síti. Pak se vraťte sem, po zprovoznění ho zase vypnete.", "Otevřít nastavení ladění",
+            tr("Zapněte Bezdrátové ladění"), tr("Přepněte přepínač. Když se telefon zeptá, povolte ho v této síti. Pak se vraťte sem, po zprovoznění ho zase vypnete."), tr("Otevřít nastavení ladění"),
         ) { visited = step; context.openWirelessDebugging() }
         GuideStep.PAIR -> Task(
-            "Opište párovací kód",
-            "1. Klepněte tady dole na Spárovat. Otevře se nastavení ladění.\n" +
+            tr("Opište párovací kód"),
+            tr("1. Klepněte tady dole na Spárovat. Otevře se nastavení ladění.\n" +
                 "2. V nastavení klepněte na nápis Bezdrátové ladění, ne na přepínač, a pak na Párovat zařízení pomocí párovacího kódu.\n" +
-                "3. Nahoře se ukáže číselnice. Opište na ní kód z okna pod ní.",
-            "Spárovat", onPair,
+                "3. Nahoře se ukáže číselnice. Opište na ní kód z okna pod ní."),
+            tr("Spárovat"), onPair,
         )
     }
     if (visited == step && step != GuideStep.PAIR) {
         Text(
-            "Telefon hlásí, že tohle ještě hotové není.",
+            tr("Telefon hlásí, že tohle ještě hotové není."),
             Modifier.padding(horizontal = EDGE, vertical = 4.dp), color = MaterialTheme.colorScheme.error,
         )
-        TextButton({ confirmed = ArrayList(confirmed + step) }, Modifier.padding(horizontal = 8.dp)) { Text("Mám to hotové, pokračovat") }
+        TextButton({ confirmed = ArrayList(confirmed + step) }, Modifier.padding(horizontal = 8.dp)) { Text(tr("Mám to hotové, pokračovat")) }
     }
 }
 
 @Composable
 private fun Done(text: String) = Row(Modifier.padding(horizontal = EDGE, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(AppIcons.Done, "Hotovo", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+    Icon(AppIcons.Done, tr("Hotovo"), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
     Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

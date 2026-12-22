@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cz.hnizdil.callrecorder.data.OpenTask
 import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.i18n.tr
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,13 +32,13 @@ fun groupTasks(tasks: List<OpenTask>, today: LocalDate): List<TaskSection> {
     val byUrgency = mine.groupBy { open ->
         val due = open.task.due?.let(LocalDate::parse)
         when {
-            due == null || due > today -> "Později"
-            due == today -> "Dnes"
-            else -> "Po termínu"
+            due == null || due > today -> tr("Později")
+            due == today -> tr("Dnes")
+            else -> tr("Po termínu")
         }
     }
-    return listOf("Po termínu", "Dnes", "Později").map { TaskSection(it, byUrgency[it].orEmpty()) }
-        .plus(TaskSection("Čekám na druhé", others)).filter { it.tasks.isNotEmpty() }
+    return listOf(tr("Po termínu"), tr("Dnes"), tr("Později")).map { TaskSection(it, byUrgency[it].orEmpty()) }
+        .plus(TaskSection(tr("Čekám na druhé"), others)).filter { it.tasks.isNotEmpty() }
 }
 
 class TasksViewModel(private val summaries: SummaryDao) : ViewModel() {

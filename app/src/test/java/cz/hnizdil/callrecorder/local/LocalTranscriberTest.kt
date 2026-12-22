@@ -238,7 +238,7 @@ class LocalTranscriberTest {
     /** Přepis přerušený hovorem nebo systémem nezačíná znovu a cizí průběh nikdy nepoužije. */
     @Test fun `preruseny prepis navaze na hotove useky`() = runBlocking {
         val root = tmp.newFolder("progress")
-        fun saved(auto: Boolean = false, of: LocalModel = model) = { audio: File -> SpeechCheckpoints(root, of, auto, audio) }
+        fun saved(speech: String = "cs", of: LocalModel = model) = { audio: File -> SpeechCheckpoints(root, of, speech, audio) }
         var chunks = 0
         val broken = transcriber({ plenty }, onChunk = { if (++chunks == 3) error("přerušeno") }, checkpoints = saved())
         assertEquals("přerušeno", runCatching { broken.transcribe(File("a.m4a"), model) }.exceptionOrNull()?.message)
@@ -251,7 +251,7 @@ class LocalTranscriberTest {
         saved()(File("a.m4a")).save(chunk, whole)
         assertEquals(whole, saved()(File("a.m4a")).read(chunk))
         assertNull(saved()(File("b.m4a")).read(chunk))
-        assertNull(saved(auto = true)(File("a.m4a")).read(chunk))
+        assertNull(saved(speech = "auto")(File("a.m4a")).read(chunk))
         assertNull(saved(of = LocalModels.transcripts.last())(File("a.m4a")).read(chunk))
     }
 
@@ -295,5 +295,15 @@ class LocalTranscriberTest {
         val problems = settingsProblems(0, RecordingSettings(), local, BackupSettings(), 0).map { it.text }
         assertEquals(listOf("Model pro přepis v telefonu není stažený"), problems)
         assertTrue(settingsProblems(0, RecordingSettings(), local, BackupSettings(), 0, localReady = true).isEmpty())
+    }
+
+    /** Neznámý jazyk nesmí tiše skončit jako angličtina, model ho pozná ze zvuku. */
+    @Test fun whisperKnowsItsLanguages() {
+        val vocab = WhisperVocab("""{"a":0}""", """{"<|startoftranscript|>":1,"<|en|>":2,"<|cs|>":3,"<|no|>":4,"<|translate|>":5,"<|transcribe|>":6}""")
+        assertEquals(listOf(2L, 3L, 4L), vocab.languages)
+        assertEquals(3L, vocab.language("cs"))
+        assertEquals(4L, vocab.language("nb"))
+        assertEquals(null, vocab.language("auto"))
+        assertEquals(null, vocab.language("translate"))
     }
 }

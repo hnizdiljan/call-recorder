@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -12,7 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /** Kód z obrazovky telefonu nesouhlasí. */
-class WrongPairingCode : IOException("Kód nesouhlasí")
+class WrongPairingCode : IOException(tr("Kód nesouhlasí"))
 
 /**
  * Párování adb: z kódu vznikne přes [Spake2] společný klíč a strany si jím zašifrované pošlou, kdo jsou.
@@ -40,7 +41,7 @@ object AdbPairing {
         val from = DataInputStream(input)
         val to = DataOutputStream(output)
         to.send(SPAKE2_MESSAGE, spake.message)
-        val shared = spake.key(from.receive(SPAKE2_MESSAGE)) ?: throw IOException("Telefon poslal nečitelnou odpověď")
+        val shared = spake.key(from.receive(SPAKE2_MESSAGE)) ?: throw IOException(tr("Telefon poslal nečitelnou odpověď"))
         val key = SecretKeySpec(hkdf(shared), "AES")
         val info = ByteArray(PEER_INFO_SIZE).also { it[0] = RSA_PUBLIC_KEY; publicKey.copyInto(it, 1) }
         to.send(PEER_INFO, gcm(Cipher.ENCRYPT_MODE, key, info))
@@ -54,9 +55,9 @@ object AdbPairing {
     }
 
     private fun DataInputStream.receive(type: Int): ByteArray {
-        if (readByte().toInt() != VERSION || readByte().toInt() != type) throw IOException("Nečekaná odpověď při párování")
+        if (readByte().toInt() != VERSION || readByte().toInt() != type) throw IOException(tr("Nečekaná odpověď při párování"))
         val size = readInt()
-        if (size !in 1..PEER_INFO_SIZE + GCM_TAG) throw IOException("Nečekaná odpověď při párování")
+        if (size !in 1..PEER_INFO_SIZE + GCM_TAG) throw IOException(tr("Nečekaná odpověď při párování"))
         return ByteArray(size).also(::readFully)
     }
 

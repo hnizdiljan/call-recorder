@@ -1,5 +1,7 @@
 package cz.hnizdil.callrecorder.processing
 
+import cz.hnizdil.callrecorder.i18n.Texts
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallDirection
 import cz.hnizdil.callrecorder.data.CallEntity
@@ -16,8 +18,6 @@ import cz.hnizdil.callrecorder.ui.taskLine
 import cz.hnizdil.callrecorder.ui.who
 import java.time.Instant
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Hovor, ze kterého odpověď plyne; [startMs] je místo v nahrávce, null = celý hovor. */
 data class Source(val callId: Long, val who: String, val startedAt: Long, val startMs: Long?)
@@ -35,14 +35,17 @@ class CallArchive(
     private val azure: AzureSettingsStore,
     private val assistant: Assistant,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
+    private val language: () -> String = { Texts.output.toLanguageTag() },
 ) {
+    private val labels get() = PromptWords.of(language())
+
     suspend fun ask(text: String, previous: List<Pair<String, String>>): ArchiveAnswer {
         val settings = azure.current()
-        if (!settings.isConfigured) throw ServiceException.Rejected("Chybí připojení k Azure")
+        if (!settings.isConfigured) throw ServiceException.Rejected(tr("Chybí připojení k Azure"))
         val known = calls.findTranscribedPublic()
-        if (known.isEmpty()) throw ServiceException.Rejected("Zatím tu není žádný přepsaný hovor, ze kterého by šlo odpovědět")
+        if (known.isEmpty()) throw ServiceException.Rejected(tr("Zatím tu není žádný přepsaný hovor, ze kterého by šlo odpovědět"))
         val byId = known.associateBy { it.id }
-        val question = Question(text, previous.takeLast(MAX_PREVIOUS), MOMENT.format(now()), settings.userName)
+        val question = Question(text, previous.takeLast(MAX_PREVIOUS), labels.moment.format(now()), settings.userName, language())
         val lead = assistant.choose(question, index(known), settings)
         val chosen = lead.calls.mapNotNull(byId::get).distinct()
         if (lead.answer != null) return ArchiveAnswer(lead.answer, chosen.take(MAX_SOURCES).map { it.source(null) })
@@ -51,7 +54,7 @@ class CallArchive(
             .entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }
         // Mezi dvěma dotazy mohl uživatel hovor označit za soukromý nebo ho smazat.
         val read = (chosen + found).distinct().filter { calls.getById(it.id)?.localOnly == false }.take(MAX_CALLS)
-        if (read.isEmpty()) return ArchiveAnswer("V hovorech o tom nic není.", emptyList())
+        if (read.isEmpty()) return ArchiveAnswer(tr("V hovorech o tom nic není."), emptyList())
         val phrases = read.associate { it.id to transcripts.getPhrases(it.id) }
         val reply = assistant.answer(question, transcripts(read, phrases, lead.words.flatMap(::searchWords)), settings)
         val sources = reply.places.mapNotNull { place ->
@@ -80,11 +83,11 @@ class CallArchive(
             val entry = buildString {
                 append(heading(call))
                 val summary = texts[call.id]
-                if (summary == null) append("\nBez shrnutí.") else {
+                if (summary == null) append("\n${labels.noSummary}") else {
                     append("\n${summary.title}. ${summary.summary}")
                     summary.keyPoints.forEach { append("\n- $it") }
                 }
-                tasks[call.id].orEmpty().forEach { append("\n- ${if (it.done) "splněný úkol" else "úkol"}: ${taskLine(it, call.who)}") }
+                tasks[call.id].orEmpty().forEach { append("\n- ${if (it.done) labels.doneTask else labels.task}: ${taskLine(it, call.who)}") }
                 append("\n\n")
             }
             if (length + entry.length > MAX_INDEX) return false
@@ -97,7 +100,7 @@ class CallArchive(
         val lines = read.associate { call ->
             val sentences = phrases.getValue(call.id)
             val known = speakersKnown(sentences, call.micMode)
-            call.id to sentences.mapIndexed { i, phrase -> "$i. ${if (!known) "" else if (phrase.isMe) "Já: " else "${call.who}: "}${phrase.shownText}\n" }
+            call.id to sentences.mapIndexed { i, phrase -> "$i. ${if (!known) "" else if (phrase.isMe) "${labels.me}: " else "${call.who}: "}${phrase.shownText}\n" }
         }
         // Každému hovoru stejný díl místa, ať jeden dlouhý nevytlačí ostatní; co krátké nevyužijí, dostanou delší.
         val room = mutableMapOf<Long, Int>()
@@ -112,11 +115,11 @@ class CallArchive(
                 val shown = excerpt(text, room.getValue(call.id)) { i -> searchWords(phrases.getValue(call.id)[i].shownText).any { word -> words.any(word::startsWith) } }
                 var next = 0
                 for (i in shown) {
-                    if (i > next) append("(část hovoru vynechaná)\n")
+                    if (i > next) append("${labels.skipped}\n")
                     append(text[i])
                     next = i + 1
                 }
-                if (next < text.size) append("(zbytek hovoru se nevešel)\n")
+                if (next < text.size) append("${labels.cut}\n")
                 append('\n')
             }
         }
@@ -141,11 +144,11 @@ class CallArchive(
 
     private fun heading(call: CallEntity): String {
         val kind = when (call.direction) {
-            CallDirection.INCOMING -> "příchozí"
-            CallDirection.OUTGOING -> "odchozí"
-            CallDirection.UNKNOWN -> "hovor"
+            CallDirection.INCOMING -> labels.incoming
+            CallDirection.OUTGOING -> labels.outgoing
+            CallDirection.UNKNOWN -> labels.call
         }
-        return "[${call.id}] ${MOMENT.format(Instant.ofEpochMilli(call.startedAt).atZone(now().zone))}, $kind, ${call.who}"
+        return "[${call.id}] ${labels.moment.format(Instant.ofEpochMilli(call.startedAt).atZone(now().zone))}, $kind, ${call.who}"
     }
 
     private companion object {
@@ -156,6 +159,5 @@ class CallArchive(
         const val MAX_INDEX = 60_000
         const val INDEX_BATCH = 50
         const val MAX_TRANSCRIPTS = 150_000
-        val MOMENT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d. M. yyyy H:mm", Locale.forLanguageTag("cs"))
     }
 }

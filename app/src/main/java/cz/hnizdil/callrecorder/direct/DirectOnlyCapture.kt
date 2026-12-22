@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.direct
 
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.AudioCapture
 import cz.hnizdil.callrecorder.recording.CaptureException
 import cz.hnizdil.callrecorder.recording.CaptureResult
@@ -11,14 +12,14 @@ class DirectOnlyCapture(private val audio: DirectAudio) : AudioCapture {
     override val directToWav = true
 
     override fun start(wav: File): MicMode {
-        if (!audio.start(wav)) throw CaptureException("Přímý záznam neběží. Spusťte ho znovu v nastavení.")
+        if (!audio.start(wav)) throw CaptureException(tr("Přímý záznam neběží. Spusťte ho znovu v nastavení."))
         return MicMode.DIRECT
     }
 
     override fun stop(): CaptureResult {
-        val recording = audio.stop() ?: return CaptureResult(emptyList(), error = "z přímého záznamu nepřišel žádný zvuk", direct = true)
+        val recording = audio.stop() ?: return CaptureResult(emptyList(), error = tr("z přímého záznamu nepřišel žádný zvuk"), direct = true)
         return CaptureResult(
-            recording.levels, error = "přímý záznam skončil před koncem hovoru".takeIf { recording.cut }, micDetail = "přímý záznam hovoru", direct = true,
+            recording.levels, error = tr("přímý záznam skončil před koncem hovoru").takeIf { recording.cut }, micDetail = tr("přímý záznam hovoru"), direct = true,
         )
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.ui.calls.CallRow
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -52,15 +53,15 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
     val undo = rememberUndo()
     Scaffold(topBar = { AppBar(person?.who.orEmpty(), onBack) }, snackbarHost = { SnackbarHost(undo.host) }) { padding ->
         if (missing || person?.sections?.isEmpty() == true) {
-            return@Scaffold EmptyState(AppIcons.Phone, "Žádné hovory", "Hovory s tímto člověkem už v telefonu nejsou.", Modifier.padding(padding).verticalScroll(rememberScrollState()))
+            return@Scaffold EmptyState(AppIcons.Phone, tr("Žádné hovory"), tr("Hovory s tímto člověkem už v telefonu nejsou."), Modifier.padding(padding).verticalScroll(rememberScrollState()))
         }
         val p = person ?: return@Scaffold
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "totals") { Explanation(p.totals) }
-            if (p.canHaveRule) item(key = "rule") { SettingRow("Soukromí", p.rule.label + p.ruleOf?.let { ", podle kontaktu $it se stejným číslem" }.orEmpty(), onClick = { choosing = true }) }
+            if (p.canHaveRule) item(key = "rule") { SettingRow(tr("Soukromí"), p.rule.label + p.ruleOf?.let { tr(", podle kontaktu {0} se stejným číslem", it) }.orEmpty(), onClick = { choosing = true }) }
             p.last?.let { (call, summary) ->
                 item(key = "last") {
-                    SectionTitle("Naposledy, ${momentLabel(call.startedAt, today)}")
+                    SectionTitle(tr("Naposledy, {0}", momentLabel(call.startedAt, today)))
                     Column(
                         Modifier.fillMaxWidth().clickable { onOpenCall(call.id) }.padding(horizontal = EDGE, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -70,12 +71,12 @@ fun PersonScreen(viewModel: PersonViewModel, onOpenCall: (Long) -> Unit, onBack:
                     }
                 }
             }
-            if (p.tasks.isNotEmpty()) item(key = "tasks-title") { SectionTitle("Otevřené úkoly") }
+            if (p.tasks.isNotEmpty()) item(key = "tasks-title") { SectionTitle(tr("Otevřené úkoly")) }
             items(p.tasks, key = { "task-${it.task.id}" }) { item ->
                 val owner = when (item.task.owner) {
-                    TaskOwner.ME -> "Vy"
+                    TaskOwner.ME -> tr("Vy")
                     TaskOwner.OTHER -> p.who
-                    TaskOwner.UNKNOWN -> "Není jasné, čí"
+                    TaskOwner.UNKNOWN -> tr("Není jasné, čí")
                 }
                 TaskRow(
                     item.task, owner, today, Modifier.animateItem().padding(horizontal = 8.dp), onDone = { done -> viewModel.setDone(item.task.id, done); undo.show(taskDoneText(done)) { viewModel.setDone(item.task.id, !done) } },

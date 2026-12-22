@@ -1,5 +1,6 @@
 package cz.hnizdil.callrecorder.local
 
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -88,10 +89,10 @@ internal suspend fun verified(file: File, bytes: Long, sha256: String): Boolean 
 }
 
 /** Soubor nesedí na kontrolní součet: stáhl se poškozený nebo podvržený. */
-class ModelCorruptedException(name: String) : IOException("Soubor $name se nestáhl správně")
+class ModelCorruptedException(name: String) : IOException(tr("Soubor {0} se nestáhl správně", name))
 
 /** Další pokus by dopadl stejně, dokud uživatel něco nesmaže. */
-class NoSpaceException : IOException("V telefonu je málo místa")
+class NoSpaceException : IOException(tr("V telefonu je málo místa"))
 
 /**
  * Stahuje model po souborech. Přerušené stahování naváže tam, kde skončilo, a každý soubor
@@ -116,7 +117,7 @@ class ModelDownloader(private val store: ModelStore, client: OkHttpClient = OkHt
             if (target.length() != f.bytes) {
                 target.delete()
                 fetch(f, File(dir, f.name + ModelStore.PART)) { progress(before + it, total) }
-                if (!File(dir, f.name + ModelStore.PART).renameTo(target)) throw IOException("Soubor ${f.name} nejde uložit")
+                if (!File(dir, f.name + ModelStore.PART).renameTo(target)) throw IOException(tr("Soubor {0} nejde uložit", f.name))
             }
             before += f.bytes
             progress(before, total)
@@ -136,8 +137,8 @@ class ModelDownloader(private val store: ModelStore, client: OkHttpClient = OkHt
                     part.delete()
                     return fetch(f, part, progress)
                 }
-                if (resumed && response.header("Content-Range")?.startsWith("bytes $have-") != true) throw IOException("Server poslal jinou část souboru")
-                if (!response.isSuccessful) throw IOException("Server odpověděl ${response.code}")
+                if (resumed && response.header("Content-Range")?.startsWith("bytes $have-") != true) throw IOException(tr("Server poslal jinou část souboru"))
+                if (!response.isSuccessful) throw IOException(tr("Server odpověděl {0}", response.code))
                 RandomAccessFile(part, "rw").use { out ->
                     // Server, který navázání neumí, pošle soubor znovu od začátku.
                     var written = if (resumed) have else 0L
@@ -158,7 +159,7 @@ class ModelDownloader(private val store: ModelStore, client: OkHttpClient = OkHt
                 }
             }
         }
-        if (part.length() != f.bytes) throw IOException("Stahování se přerušilo")
+        if (part.length() != f.bytes) throw IOException(tr("Stahování se přerušilo"))
         if (!verified(part, f.bytes, f.sha256)) {
             part.delete()
             throw ModelCorruptedException(f.name)

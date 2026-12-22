@@ -42,6 +42,8 @@ import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.mayRead
+import cz.hnizdil.callrecorder.i18n.mark
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.components.ActionText
@@ -58,21 +60,23 @@ import java.time.LocalDate
 /** Co se s hovorem děje a co s tím jde udělat. [action] null = stačí počkat nebo není co dělat. */
 data class Progress(val text: String, val working: Boolean = false, val failed: Boolean = false, val action: Action? = null)
 
-enum class Action(val label: String) {
-    TRANSCRIBE("Přepsat a shrnout"), TRANSCRIBE_ONLY("Přepsat"), TRANSCRIBE_PRIVATE("Přesto přepsat"), SUMMARIZE("Shrnout"), SUMMARIZE_PRIVATE("Přesto shrnout"),
-    RETRY_TRANSCRIPT("Zkusit znovu"), RETRY_SUMMARY("Zkusit znovu"), SET_UP("Nastavit")
+enum class Action(private val czech: String) {
+    TRANSCRIBE(mark("Přepsat a shrnout")), TRANSCRIBE_ONLY(mark("Přepsat")), TRANSCRIBE_PRIVATE(mark("Přesto přepsat")), SUMMARIZE(mark("Shrnout")), SUMMARIZE_PRIVATE(mark("Přesto shrnout")),
+    RETRY_TRANSCRIPT(mark("Zkusit znovu")), RETRY_SUMMARY(mark("Zkusit znovu")), SET_UP(mark("Nastavit"));
+
+    val label: String get() = tr(czech)
 }
 
 /** Co přesně odejde z telefonu, když uživatel povolí zpracování soukromého hovoru. */
 fun sendingText(action: Action, gemini: Boolean, summary: SummaryService = SummaryService.AZURE): String = when {
     action == Action.SUMMARIZE_PRIVATE && summary == SummaryService.OPENAI ->
-        "Text přepisu se pošle do OpenAI ke shrnutí. Jméno ani číslo z kontaktů se k němu nepřidá."
-    action == Action.SUMMARIZE_PRIVATE -> "Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure ke shrnutí."
-    summary.account == null -> "Nahrávka a jméno kontaktu se pošlou ${if (gemini) "Googlu" else "do Azure"} k přepsání."
-    summary == SummaryService.OPENAI -> "Nahrávka a jméno kontaktu se pošlou ${if (gemini) "Googlu" else "do Azure"} k přepsání, text přepisu do OpenAI ke shrnutí."
-    gemini -> "Nahrávka a jméno kontaktu se pošlou Googlu k přepsání, text přepisu se jménem nebo číslem do Azure ke shrnutí."
-    else -> "Nahrávka a jméno nebo číslo kontaktu se pošlou do Azure k přepsání a shrnutí."
-} + " Vrátit to nejde."
+        tr("Text přepisu se pošle do OpenAI ke shrnutí. Jméno ani číslo z kontaktů se k němu nepřidá.")
+    action == Action.SUMMARIZE_PRIVATE -> tr("Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure ke shrnutí.")
+    summary.account == null -> tr("Nahrávka a jméno kontaktu se pošlou {0} k přepsání.", if (gemini) tr("Googlu") else tr("do Azure"))
+    summary == SummaryService.OPENAI -> tr("Nahrávka a jméno kontaktu se pošlou {0} k přepsání, text přepisu do OpenAI ke shrnutí.", if (gemini) tr("Googlu") else tr("do Azure"))
+    gemini -> tr("Nahrávka a jméno kontaktu se pošlou Googlu k přepsání, text přepisu se jménem nebo číslem do Azure ke shrnutí.")
+    else -> tr("Nahrávka a jméno nebo číslo kontaktu se pošlou do Azure k přepsání a shrnutí.")
+} + tr(" Vrátit to nejde.")
 
 /** Null, když je hovor hotový. */
 fun progress(
@@ -84,55 +88,55 @@ fun progress(
     // Text soukromého hovoru by odešel do služby, nejdřív se zeptat.
     val mustAsk = !call.mayRead(summaryService)
     if (call.status != CallStatus.RECORDED) return when (call.status) {
-        CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
-        CallStatus.FINALIZING -> Progress("Nahrávka se připravuje", working = true)
+        CallStatus.RECORDING -> Progress(tr("Hovor se právě nahrává"), working = true)
+        CallStatus.FINALIZING -> Progress(tr("Nahrávka se připravuje"), working = true)
         else -> null // chybu nahrávky ukazuje hlavička
     }
     // Bez připojené služby nebo modelu by každé tlačítko skončilo chybou.
-    val setUp = if (serviceRejected) "Služba pro přepis odmítla klíč. Opravte ho v nastavení." else if (inPhone) "Pro přepis stáhněte model do telefonu nebo připojte Azure." else "Pro přepis připojte Azure nebo stáhněte model do telefonu."
-    if (!transcribes) return Progress("Hovor zůstává jen v telefonu").takeIf { call.localOnly }
+    val setUp = if (serviceRejected) tr("Služba pro přepis odmítla klíč. Opravte ho v nastavení.") else if (inPhone) tr("Pro přepis stáhněte model do telefonu nebo připojte Azure.") else tr("Pro přepis připojte Azure nebo stáhněte model do telefonu.")
+    if (!transcribes) return Progress(tr("Hovor zůstává jen v telefonu")).takeIf { call.localOnly }
     return when {
         call.transcriptStatus == StepStatus.QUEUED ->
             Progress(
-                call.transcriptError?.let { "$it, zkusím to znovu" }
+                call.transcriptError?.let { tr("{0}, zkusím to znovu", it) }
                     ?: when {
-                        inPhone && !canTranscribe -> "Přepíše se, až se stáhne model"
-                        inPhone && waitsForCharger -> "Přepíše se, až bude telefon nabíjet"
-                        else -> "Čeká na přepis"
+                        inPhone && !canTranscribe -> tr("Přepíše se, až se stáhne model")
+                        inPhone && waitsForCharger -> tr("Přepíše se, až bude telefon nabíjet")
+                        else -> tr("Čeká na přepis")
                     },
                 // Do služby bez připojení čeká jen ruční pokus v telefonu, tomu nic nechybí.
                 working = canTranscribe || !inPhone, action = if (canTranscribe || !inPhone) null else Action.SET_UP,
             )
-        call.transcriptStatus == StepStatus.RUNNING -> Progress("Přepisuje se", working = true)
+        call.transcriptStatus == StepStatus.RUNNING -> Progress(tr("Přepisuje se"), working = true)
         call.transcriptStatus == StepStatus.FAILED && !canTranscribe ->
-            Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = Action.SET_UP)
+            Progress(tr("Přepis se nepodařil: {0}", call.transcriptError.orEmpty()), failed = true, action = Action.SET_UP)
         call.transcriptStatus == StepStatus.FAILED ->
-            Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = if (mayHear) Action.RETRY_TRANSCRIPT else Action.TRANSCRIBE_PRIVATE)
+            Progress(tr("Přepis se nepodařil: {0}", call.transcriptError.orEmpty()), failed = true, action = if (mayHear) Action.RETRY_TRANSCRIPT else Action.TRANSCRIBE_PRIVATE)
         call.summaryStatus == StepStatus.QUEUED ->
             Progress(
-                call.summaryError?.let { "$it, zkusím to znovu" }
+                call.summaryError?.let { tr("{0}, zkusím to znovu", it) }
                     ?: when {
-                        summaryInPhone && !summarizes -> "Shrne se, až se stáhne model"
-                        summaryInPhone && waitsForCharger -> "Shrne se, až bude telefon nabíjet"
-                        else -> "Čeká na shrnutí"
+                        summaryInPhone && !summarizes -> tr("Shrne se, až se stáhne model")
+                        summaryInPhone && waitsForCharger -> tr("Shrne se, až bude telefon nabíjet")
+                        else -> tr("Čeká na shrnutí")
                     },
                 working = summarizes || !summaryInPhone, action = if (summarizes || !summaryInPhone) null else Action.SET_UP,
             )
-        call.summaryStatus == StepStatus.RUNNING -> Progress("Shrnuje se", working = true)
+        call.summaryStatus == StepStatus.RUNNING -> Progress(tr("Shrnuje se"), working = true)
         call.summaryStatus == StepStatus.FAILED && summaryService != SummaryService.NONE && !summarizes ->
-            Progress(if (summaryInPhone) "Pro shrnutí stáhněte model do telefonu." else if (summaryService == SummaryService.OPENAI) "Pro shrnutí připojte OpenAI." else "Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
+            Progress(if (summaryInPhone) tr("Pro shrnutí stáhněte model do telefonu.") else if (summaryService == SummaryService.OPENAI) tr("Pro shrnutí připojte OpenAI.") else tr("Pro shrnutí připojte Azure."), failed = true, action = Action.SET_UP)
         call.summaryStatus == StepStatus.FAILED && summarizes ->
-            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (keyRejected) Action.SET_UP else if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
+            Progress(tr("Shrnutí se nepodařilo: {0}", call.summaryError.orEmpty()), failed = true, action = if (keyRejected) Action.SET_UP else if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
         hasSummary -> null
         hasTranscript && !summarizes && !summaryInPhone && summaryService != SummaryService.NONE ->
-            Progress("Shrnutí a úkoly nemá kdo připravit. Vyberte to v nastavení.", action = Action.SET_UP)
+            Progress(tr("Shrnutí a úkoly nemá kdo připravit. Vyberte to v nastavení."), action = Action.SET_UP)
         // Kdo shrnutí nemá odkud vzít, tomu by tlačítko jen skončilo chybou.
-        hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
-        call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
+        hasTranscript -> Progress(tr("Hovor zatím nemá shrnutí"), action = if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
+        call.transcriptStatus == StepStatus.DONE -> Progress(tr("V nahrávce nebyla rozpoznaná žádná řeč"))
         // Přepis v telefonu hovor nikam neposílá, varování by nedávalo smysl.
         !canTranscribe -> Progress(setUp, action = Action.SET_UP)
-        !mayHear -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
-        else -> Progress("Hovor zatím není přepsaný", action = if (summarizes && !mustAsk) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
+        !mayHear -> Progress(tr("Hovor zůstává jen v telefonu"), action = Action.TRANSCRIBE_PRIVATE)
+        else -> Progress(tr("Hovor zatím není přepsaný"), action = if (summarizes && !mustAsk) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
     }
 }
 
@@ -144,7 +148,7 @@ fun LazyListScope.state(
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning(levels))
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
-        Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
+        Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text(tr("Zpracovat nahrávku znovu")) }
     }
     val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear, summaryService, keyRejected, serviceRejected) ?: return
     item(key = "progress") {
@@ -178,7 +182,7 @@ fun LazyListScope.contact(details: ContactDetails, onDismiss: () -> Unit, onCrea
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(AppIcons.Person, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Uložit do kontaktů?", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            Text(tr("Uložit do kontaktů?"), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         }
         SelectionContainer {
             Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -191,8 +195,8 @@ fun LazyListScope.contact(details: ContactDetails, onDismiss: () -> Unit, onCrea
             }
         }
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onDismiss) { Text("Nenabízet") }
-            TextButton(onCreate) { Text("Vytvořit kontakt") }
+            TextButton(onDismiss) { Text(tr("Nenabízet")) }
+            TextButton(onCreate) { Text(tr("Vytvořit kontakt")) }
         }
     }
 }
@@ -209,7 +213,7 @@ fun LazyListScope.summary(summary: SummaryEntity) = item(key = "summary") {
         Column(Modifier.padding(start = EDGE, end = EDGE, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(AppIcons.Spark, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("Shrnutí", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                Text(tr("Shrnutí"), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             }
             Text(summary.summary, style = MaterialTheme.typography.bodyLarge)
             summary.keyPoints.forEach { point ->
@@ -229,9 +233,9 @@ fun LazyListScope.tasks(tasks: List<TaskEntity>, who: String, today: LocalDate, 
             Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                 for (task in tasks) key(task.id) {
                     val owner = when (task.owner) {
-                        TaskOwner.ME -> "Vy"
+                        TaskOwner.ME -> tr("Vy")
                         TaskOwner.OTHER -> who
-                        TaskOwner.UNKNOWN -> "Není jasné, čí"
+                        TaskOwner.UNKNOWN -> tr("Není jasné, čí")
                     }
                     TaskRow(task, owner, today, onDone = { onDone(task.id, it) }, onCalendar = { onCalendar(task) })
                 }
@@ -259,8 +263,8 @@ fun LazyListScope.transcript(
     if (phrases.isEmpty()) return
     item(key = "transcript-title") {
         Row(Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Přepis", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            if (phrases.size > 8 && canExpand()) ActionText("Celý přepis", onClick = onExpand)
+            Text(tr("Přepis"), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            if (phrases.size > 8 && canExpand()) ActionText(tr("Celý přepis"), onClick = onExpand)
         }
     }
     itemsIndexed(phrases, key = { _, phrase -> phrase.id }) { index, phrase ->
@@ -269,14 +273,14 @@ fun LazyListScope.transcript(
         val line = if (!knowsSpeakers || phrase.isMe) scheme.outline else scheme.primary
         Column(
             Modifier.fillMaxWidth()
-                .then(if (onPlayFrom == null) Modifier else Modifier.clickable(onClickLabel = "Přehrát od této věty") { onPlayFrom(phrase.startMs) })
+                .then(if (onPlayFrom == null) Modifier else Modifier.clickable(onClickLabel = tr("Přehrát od této věty")) { onPlayFrom(phrase.startMs) })
                 .background(if (isActive) scheme.secondaryContainer else Color.Transparent)
                 .padding(horizontal = EDGE, vertical = 7.dp)
                 .drawBehind { drawLine(line, Offset.Zero, Offset(0f, size.height), 2.dp.toPx()) }
                 .padding(start = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (knowsSpeakers) Text(if (phrase.isMe) "Já" else who, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
+                if (knowsSpeakers) Text(if (phrase.isMe) tr("Já") else who, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
                     color = if (phrase.isMe) scheme.onSurface else if (isActive) scheme.onPrimaryContainer else scheme.primary)
                 TimeCode(formatDuration((phrase.startMs / 1000).toInt()))
             }
@@ -285,7 +289,7 @@ fun LazyListScope.transcript(
                 color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else Color.Unspecified,
             )
             // Oprava je odhad modelu, proto je vidět i to, co rozpoznávání slyšelo.
-            val note = if (phrase.uncertain) "Nejisté místo, raději si ho poslechněte" else phrase.correctedText?.let { "Slyšeno: ${phrase.text}" }
+            val note = if (phrase.uncertain) tr("Nejisté místo, raději si ho poslechněte") else phrase.correctedText?.let { tr("Slyšeno: {0}", phrase.text) }
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

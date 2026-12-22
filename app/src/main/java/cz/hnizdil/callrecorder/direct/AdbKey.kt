@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.ssl.SSLSockets
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import cz.hnizdil.callrecorder.i18n.tr
 import java.io.IOException
 import java.math.BigInteger
 import java.net.InetAddress
@@ -62,7 +63,7 @@ object AdbKey {
 
     /** Otisk TLS spojení; párování jím ověří, že mezi stranami nikdo není. */
     fun channelSecret(socket: SSLSocket): ByteArray =
-        SSLSockets.exportKeyingMaterial(socket, "adb-label\u0000", null, 64) ?: throw IOException("Spojení nejde ověřit")
+        SSLSockets.exportKeyingMaterial(socket, "adb-label\u0000", null, 64) ?: throw IOException(tr("Spojení nejde ověřit"))
 
     /** Formát adb: délka a předpočítané hodnoty pro násobení, čísla od nejnižšího bajtu. */
     internal fun encode(key: RSAPublicKey, name: String): ByteArray {

@@ -9,6 +9,7 @@ import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.data.alsoCalled
 import cz.hnizdil.callrecorder.data.sameNumber
 import cz.hnizdil.callrecorder.data.withAlsoCalled
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.ui.safeErrorMessage
 import java.io.File
@@ -81,13 +82,13 @@ class RecordingFinalizer(
                 // Převod proběhl, jen se nestihl zapsat výsledek.
                 commit(callId, call.levelsCsv?.parseLevelsCsv().orEmpty(), endedAt, m4a, flac?.takeIf { it.length() > 0 }, keptWarning)
             } else {
-                dao.update(call.copy(status = CallStatus.FAILED, errorMessage = "Nahrávka chybí"))
+                dao.update(call.copy(status = CallStatus.FAILED, errorMessage = tr("Nahrávka chybí")))
             }
             return
         }
         if (!WavWriter.repairHeader(wav)) {
             wav.delete()
-            dao.update(call.copy(endedAt = endedAt, wavPath = null, status = CallStatus.FAILED, errorMessage = "Nahrávka je prázdná"))
+            dao.update(call.copy(endedAt = endedAt, wavPath = null, status = CallStatus.FAILED, errorMessage = tr("Nahrávka je prázdná")))
             return
         }
         if (info != null) {
@@ -109,7 +110,7 @@ class RecordingFinalizer(
             dao.update(
                 call.copy(
                     endedAt = endedAt, levelsCsv = levels.toLevelsCsv(), status = CallStatus.FAILED,
-                    errorMessage = "Převod zvuku se nepovedl (${e.javaClass.simpleName})",
+                    errorMessage = tr("Převod zvuku se nepovedl ({0})", e.javaClass.simpleName),
                 ),
             )
             return

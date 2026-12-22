@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import cz.hnizdil.callrecorder.data.SpeechSegment
+import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.LevelMeter
 import cz.hnizdil.callrecorder.recording.parseLevelsCsv
 import cz.hnizdil.callrecorder.ui.myVoice
@@ -142,7 +143,7 @@ fun ConversationSeekBar(conversation: Conversation?, levels: List<Int>, player: 
     Canvas(
         modifier.fillMaxWidth().height(80.dp)
             .clearAndSetSemantics {
-                contentDescription = "Místo v nahrávce"
+                contentDescription = tr("Místo v nahrávce")
                 stateDescription = current.label()
                 progressBarRangeInfo = ProgressBarRangeInfo(current.fraction(), 0f..1f)
                 setProgress { current.onSeek(it.coerceIn(0f, 1f)); true }

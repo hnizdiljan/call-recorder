@@ -55,7 +55,7 @@ class AzureTranscriberTest {
         assertTrue(body, body.contains("name=\"audio\"; filename=\"audio.m4a\""))
         assertTrue(body.contains("ZVUK"))
         val definition = Json.parseToJsonElement(body.substringAfter("name=\"definition\"").substringAfter("\r\n\r\n").substringBefore("\r\n--"))
-        val expected = """{"locales":["cs"],"enhancedMode":{"enabled":true,"model":"MAI-Transcribe-2.5","modelOptions":{"timestamps":"word"}},"diarization":{"enabled":true},""" +
+        val expected = """{"enhancedMode":{"enabled":true,"model":"MAI-Transcribe-2.5","modelOptions":{"timestamps":"word"}},"diarization":{"enabled":true},""" +
             """"profanityFilterMode":"None","phraseList":{"phrases":["Jan Novák","Contoso"]}}"""
         assertEquals(Json.parseToJsonElement(expected), definition)
     }
