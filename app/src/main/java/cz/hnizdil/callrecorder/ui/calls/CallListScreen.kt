@@ -67,6 +67,7 @@ import cz.hnizdil.callrecorder.ui.components.TipCard
 import cz.hnizdil.callrecorder.ui.components.conversationOverview
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.settings.SettingsPage
+import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.ui.setup.SetupChecker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -81,6 +82,11 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
     val transcribes by viewModel.transcribes.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val checker = remember { SetupChecker(context) }
+    val directRunning by checker.directRunning.collectAsStateWithLifecycle()
+    val helper by checker.direct.state.collectAsStateWithLifecycle()
+    val enabled by viewModel.recordingEnabled.collectAsStateWithLifecycle()
+    val directStopped = enabled && checker.direct.isSetUp && (helper == DirectState.Off || helper is DirectState.Failed)
+    LaunchedEffect(directRunning, helper) { viewModel.missingSetup.value = checker.check().missing.size }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.missingSetup.value = checker.check().missing.size }
     fun stopSearching() { searching = false; viewModel.query.value = "" }
     BackHandler(searching) { stopSearching() }
@@ -101,7 +107,9 @@ fun CallListScreen(viewModel: CallListViewModel, onOpenCall: (Long) -> Unit, onA
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
+            if (directStopped && problem?.page != SettingsPage.PHONE) {
+                item(key = "directStopped") { ProblemCard("Přímý záznam hovoru neběží", "Vyřešit") { onFix(SettingsPage.DIRECT) } }
+            } else problem?.let { item(key = "problem") { ProblemCard(it.text, "Vyřešit") { onFix(it.page) } } }
             if (directTip && !searching) item(key = "directTip") {
                 TipCard(
                     "Nahrávejte obě strany čistě",

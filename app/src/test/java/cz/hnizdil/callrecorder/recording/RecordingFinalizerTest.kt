@@ -180,6 +180,20 @@ class RecordingFinalizerTest {
 
     /** Nepřijatý hovor nezanechá nahrávku ani řádek, takže se nepřepisuje, neshrnuje ani nezálohuje. */
     @Test
+    fun missingOrEmptyAudioStillHonorsCallPrivacyAndUnansweredCalls() = runTest {
+        rules["+420777"] = PrivacyRule.NO_RECORD
+        val missing = insertCall(File(tmp.root, "missing.wav"), "")
+        finalizer.finalize(missing)
+        assertNull(dao.getById(missing))
+        rules.clear()
+        info = info.copy(unanswered = true)
+        val empty = insertCall(File(tmp.root, "empty.wav").apply { createNewFile() }, "")
+        finalizer.finalize(empty)
+        assertNull(dao.getById(empty))
+        assertTrue(tmp.root.listFiles().isNullOrEmpty())
+    }
+
+    @Test
     fun unansweredCall_leavesNothing() = runTest {
         info = CallInfo("+420777", "Jan Novák", CallDirection.OUTGOING, unanswered = true)
         val id = insertCall(loudWav(), "-90,-90")

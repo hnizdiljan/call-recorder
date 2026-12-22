@@ -116,7 +116,7 @@ class CallSessionController(
         val id = currentCallId ?: return@withLock
         declined = true
         speakerJob?.cancel()
-        capture.stop()
+        runCatching { capture.stop() }
         runCatching { inCallAudio.stop() }
         dao.getById(id)?.let { storage.deleteFiles(it); dao.delete(it) }
         currentCallId = null
@@ -163,8 +163,9 @@ class CallSessionController(
             return
         }
         currentCallId = id
-        // Přímý záznam se potvrdí až po hovoru; kdyby aplikace spadla, zůstane nahrávka z mikrofonu.
-        dao.getById(id)?.let { dao.update(it.copy(micMode = usedMic.takeUnless { mic -> mic == MicMode.DIRECT } ?: MicMode.STEREO)) }
+        // Pro obnovu po pádu rozhoduje obsah hlavního WAV, nikoli dočasná záložní stopa.
+        val wavMode = if (usedMic == MicMode.DIRECT && !capture.directToWav) MicMode.STEREO else usedMic
+        dao.getById(id)?.let { dao.update(it.copy(micMode = wavMode)) }
         headsetUsed = false
         // Přímý záznam slyší druhou stranu všude stejně; hlasitost, sluchátka ani reproduktor nehrají roli.
         val direct = usedMic == MicMode.DIRECT

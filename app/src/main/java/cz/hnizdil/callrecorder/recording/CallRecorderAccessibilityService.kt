@@ -33,7 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -63,8 +62,10 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
     }
 
     override fun onServiceConnected() {
+        stopService(Intent(this, DirectCallService::class.java))
         val container = (application as CallRecorderApp).container
         notifications = RecordingNotifications(this, this)
+        notifications.clearDirectUnavailable()
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
         controller = CallSessionController(
@@ -96,9 +97,8 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         setWindowEventsEnabled(false)
         instance = this
         scope.launch {
-            for (state in callStates) runCatching { controller.onCallState(state) }
+            container.callMonitor.listen(callStates, controller::recoverOrphans, controller::onCallState)
         }
-        scope.launch { controller.recoverOrphans() }
         scope.launch {
             // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
             runCatching { container.direct.recover() }
@@ -263,10 +263,9 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
             pairingPad.hide()
             runCatching { unregisterReceiver(numbers) }
         }
-        if (::controller.isInitialized) {
-            runBlocking { runCatching { controller.onCallState(CallSessionController.STATE_IDLE) } }
-        }
+        callStates.close()
         scope.cancel()
+        DirectCallService.ensureStarted(application as CallRecorderApp)
         super.onDestroy()
     }
 

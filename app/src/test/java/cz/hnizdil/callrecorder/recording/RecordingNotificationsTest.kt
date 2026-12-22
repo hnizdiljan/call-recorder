@@ -18,6 +18,16 @@ class RecordingNotificationsTest {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val notifications = RecordingNotifications(context)
 
+    @Test
+    fun monitoringAlertDoesNotReplacePairingOrExposeTheMonitor() {
+        notifications.askForCode()
+        notifications.showDirectUnavailable()
+        assertEquals(2, shown().size)
+        notifications.clearDirectUnavailable()
+        assertEquals("Opište párovací kód", shown().single().extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals(Notification.VISIBILITY_SECRET, notifications.monitor().visibility)
+    }
+
     private fun shown() = manager.activeNotifications.map { it.notification }
 
     /** Jméno a obsah hovoru nesmí číst nikdo, kdo vezme zamčený telefon do ruky. */

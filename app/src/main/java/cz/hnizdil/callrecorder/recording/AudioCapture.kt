@@ -18,6 +18,9 @@ class CaptureException(message: String, cause: Throwable? = null) : Exception(me
 data class CaptureResult(val levels: List<Int>, val error: String? = null, val micDetail: String? = null, val direct: Boolean = false)
 
 interface AudioCapture {
+    /** Přímé kanály se zapisují do hlavního souboru už během hovoru. */
+    val directToWav: Boolean get() = false
+
     /**
      * Spustí záznam do [wav] oběma mikrofony; když to nejde, jen výchozím. Vrací, co se opravdu
      * použilo; DIRECT = běží i přímý záznam hovoru. Hází [CaptureException], když nejde spustit ani výchozí mikrofon.

@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import cz.hnizdil.callrecorder.recording.CallMonitor
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupProcessor
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
@@ -72,6 +73,7 @@ import cz.hnizdil.callrecorder.settings.importAzureSettings
 import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
@@ -165,7 +167,10 @@ class AppContainer(val context: Context) {
             scheduleCheckUp = { DirectWorker.schedule(context, it) },
         )
     }
-    val directAudio by lazy { DirectCapture(directStore::load) }
+    internal val callMonitor = CallMonitor()
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val directAudio by lazy { DirectCapture(endpoint = directStore::load) }
+    val directOnlyAudio by lazy { DirectCapture(hasMicrophoneBackup = false, endpoint = directStore::load) }
 
     /** Naváže na rozpracované hovory, kterým se ztratila naplánovaná úloha. */
     suspend fun recoverProcessing() {

@@ -3,6 +3,8 @@ package cz.hnizdil.callrecorder.recording
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.CallStorage
+import cz.hnizdil.callrecorder.direct.DirectAudio
+import cz.hnizdil.callrecorder.direct.DirectOnlyCapture
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.RecordingSettings
@@ -277,6 +279,27 @@ class CallSessionControllerTest {
         assertEquals(0, notifier.headsetCount)
         val row = dao.rows.values.single()
         assertEquals(MicMode.DIRECT to false, row.micMode to row.headsetWarning)
+    }
+
+    @Test
+    fun directOnlyWavIsRecoverableBeforeHangupAndDiscardWorksEvenWhenSilent() = runTest {
+        val direct = object : DirectAudio {
+            override fun start(file: File): Boolean {
+                file.writeBytes(ByteArray(44))
+                return true
+            }
+            override fun stop() = null
+        }
+        val controller = CallSessionController(
+            FakeSettingsStore(RecordingSettings()), dao, CallStorage(tmp.root),
+            DirectOnlyCapture(direct), speaker, notifier, finalizer, inCallAudio, this,
+        )
+        controller.onCallState(OFFHOOK)
+        assertEquals(MicMode.DIRECT, dao.rows.values.single().micMode)
+        controller.discardCurrent()
+        controller.onCallState(OFFHOOK)
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(tmp.root.listFiles()!!.isEmpty())
     }
 
     @Test

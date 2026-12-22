@@ -44,6 +44,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import cz.hnizdil.callrecorder.processing.checkConnection
 import cz.hnizdil.callrecorder.processing.checkTranscriber
+import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.ui.AppTheme
 import cz.hnizdil.callrecorder.ui.LockScreen
 import cz.hnizdil.callrecorder.ui.ask.AskScreen
@@ -130,6 +131,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        DirectCallService.ensureStarted(application as CallRecorderApp)
         // Přenos připojení z počítače (infra/pair-phone.ps1) jde jen do ladicí verze.
         if (!BuildConfig.DEBUG) return
         val container = (application as CallRecorderApp).container

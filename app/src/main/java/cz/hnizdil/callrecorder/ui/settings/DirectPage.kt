@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.ui.settings
 
 import android.content.ActivityNotFoundException
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -34,13 +35,14 @@ import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.direct.PhoneCheck
-import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
 import cz.hnizdil.callrecorder.ui.components.Panel
+import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
+import cz.hnizdil.callrecorder.ui.components.SettingRow
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
 import cz.hnizdil.callrecorder.ui.components.SwitchRow
 import kotlinx.coroutines.launch
@@ -61,28 +63,29 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
     val state by direct.state.collectAsStateWithLifecycle()
     val autoStart by direct.autoStart.collectAsStateWithLifecycle()
     val askAutoStart by direct.askAutoStart.collectAsStateWithLifecycle()
-    // Bez služby usnadnění by Android aplikaci během párování na pozadí uspal a hovory by se stejně nenahrávaly.
-    var serviceRuns by remember { mutableStateOf(true) }
+    var canPair by remember { mutableStateOf(false) }
     var pairingExpires by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf(direct.checkPhone()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canPair = CallRecorderAccessibilityService.instance != null ||
+            context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
         pairingExpires = direct.pairingExpires
         phone = direct.checkPhone()
-        serviceRuns = CallRecorderAccessibilityService.instance != null
         scope.launch { direct.refresh() }
     }
     if (state == DirectState.Running && askAutoStart) AutoStartDialog({ direct.setAutoStart(true) }, { direct.declineAutoStart() })
     val failed = state as? DirectState.Failed
     FormPage("Přímý záznam hovoru", onBack) {
         Explanation("Nahraje obě strany přímo z hovoru místo mikrofonem. Druhá strana je pak dobře slyšet i v autě přes handsfree.")
+        SettingRow("Oprávnění telefonu", "Pro přímý záznam není potřeba služba usnadnění.", onClick = { onOpen(SettingsPage.PHONE) })
         if (failed != null) Text(failed.message, Modifier.padding(horizontal = EDGE, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         when (state) {
             DirectState.Unknown -> Unit
             DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, direct::setAutoStart, direct::start, direct::turnOff)
             DirectState.Starting -> Explanation("Spouštím…")
             DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, direct::cancel)
-            else -> if (!serviceRuns) {
-                ProblemCard("Nejdřív zapněte službu, která nahrává hovory", "Otevřít") { onOpen(SettingsPage.PHONE) }
+            else -> if (!canPair && (!direct.isSetUp || failed?.needsPairing == true)) {
+                ProblemCard("Pro zadání párovacího kódu povolte upozornění.", "Otevřít") { onOpen(SettingsPage.PHONE) }
             } else if (failed?.needsWifi == true) {
                 WaitForWifi(context, direct::cancel)
             } else if (direct.isSetUp && failed?.needsPairing != true) {
@@ -121,7 +124,7 @@ private fun Running(
             Column(Modifier.padding(start = 14.dp)) {
                 Text("Přímý záznam běží", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Mikrofon nahrává zároveň jako záloha.",
+                    "Záložní nahrávání mikrofonem vyžaduje službu usnadnění.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -172,7 +175,7 @@ private fun Running(
 private fun Pairing(context: Context, codeShown: Boolean, onCancel: () -> Unit) {
     SectionTitle(if (codeShown) "Opište kód" else "Čekám na okno s kódem")
     Explanation(
-        if (codeShown) "Vraťte se do nastavení telefonu a kód z okna opište na číselnici nahoře. Když se okno zavřelo, klepněte na Zrušit a začněte znovu."
+        if (codeShown) "Vraťte se do nastavení telefonu a kód z okna zadejte do upozornění Call Recorder nebo na zobrazenou číselnici. Když se okno zavřelo, klepněte na Zrušit a začněte znovu."
         else "V nastavení telefonu otevřete Bezdrátové ladění a klepněte na Párovat zařízení pomocí párovacího kódu.",
     )
     OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp)) { Text("Otevřít nastavení telefonu") }
@@ -193,7 +196,7 @@ private fun StartAgain(context: Context, autoStart: AutoStart, wifi: Boolean, on
         // Aplikace má právo ladění zapnout sama.
         Explanation("Spustí se automaticky, jakmile bude telefon na Wi-Fi, kde už běžel. Nechcete-li čekat, klepněte na Spustit.")
     } else {
-        Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. Zatím se hovory nahrávají mikrofonem.")
+        Explanation("Zapněte v telefonu Bezdrátové ladění, vraťte se sem a klepněte na Spustit. Bez služby usnadnění se do té doby hovory nenahrají.")
         OutlinedButton({ context.openWirelessDebugging() }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Otevřít nastavení telefonu") }
     }
     Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text("Spustit") }

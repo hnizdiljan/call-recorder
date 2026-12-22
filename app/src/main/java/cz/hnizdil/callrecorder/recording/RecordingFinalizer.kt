@@ -50,6 +50,14 @@ class RecordingFinalizer(
         val flac = wav?.let(storage::flacFor)
         val endedAt = call.endedAt ?: wav?.lastModified()?.takeIf { it > 0 } ?: clock()
 
+        // Soukromé a nepřijaté hovory smažeme i při chybě zápisu nebo prázdném WAV.
+        val info = lookUp(call, endedAt)
+        val rule = privacy(call, info)
+        if (info?.unanswered == true || rule == PrivacyRule.NO_RECORD) {
+            storage.deleteFiles(call)
+            dao.delete(call)
+            return
+        }
         if (wav == null || !wav.exists()) {
             if (m4a != null && m4a.length() > 0) {
                 // Převod proběhl, jen se nestihl zapsat výsledek.
@@ -61,13 +69,6 @@ class RecordingFinalizer(
         }
         if (!WavWriter.repairHeader(wav)) {
             dao.update(call.copy(endedAt = endedAt, status = CallStatus.FAILED, errorMessage = "Nahrávka je prázdná"))
-            return
-        }
-        val info = lookUp(call, endedAt)
-        val rule = privacy(call, info)
-        if (info?.unanswered == true || rule == PrivacyRule.NO_RECORD) {
-            storage.deleteFiles(call)
-            dao.delete(call)
             return
         }
         if (info != null) {

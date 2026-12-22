@@ -22,6 +22,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +87,9 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
     val privateContacts by container.contactRules.all.collectAsStateWithLifecycle(emptyList())
     val counts by remember { container.database.backupDao().observeCounts() }.collectAsStateWithLifecycle(null)
     val checker = remember { SetupChecker(context) }
+    val directRunning by checker.directRunning.collectAsStateWithLifecycle()
     var missing by remember { mutableIntStateOf(checker.check().missing.size) }
+    LaunchedEffect(directRunning, direct) { missing = checker.check().missing.size }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = checker.check().missing.size }
     val today = rememberToday()
     val total = SetupItem.entries.size
@@ -95,7 +98,7 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
         val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
         val localReady = remember(downloads, azure.localModel) { container.modelStore.isReady(azure.localModel) }
         val problems = settingsProblems(
-            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off, localReady,
+            missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && (direct == DirectState.Off || direct is DirectState.Failed), localReady,
             directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
         )
         if (problems.isEmpty()) AllWorks(workingParts(backup, azure)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }

@@ -58,6 +58,39 @@ class DirectAudioTest {
         }
     }
 
+    @Test
+    fun directOnlyKeepsAOneSidedCallAndFailsWhenHelperIsMissing() {
+        val file = File(tmp.root, "only.wav")
+        val audio = DirectOnlyCapture(DirectCapture(hasMicrophoneBackup = false) { endpoint })
+        helper(mine = 0, other = 4500)
+        assertEquals(MicMode.DIRECT, audio.start(file))
+        assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(700)
+        assertTrue(audio.stop().direct)
+        WavSource(file).use { wav ->
+            val samples = ShortArray(4)
+            wav.read(samples)
+            assertEquals(listOf(0, 4500, 0, -4500), samples.map { it.toInt() })
+        }
+        assertThrows(CaptureException::class.java) { DirectOnlyCapture(DirectCapture { null }).start(file) }
+    }
+
+    @Test
+    fun interruptedDirectOnlyCallKeepsTheReadablePartWithAWarning() {
+        val file = File(tmp.root, "partial.wav")
+        val audio = DirectOnlyCapture(DirectCapture(hasMicrophoneBackup = false) { endpoint })
+        val sender = helper(dies = true)
+        audio.start(file)
+        sender.join()
+        assertTrue(sent.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(700)
+        val result = audio.stop()
+        assertNotNull(result.error)
+        assertTrue(result.direct)
+        assertEquals(2, result.levels.size)
+        WavSource(file).use { assertEquals(2, it.channels) }
+    }
+
     private fun record(): DirectRecording? {
         val file = File(tmp.root, "a.direct")
         val capture = DirectCapture { endpoint }

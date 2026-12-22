@@ -41,6 +41,14 @@ class SetupChecklistTest {
         assertFalse(status.isComplete)
     }
 
+    @Test fun directOnlyDoesNotRequireOrClaimMicrophonePermission() {
+        val granted = SetupItem.entries.toSet() - SetupItem.MICROPHONE
+        val status = SetupStatus(granted, directOnly = true)
+        assertTrue(status.isComplete)
+        assertFalse(SetupItem.MICROPHONE in status.done)
+        assertEquals(listOf(SetupItem.MICROPHONE), SetupStatus(granted).missing)
+    }
+
     @Test fun completeWhenAllDone() =
         assertTrue(SetupStatus(SetupItem.entries.toSet()).isComplete)
 }

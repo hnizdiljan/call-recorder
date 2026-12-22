@@ -52,6 +52,7 @@ class RecordingNotifications(private val context: Context, private val service: 
         val input = RemoteInput.Builder(DirectCodeReceiver.CODE).setLabel("Šestimístný kód").build()
         val notification = Notification.Builder(context, CHANNEL_DIRECT)
             .setSmallIcon(R.drawable.ic_stat_mic)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setContentTitle("Opište párovací kód")
             .setContentText("Okno s kódem nechte otevřené.")
             .addAction(Notification.Action.Builder(null, "Napsat kód", reply).addRemoteInput(input).build())
@@ -76,6 +77,21 @@ class RecordingNotifications(private val context: Context, private val service: 
             wifi = noWifi && startsAlone,
         ),
     )
+
+    fun monitor(): Notification = Notification.Builder(context, CHANNEL_RECORDING)
+        .setSmallIcon(R.drawable.ic_stat_mic)
+        .setContentTitle("Přímý záznam hovorů")
+        .setContentText("Sleduji stav telefonu pro automatické nahrávání.")
+        .setContentIntent(openPage(SettingsPage.DIRECT))
+        .setVisibility(Notification.VISIBILITY_SECRET)
+        .setOngoing(true)
+        .build()
+
+    fun showDirectUnavailable() = manager.notify(
+        ID_UNAVAILABLE, alert("Hovory se nenahrávají", "Otevřete aplikaci a obnovte přímý záznam.", openPage(SettingsPage.DIRECT)),
+    )
+
+    fun clearDirectUnavailable() = manager.cancel(ID_UNAVAILABLE)
 
     override fun clearDirect() = manager.cancel(ID_DIRECT)
 
@@ -116,7 +132,7 @@ class RecordingNotifications(private val context: Context, private val service: 
     override fun showSilent(callId: Long) {
         manager.notify(
             ID_SILENT_BASE + callId.toInt(),
-            alert("V nahrávce není zvuk", "Zkontrolujte nahrávku a službu usnadnění.", openApp(callId)),
+            alert("V nahrávce není zvuk", "Zkontrolujte nahrávku a nastavení nahrávání.", openApp(callId)),
         )
     }
 
@@ -215,6 +231,8 @@ class RecordingNotifications(private val context: Context, private val service: 
         private const val ID_FAILURE = 2
         private const val ID_HEADSET = 3
         private const val ID_BACKUP = 4
+        const val ID_MONITOR = 61
+        private const val ID_UNAVAILABLE = 7
         private const val ID_DIRECT = 5
         private const val REQUEST_WIFI = -1000
         private const val ID_OVERVIEW = 6

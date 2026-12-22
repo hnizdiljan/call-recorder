@@ -5,7 +5,6 @@ import cz.hnizdil.callrecorder.recording.WavWriter
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -25,7 +24,7 @@ interface DirectAudio {
     fun stop(): DirectRecording?
 }
 
-class DirectRecording(val file: File, /** Hlasitost po sekundách. */ val levels: List<Int>)
+class DirectRecording(val file: File, /** Hlasitost po sekundách. */ val levels: List<Int>, val interrupted: Boolean = false)
 
 /** Spojení aplikace s pomocníkem. */
 class DirectLink private constructor(private val socket: Socket, val input: DataInputStream) : Closeable {
@@ -52,13 +51,17 @@ class DirectLink private constructor(private val socket: Socket, val input: Data
 }
 
 /** Ukládá zvuk od pomocníka do WAV (1. kanál uživatel, 2. druhá strana). */
-class DirectCapture(private val endpoint: () -> DirectEndpoint?) : DirectAudio {
+class DirectCapture(
+    private val hasMicrophoneBackup: Boolean = true,
+    private val endpoint: () -> DirectEndpoint?,
+) : DirectAudio {
     private class Session(val link: DirectLink, val file: File) {
         val meter = LevelMeter(2 * DirectProtocol.SAMPLE_RATE)
         val loudest = IntArray(2)
         lateinit var thread: Thread
         @Volatile var stopping = false
         @Volatile var interrupted = false
+        @Volatile var writeFailed = false
     }
 
     private var session: Session? = null
@@ -78,9 +81,10 @@ class DirectCapture(private val endpoint: () -> DirectEndpoint?) : DirectAudio {
         s.stopping = true
         s.link.close()
         s.thread.join(2_000)
-        // Ticho v jednom směru znamená, že telefon zvuk nepustil; pak je lepší nahrávka z mikrofonu.
-        if (s.interrupted || s.loudest.any { it < AUDIBLE }) { s.file.delete(); return null }
-        return DirectRecording(s.file, s.meter.levels())
+        // Pouze se záložním mikrofonem můžeme nahradit jednostranný záznam.
+        val useBackup = hasMicrophoneBackup && (s.interrupted || s.loudest.any { it < AUDIBLE })
+        if (s.thread.isAlive || s.writeFailed || useBackup) { s.file.delete(); return null }
+        return DirectRecording(s.file, s.meter.levels(), s.interrupted)
     }
 
     private fun receive(s: Session) {
@@ -89,7 +93,12 @@ class DirectCapture(private val endpoint: () -> DirectEndpoint?) : DirectAudio {
         try {
             WavWriter(s.file, DirectProtocol.SAMPLE_RATE, channels = 2).use { wav ->
                 while (true) {
-                    s.link.input.readFully(bytes)
+                    try {
+                        s.link.input.readFully(bytes)
+                    } catch (_: IOException) {
+                        s.interrupted = !s.stopping
+                        break
+                    }
                     for (i in samples.indices) {
                         val v = (bytes[2 * i].toInt() and 0xFF) or (bytes[2 * i + 1].toInt() shl 8)
                         samples[i] = v.toShort()
@@ -100,10 +109,8 @@ class DirectCapture(private val endpoint: () -> DirectEndpoint?) : DirectAudio {
                     s.meter.add(samples, samples.size)
                 }
             }
-        } catch (e: EOFException) {
-            s.interrupted = !s.stopping
-        } catch (e: IOException) {
-            s.interrupted = !s.stopping
+        } catch (_: IOException) {
+            s.writeFailed = true
         }
     }
 

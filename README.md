@@ -30,7 +30,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 
 ## Omezení
 
-- Android běžné aplikaci nedovolí nahrávat hovor přímo. Aplikace proto nahrává mikrofonem a používá k tomu službu usnadnění.
+- Pro nahrávání mikrofonem je potřeba služba usnadnění. Běžné telefonní hovory lze na podporovaných telefonech nahrávat také pomocí přímého záznamu bez usnadnění.
 - V autě a ve sluchátkách přes Bluetooth zachytí mikrofon jen váš hlas. Druhou stranu tam má nahrát přímý záznam (níže); v autě i se sluchátky ještě čeká na ostrou zkoušku.
 - Vyzkoušená je na telefonu Pixel 8 Pro. Na Google Play není.
 
@@ -43,7 +43,15 @@ Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani da
 - Pomocník poslouchá jen uvnitř telefonu, zvuk vydá jen této aplikaci (obě strany se prokazují tajným klíčem) a sám nic neukládá.
 - Každá strana se přepisuje zvlášť. Je to přesnější, ale přepis stojí dvojnásobek; vypnout to jde v **Nastavení → Přepis a shrnutí**.
 - Po spuštění bezdrátové ladění zase vypněte. Ladění přes USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
-- Po restartu telefonu a po přepnutí režimu USB (Android Auto přes kabel, spacedesk) se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Když pomocník neběží, nahrává se mikrofonem.
+- Po restartu telefonu a po přepnutí režimu USB (Android Auto přes kabel, spacedesk) se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Záložní nahrávání mikrofonem funguje jen se zapnutou službou usnadnění.
+
+### Přímý záznam bez služby usnadnění
+
+Při zapnuté Pokročilé ochraně nechte službu usnadnění vypnutou. Při párování zadejte kód do upozornění aplikace.
+Po spuštění pomocníka a povolení přístupu ke stavu telefonu se při zapnutém nahrávání zobrazí trvalé upozornění.
+V **Oprávnění telefonu** ověřte, že přímý záznam běží. Aplikace sleduje stav telefonního hovoru a ukládá obě strany
+do samostatných kanálů. Pokud mluví jen jedna strana, nahrávku ponechá. Bez pomocníka se v tomto režimu hovory
+nenahrají. Po restartu nebo při změně USB zkontrolujte stav v aplikaci a případně pomocníka znovu spusťte.
 
 ## Než začnete nahrávat
 
