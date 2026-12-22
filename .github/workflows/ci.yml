@@ -20,6 +20,12 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      # Android pro testy si Robolectric stahuje z Maven Central sám, bez opakování; výpadek by shodil kontrolu i vydání.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
       # Vydávaná verze se zmenšuje (R8); chyba se má ukázat dřív než při vydání.
       - run: ./gradlew testDebugUnitTest lintDebug assembleRelease
       - if: failure()
