@@ -9,16 +9,29 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+/** Čas jako text ISO 8601 pro předání do procesu s modelem. */
+private object ZonedDateTimeText : KSerializer<ZonedDateTime> {
+    override val descriptor = PrimitiveSerialDescriptor("ZonedDateTime", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: ZonedDateTime) = encoder.encodeString(value.toString())
+    override fun deserialize(decoder: Decoder): ZonedDateTime = ZonedDateTime.parse(decoder.decodeString())
+}
+
+@Serializable
 data class SummaryRequest(
     val direction: CallDirection,
     val otherParty: String?,
     val userName: String,
-    val startedAt: ZonedDateTime,
+    @Serializable(with = ZonedDateTimeText::class) val startedAt: ZonedDateTime,
     /** Věty v pořadí: řekl je uživatel? a text. */
     val phrases: List<Pair<Boolean, String>>,
     /** Úkoly, které uživatel z předchozího shrnutí odškrtl. */
@@ -35,11 +48,14 @@ data class SummaryRequest(
     val vocabulary: List<String> = emptyList(),
 )
 
+@Serializable
 data class SummaryTask(val text: String, val owner: TaskOwner, val due: String?, val time: String? = null)
 
 /** [index] je pořadí věty v požadavku. */
+@Serializable
 data class SummaryCorrection(val index: Int, val text: String, val uncertain: Boolean)
 
+@Serializable
 data class CallSummary(
     val title: String,
     val summary: String,

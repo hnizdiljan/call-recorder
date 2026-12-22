@@ -1,0 +1,148 @@
+package cz.hnizdil.callrecorder.local
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Process
+import cz.hnizdil.callrecorder.processing.ServiceException
+import cz.hnizdil.callrecorder.processing.SummaryRequest
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * Zadání pro model. Přes Binder jde jen jeho označení, protože přepis dlouhého hovoru může překročit limit zprávy.
+ * Klíče ke službám se do procesu s modelem neposílají.
+ */
+@Serializable
+internal data class AiInput(
+    val callId: Long,
+    val model: String,
+    /** Nahrávka k přepisu; null = shrnuje se [request]. */
+    val audio: String? = null,
+    val autoLanguage: Boolean = false,
+    val previous: LocalRun? = null,
+    val request: SummaryRequest? = null,
+)
+
+/** Jaká chyba se má v hlavním procesu vyhodit. */
+internal enum class Failure {
+    TEMPORARY, BAD_AUDIO, REJECTED;
+
+    fun toException(message: String): ServiceException = when (this) {
+        TEMPORARY -> ServiceException.Temporary(message)
+        BAD_AUDIO -> ServiceException.BadAudio()
+        REJECTED -> ServiceException.Rejected(message)
+    }
+
+    companion object {
+        fun of(e: Throwable) = when (e) {
+            is ServiceException.Temporary -> TEMPORARY
+            is ServiceException.BadAudio -> BAD_AUDIO
+            else -> REJECTED
+        }
+    }
+}
+
+internal fun Context.aiTransfer(token: String) = File(noBackupFilesDir, "ai-transfer/${UUID.fromString(token)}")
+
+/** Rozpracované přepisy a shrnutí podle hovoru; mažou se s ním a po dokončení. Nezálohují se. */
+fun aiProgress(context: Context) = File(context.noBackupFilesDir, "ai-progress")
+
+/**
+ * Počítá modely v samostatném procesu `:ai`. Když model spadne nebo mu systém vezme paměť, nahrávání hovorů běží dál.
+ */
+class AiService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val current = AtomicReference<String?>()
+
+    private val binder = object : IAiService.Stub() {
+        override fun execute(token: String, reply: IAiReply) {
+            if (!current.compareAndSet(null, token)) return reply.finished("Model právě pracuje na jiném hovoru", Failure.TEMPORARY.name)
+            scope.launch {
+                val failure = runCatching { process(aiTransfer(token), reply) }.exceptionOrNull()
+                current.compareAndSet(token, null)
+                val message = when (failure) {
+                    null -> null
+                    is ServiceException -> failure.message
+                    is LinkageError -> "Telefon tento model nepodporuje, zkuste jiný"
+                    is OutOfMemoryError -> "Na zpracování v telefonu nestačí paměť, zkuste menší model"
+                    // Podrobnosti by mohly obsahovat části hovoru, stačí druh chyby.
+                    else -> "Zpracování v telefonu selhalo (${failure.javaClass.simpleName})"
+                }
+                runCatching { reply.finished(message, failure?.let { Failure.of(it).name }) }
+            }
+        }
+
+        /** Rozběhnutý výpočet v nativní knihovně zrušení korutiny nevnímá, proto skončí celý proces. */
+        override fun cancel(token: String) {
+            if (current.get() == token) stopInference()
+        }
+    }
+
+    private suspend fun process(dir: File, reply: IAiReply) {
+        val raw = File(dir, "input").readBytes()
+        val input = Json.decodeFromString<AiInput>(raw.decodeToString())
+        val store = ModelStore(File(noBackupFilesDir, "models"))
+        val model = LocalModels.byId(input.model)?.takeIf(store::isReady) ?: throw ServiceException.Rejected("Model není stažený")
+        val progress = File(aiProgress(this), "${input.callId}")
+        val output = if (input.audio != null) {
+            val transcriber = LocalTranscriber(
+                File(cacheDir, "prepis"), { engine(store, model, input.autoLanguage) },
+                previous = input.previous,
+                checkpoints = { audio -> SpeechCheckpoints(File(progress, TRANSCRIPT), model, input.autoLanguage, audio) },
+            )
+            val watch = scope.launch { transcriber.run.filterNotNull().collect { reply.progress(Json.encodeToString(it)) } }
+            try {
+                Json.encodeToString(transcriber.transcribe(File(input.audio), model))
+            } finally {
+                watch.cancel()
+            }
+        } else {
+            val request = requireNotNull(input.request)
+            // Jiný přepis nebo model = jiný průběh.
+            val key = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(input).toByteArray()).toHexString()
+            Json.encodeToString(GemmaSummarizer(store, model).summarize(request, File(progress, "$SUMMARY/$key")))
+        }
+        File(dir, "output").writeText(output)
+    }
+
+    private fun engine(store: ModelStore, model: LocalModel, autoLanguage: Boolean): SpeechEngine {
+        // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        val assets = AssetReader { name -> assets.open("asr/$name").use { it.readBytes() } }
+        return when (model.family) {
+            ModelFamily.PARAKEET -> ParakeetEngine(store.dir(model), assets, threads)
+            ModelFamily.WHISPER -> WhisperEngine(store.dir(model), assets, threads)
+            ModelFamily.WHISPER_CPP -> Whisper(store.file(model, model.files.single().name), autoLanguage && model.multilingual, !model.multilingual)
+            ModelFamily.GEMMA -> throw ServiceException.Rejected("Tento model neumí přepisovat")
+        }
+    }
+
+    override fun onBind(intent: Intent) = binder
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+        if (current.get() != null) stopInference()
+    }
+
+    private fun stopInference() {
+        if (android.app.Application.getProcessName() == "$packageName$PROCESS") Process.killProcess(Process.myPid())
+    }
+
+    companion object {
+        const val PROCESS = ":ai"
+        const val TRANSCRIPT = "transcript"
+        const val SUMMARY = "summary"
+    }
+}

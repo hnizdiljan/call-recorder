@@ -6,7 +6,11 @@ import java.util.Date
 import java.util.Locale
 
 /** Soubory nahrávek v soukromém úložišti aplikace. */
-class CallStorage(private val root: File) {
+class CallStorage(
+    private val root: File,
+    /** Rozpracované přepisy a shrnutí v telefonu, složka podle hovoru. */
+    private val progress: File? = null,
+) {
     fun newWavFile(startedAt: Long): File {
         root.mkdirs()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date(startedAt))
@@ -43,6 +47,7 @@ class CallStorage(private val root: File) {
     fun wavFor(derived: File): File = File(derived.parentFile, derived.nameWithoutExtension + ".wav")
 
     fun deleteFiles(call: CallEntity) {
+        progress?.resolve("${call.id}")?.deleteRecursively()
         val wav = call.wavPath?.let(::File)
         // Během zpracování zná řádek jen WAV, odvozené soubory ale už mohou existovat.
         val outputs = wav?.let { listOf(m4aFor(it), flacFor(it), directFor(it)) }.orEmpty()

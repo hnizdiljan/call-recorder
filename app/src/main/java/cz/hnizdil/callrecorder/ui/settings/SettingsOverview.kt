@@ -5,6 +5,7 @@ import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.local.LocalModels
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.counted
 
@@ -12,7 +13,7 @@ import cz.hnizdil.callrecorder.ui.counted
 enum class SettingsPage(val route: String) {
     RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"),
     BACKUP("settings/backup"), PROFILE("settings/profile"), PHONE("settings/phone"), ABOUT("settings/about"),
-    DIRECT("settings/direct"), NOTICES("settings/notices"), PRIVACY("settings/privacy"), MODELS("settings/models"),
+    DIRECT("settings/direct"), NOTICES("settings/notices"), PRIVACY("settings/privacy"), MODELS("settings/models"), SUMMARY_MODELS("settings/summary-models"),
 }
 
 /** Něco, kvůli čemu aplikace nedělá, co má, a stránka, kde se to napraví. */
@@ -21,7 +22,7 @@ data class Problem(val text: String, val page: SettingsPage)
 /** Problémy od nejzávažnějšího. */
 fun settingsProblems(
     missingSetup: Int, recording: RecordingSettings, azure: AzureSettings, backup: BackupSettings, failedBackups: Int, directStopped: Boolean = false,
-    localReady: Boolean = false, directKeyExposed: Boolean = false,
+    localReady: Boolean = false, directKeyExposed: Boolean = false, summaryReady: Boolean = false,
 ): List<Problem> = listOfNotNull(
     Problem("Telefon není plně nastavený", SettingsPage.PHONE).takeIf { missingSetup > 0 },
     Problem("Nahrávání je vypnuté", SettingsPage.RECORDING).takeIf { !recording.enabled },
@@ -30,6 +31,7 @@ fun settingsProblems(
     Problem("Přepis nemá připojení k Azure", SettingsPage.PROCESSING)
         .takeIf { azure.transcribes && !azure.transcribesLocally && azure.autoTranscribe && !azure.isConfigured },
     Problem("Model pro přepis v telefonu není stažený", SettingsPage.MODELS).takeIf { azure.transcribesLocally && !localReady },
+    Problem("Model pro shrnutí v telefonu není stažený", SettingsPage.SUMMARY_MODELS).takeIf { azure.transcribes && azure.summarizesInPhone && !summaryReady },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
         ?.takeIf { backup.enabled }?.let { Problem(it, SettingsPage.BACKUP) },
 )
@@ -66,19 +68,19 @@ private fun geminiPrice(s: AzureSettings) =
 
 /** Volba Gemini: cena, kam nahrávky jdou a že sama nestačí. */
 fun geminiText(s: AzureSettings): String = geminiPrice(s).replaceFirstChar(Char::uppercase) + ". Nahrávky dostane Google. Hovory od 15 minut přepíše Azure." +
-    if (s.isConfigured) "" else " Potřebuje i připojený Azure, který připraví shrnutí."
+    if (s.isConfigured) "" else " Potřebuje i připojený Azure."
 
 /** Volba Azure: cena a kam nahrávky jdou. */
 fun azureText(s: AzureSettings): String = azurePrice(s).replaceFirstChar(Char::uppercase) + ". Nahrávky se posílají do vašeho účtu Azure."
 
-/** Kam jdou data při přepisu v telefonu; s připojeným Azure z něj odchází aspoň text ke shrnutí. */
+/** Kam jdou data při přepisu v telefonu; když shrnuje Azure, odchází z něj aspoň text. */
 fun inPhonePrivacy(s: AzureSettings): String =
-    if (s.isConfigured) "Nahrávky telefon neopustí, text přepisu se kvůli shrnutí pošle do Azure." else "Nahrávky telefon neopustí."
+    if (s.isConfigured && s.summaryService == SummaryService.AZURE) "Nahrávky telefon neopustí, text přepisu se kvůli shrnutí pošle do Azure." else "Nahrávky telefon neopustí."
 
-fun summaryLine(s: AzureSettings): String = when {
-    s.isConfigured -> "Vždy Azure, ${s.deployment}, $SUMMARY_PRICE"
-    s.transcribesLocally -> "Jen s připojeným Azure, teď se nepřipravují"
-    else -> "Vždy Azure, nepřipojeno"
+/** Volba Azure pro shrnutí: model, cena a kam text jde. */
+fun summaryText(s: AzureSettings): String = when {
+    s.isConfigured -> "${s.deployment}, $SUMMARY_PRICE".replaceFirstChar(Char::uppercase) + ". Text přepisu se posílá do vašeho účtu Azure."
+    else -> "${SUMMARY_PRICE.replaceFirstChar(Char::uppercase)}. Text přepisu se posílá do vašeho účtu Azure."
 }
 
 /** Kdy budou doplněné hovory hotové. */
@@ -90,10 +92,16 @@ fun olderCallsWhen(s: AzureSettings): String = when {
 
 /** Co stojí doplnění starších hovorů; null, když nic nestojí nebo se bez připojení nic nespustí. */
 fun olderCallsCost(s: AzureSettings): String? {
+    val summary = when (s.summaryService) {
+        SummaryService.AZURE -> "Shrnutí stojí $SUMMARY_PRICE."
+        SummaryService.LOCAL -> "Shrnutí v telefonu je zdarma."
+        SummaryService.NONE -> ""
+    }
     if (!s.isConfigured) return null
+    if (s.transcribesLocally && s.summaryService != SummaryService.AZURE) return null
     if (s.transcribesLocally) return "Přepis v telefonu je zdarma. Text přepisu se pošle do Azure, shrnutí stojí $SUMMARY_PRICE."
     val transcript = if (s.activeService == TranscriptService.GEMINI) "Gemini stojí ${geminiPrice(s)}" else "Azure stojí ${azurePrice(s)}"
-    return "Doplnění je placené. Přepis přes $transcript. Shrnutí stojí $SUMMARY_PRICE."
+    return "Doplnění je placené. Přepis přes $transcript. $summary".trim()
 }
 
 /** Bez klíče Gemini nejde; přepis v telefonu ani vypnutý přepis se tím nemění. */

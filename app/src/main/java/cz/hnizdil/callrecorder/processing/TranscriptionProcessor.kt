@@ -15,6 +15,7 @@ import cz.hnizdil.callrecorder.recording.isPlayable
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -250,11 +251,6 @@ class TranscriptionProcessor(
                 if (settings.transcribesLocally) return Outcome.DONE.also { transcripts.setStatus(callId, StepStatus.QUEUED, null) }
                 return fail(callId, "Chybí připojení k Azure")
             }
-            // Rozběhnutý přepis v telefonu ukončil pád aplikace (knihovna modelu, nedostatek paměti). Úloha by
-            // spadla znovu a dokola; zrušení běhu systémem vrací přepis do fronty, ne sem.
-            if (settings.transcribesLocally && call.transcriptStatus == StepStatus.RUNNING) {
-                return fail(callId, "Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.")
-            }
             val audio = call.audioPath?.let(::File)?.takeIf { it.exists() } ?: return fail(callId, "Nahrávka chybí")
             transcribeNow(call, audio, settings, chosen)
         } catch (e: CancellationException) {
@@ -279,7 +275,7 @@ class TranscriptionProcessor(
         }
         finishedSides.remove(call.id)
         val trial = settings.transcribesLocally && !chosen.transcribesLocally
-        save(call, audio, heard, keepOriginal = trial, summarize = !trial || settings.isConfigured)
+        save(call, audio, heard, keepOriginal = trial, summarize = chosen.summaryService != SummaryService.NONE && (!trial || chosen.canSummarize(localReady)))
         return Outcome.DONE
     }
 

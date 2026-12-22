@@ -45,11 +45,14 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.BuildConfig
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.local.LocalModels
+import cz.hnizdil.callrecorder.local.ModelFamily
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -99,6 +102,7 @@ fun SettingsScreen(container: AppContainer, onOpen: (SettingsPage) -> Unit) {
         val problems = settingsProblems(
             missing, recording, azure, backup, counts?.failed ?: 0, container.direct.isSetUp && direct == DirectState.Off, localReady,
             directKeyExposed = direct == DirectState.Running && container.direct.keyExposed,
+            summaryReady = remember(downloads, azure.summaryModel) { container.modelStore.isReady(azure.summaryModel) },
         )
         if (problems.isEmpty()) AllWorks(workingParts(backup, azure)) else problems.forEach { ProblemCard(it.text, "Vyřešit") { onOpen(it.page) } }
         SettingRow("Nahrávání", recordingLine(recording), icon = AppIcons.Microphone, onClick = { onOpen(SettingsPage.RECORDING) })
@@ -161,6 +165,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
     fun choose(service: TranscriptService) = scope.launch { store.update { it.copy(transcriptService = service) } }
     val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
     val localReady = remember(downloads, settings.localModel) { container.modelStore.isReady(settings.localModel) }
+    val summaryReady = remember(downloads, settings.summaryModel) { container.modelStore.isReady(settings.summaryModel) }
     FormPage("Přepis a shrnutí", onBack) {
         SectionTitle("Přepis dělá")
         Column(Modifier.selectableGroup()) {
@@ -186,17 +191,17 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             )
         }
         if (!settings.transcribes) return@FormPage
-        val auto = if (settings.transcribesLocally && !settings.isConfigured) "Přepis se připraví sám." else "Přepis, shrnutí a úkoly se připraví samy."
+        val auto = if (settings.summaryService == SummaryService.NONE || settings.summaryService == SummaryService.AZURE && !settings.isConfigured) "Přepis se připraví sám." else "Přepis, shrnutí a úkoly se připraví samy."
         SwitchRow("Zpracovat hned po hovoru", auto, settings.autoTranscribe) { on ->
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
+        if (settings.transcribesLocally && LocalModels.byId(settings.localModel).let { it?.family == ModelFamily.WHISPER_CPP && it.multilingual }) {
+            SwitchRow("Poznat jazyk hovoru", "Zapněte, když telefonujete i jinak než česky. Krátké české hovory pak model může splést.", settings.whisperAutoLanguage) { on ->
+                scope.launch { store.update { it.copy(whisperAutoLanguage = on) } }
+            }
+        }
         if (settings.transcribesLocally) {
             SettingRow("Model v telefonu", processingLine(settings, localReady).removePrefix("V telefonu, "), onClick = { onOpen(SettingsPage.MODELS) })
-            SwitchRow(
-                "Přepisovat jen při nabíjení",
-                "Přepis vytíží telefon na několik minut. Při nabíjení nebere baterii, přepis ale počká, až telefon připojíte.",
-                settings.inPhoneWhenCharging,
-            ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
         }
         // Kdo co řekl, pozná model s časy slov i ze společné nahrávky.
         if (!settings.timesWordsInPhone) {
@@ -205,7 +210,30 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
                 scope.launch { store.update { it.copy(splitSides = on) } }
             }
         }
-        SettingRow("Shrnutí a úkoly", summaryLine(settings), onClick = { onOpen(SettingsPage.AZURE) })
+        SectionTitle("Shrnutí a úkoly připraví")
+        fun summarizeBy(service: SummaryService) = scope.launch { store.update { it.copy(summaryService = service) } }
+        Column(Modifier.selectableGroup()) {
+            ServiceOption(
+                "Azure", summaryText(settings),
+                selected = settings.summaryService == SummaryService.AZURE, connected = settings.isConfigured,
+                onSelect = { summarizeBy(SummaryService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) },
+            )
+            ServiceOption(
+                "V telefonu", "Zdarma a bez internetu, shrne i soukromé hovory. Trvá několik minut, může něco vynechat nebo splést, důležité si ověřte.",
+                selected = settings.summarizesInPhone, connected = summaryReady,
+                onSelect = { summarizeBy(SummaryService.LOCAL) }, onConnect = { onOpen(SettingsPage.SUMMARY_MODELS) },
+                connectedLabel = "Staženo", connectLabel = "Vybrat model",
+            )
+            ServiceOption(
+                "Nikdo, jen přepis", "Text hovoru zůstane bez shrnutí a úkolů.",
+                selected = settings.summaryService == SummaryService.NONE, onSelect = { summarizeBy(SummaryService.NONE) },
+            )
+        }
+        if (settings.transcribesLocally || settings.summarizesInPhone) SwitchRow(
+            "V telefonu jen při nabíjení",
+            "Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte.",
+            settings.inPhoneWhenCharging,
+        ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
         OlderCalls(container)
     }
 }
@@ -239,8 +267,11 @@ private fun OlderCalls(container: AppContainer) {
     val settings = container.azureStore.settings.collectAsStateWithLifecycle(null).value
     val inPhone = settings?.transcribesLocally == true
     val cost = settings?.let(::olderCallsCost)
-    val summarizes = settings?.isConfigured == true
-    val missing by remember(inPhone, summarizes) { container.database.summaryDao().observeMissingCount(inPhone, summarizes || !inPhone) }.collectAsStateWithLifecycle(0)
+    val summarizes = settings?.canSummarize(container.modelStore::isReady) == true
+    val summarizesInPhone = settings?.summarizesInPhone == true
+    val missing by remember(inPhone, summarizes, summarizesInPhone) {
+        container.database.summaryDao().observeMissingCount(inPhone, summarizes, summarizesInPhone)
+    }.collectAsStateWithLifecycle(0)
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }

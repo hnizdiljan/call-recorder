@@ -15,8 +15,11 @@ interface SpeechEngine : Closeable {
     fun transcribe(audio: FloatArray): Spoken
 }
 
-/** Text úseku; [words] mají čas od začátku úseku a jsou prázdná, když model časy nezná. */
-class Spoken(val text: String, val words: List<SpokenWord> = emptyList())
+/**
+ * Text úseku. [words] mají čas od začátku úseku a jsou prázdná, když model časy slov nezná; [sentences] jsou věty s časem,
+ * když zná aspoň ty.
+ */
+class Spoken(val text: String, val words: List<SpokenWord> = emptyList(), val sentences: List<SpokenWord> = emptyList())
 
 /** Načte převod zvuku přibalený v aplikaci (`assets/asr`). */
 fun interface AssetReader {

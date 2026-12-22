@@ -21,6 +21,7 @@ import cz.hnizdil.callrecorder.direct.PairingPad
 import cz.hnizdil.callrecorder.direct.SafeCapture
 import cz.hnizdil.callrecorder.direct.usbChanges
 import cz.hnizdil.callrecorder.direct.whileRunning
+import cz.hnizdil.callrecorder.local.AiClient
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +71,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         card = CallerCard(this)
         caller = LiveCaller(container.contactRules::ruleFor, ::canWaitForNumber, nameFor = { contactName(this, it) })
         controller = CallSessionController(
+            onRecording = { AiClient.callActive.value = it },
             settings = container.settingsStore,
             dao = container.callDao,
             storage = container.storage,
@@ -264,6 +266,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
     override fun onDestroy() {
         instance = null
+        AiClient.callActive.value = false
         callback?.let { getSystemService(TelephonyManager::class.java).unregisterTelephonyCallback(it) }
         callback = null
         if (::card.isInitialized) {

@@ -10,6 +10,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 
 /** [words] zná jen model v telefonu, který umí časy slov. */
+@Serializable
 data class TranscribedPhrase(
     val speaker: Int?, val startMs: Long, val durationMs: Long, val text: String, val words: List<SpokenWord> = emptyList(),
 )

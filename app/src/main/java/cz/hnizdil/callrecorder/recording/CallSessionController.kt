@@ -49,6 +49,8 @@ class CallSessionController(
     private val scope: CoroutineScope,
     private val caller: CallerSource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Nahrávání začalo nebo skončilo. */
+    private val onRecording: (Boolean) -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -63,7 +65,10 @@ class CallSessionController(
     private var declined = false
 
     @Volatile var currentCallId: Long? = null
-        private set
+        private set(value) {
+            field = value
+            onRecording(value != null)
+        }
 
     /** Nikdy nehází: neočekávaná chyba se uklidí, nahlásí a audio se pošle k dokončení. */
     suspend fun onCallState(state: Int) = mutex.withLock {

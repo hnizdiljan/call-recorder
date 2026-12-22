@@ -321,7 +321,7 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                         container.database.transcriptDao(), container.database.summaryDao(),
                         container.transcription::request, container.summaries::request, container.notifications::clearAll,
                         container.azureStore.settings,
-                        container.transcription::requestInPhone, container.modelStore::isReady, container.localRun,
+                        container.transcription::requestInPhone, container.summaries::requestInPhone, container.modelStore::isReady, container.localRun,
                     )
                 }
                 // Klepnutí na upozornění vymění hovor ve stejné obrazovce; otevřené okno „Smazat“ nesmí přejít na jiný.
@@ -365,7 +365,8 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
             }
             composable(SettingsPage.NOTICES.route) { NoticesPage(container.appSettings, container.reminders, ::back) }
             composable(SettingsPage.PRIVACY.route) { PrivacyPage(container, ::back) }
-            composable(SettingsPage.MODELS.route) { ModelsPage(container, ::back) }
+            composable(SettingsPage.MODELS.route) { ModelsPage(container, onBack = ::back) }
+            composable(SettingsPage.SUMMARY_MODELS.route) { ModelsPage(container, forSummary = true, onBack = ::back) }
             composable(SettingsPage.PROFILE.route) { ProfilePage(container.azureStore, ::back) }
             composable(SettingsPage.PHONE.route) { SetupScreen(::back) }
             composable(SettingsPage.ABOUT.route) { AboutPage(::back) }

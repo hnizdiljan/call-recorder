@@ -543,22 +543,15 @@ class TranscriptionProcessorTest {
         assertEquals(listOf(id, id), queuedLocally)
     }
 
-    /**
-     * Přepis v telefonu, který zůstal rozběhnutý, ukončil pád aplikace (knihovna modelu, nedostatek paměti).
-     * Sám se znovu nespustí, jinak by aplikace padala dokola; ručně to jde zkusit znovu.
-     */
+    /** Model běží ve vlastním procesu, takže přerušený přepis po pádu aplikace naváže na hotové úseky. */
     @Test
-    fun localTranscriptionInterruptedByCrashIsNotRetriedAlone() = runTest {
+    fun localTranscriptionInterruptedByCrashContinues() = runTest {
         useLocal()
         val id = insertCall()
         assertEquals(1, transcripts.setStatus(id, StepStatus.RUNNING, null))
-        assertEquals(Outcome.FAILED, processor.run(id))
-        assertTrue(sentLocally.isEmpty())
-        assertEquals(StepStatus.FAILED, call(id).transcriptStatus)
-        assertEquals("Přepis v telefonu se nedokončil, aplikace během něj skončila. Zkuste to znovu nebo zvolte jiný model.", call(id).transcriptError)
-        processor.request(id)
         assertEquals(Outcome.DONE, processor.run(id))
         assertEquals(listOf("a.m4a"), sentLocally)
+        assertEquals(StepStatus.DONE, call(id).transcriptStatus)
     }
 
     /** Přepis přes Azure po pádu aplikace jen naváže, nahrávka se pošle znovu. */

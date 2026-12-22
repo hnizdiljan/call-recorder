@@ -6,20 +6,20 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
-import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.backup.BackupProcessor
 import cz.hnizdil.callrecorder.backup.BackupSettingsStore
 import cz.hnizdil.callrecorder.backup.DataStoreBackupSettingsStore
-import cz.hnizdil.callrecorder.backup.MicrosoftAuth
-import cz.hnizdil.callrecorder.backup.OneDrive
 import cz.hnizdil.callrecorder.backup.DriveClient
 import cz.hnizdil.callrecorder.backup.GoogleDriveAuth
+import cz.hnizdil.callrecorder.backup.MicrosoftAuth
+import cz.hnizdil.callrecorder.backup.OneDrive
 import cz.hnizdil.callrecorder.backup.RestoreProcessor
 import cz.hnizdil.callrecorder.data.AppDatabase
 import cz.hnizdil.callrecorder.data.AudioCleaner
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.ContactRules
+import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.direct.AdbPorts
 import cz.hnizdil.callrecorder.direct.DirectAuto
 import cz.hnizdil.callrecorder.direct.DirectCapture
@@ -28,14 +28,12 @@ import cz.hnizdil.callrecorder.direct.DirectStore
 import cz.hnizdil.callrecorder.direct.DirectWorker
 import cz.hnizdil.callrecorder.direct.LocalDebugging
 import cz.hnizdil.callrecorder.direct.PhoneDebuggingSwitch
-import cz.hnizdil.callrecorder.local.AssetReader
-import cz.hnizdil.callrecorder.local.LocalTranscriber
+import cz.hnizdil.callrecorder.local.AiClient
 import cz.hnizdil.callrecorder.local.ModelDownloader
 import cz.hnizdil.callrecorder.local.ModelDownloads
-import cz.hnizdil.callrecorder.local.ModelFamily
 import cz.hnizdil.callrecorder.local.ModelStore
-import cz.hnizdil.callrecorder.local.ParakeetEngine
-import cz.hnizdil.callrecorder.local.WhisperEngine
+import cz.hnizdil.callrecorder.local.aiProgress
+import cz.hnizdil.callrecorder.local.encodesSides
 import cz.hnizdil.callrecorder.processing.AzureAssistant
 import cz.hnizdil.callrecorder.processing.AzureHttp
 import cz.hnizdil.callrecorder.processing.AzureSummarizer
@@ -44,6 +42,7 @@ import cz.hnizdil.callrecorder.processing.BackupWorker
 import cz.hnizdil.callrecorder.processing.CallArchive
 import cz.hnizdil.callrecorder.processing.CallStepWorker
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
+import cz.hnizdil.callrecorder.processing.LocalSummarizeWorker
 import cz.hnizdil.callrecorder.processing.LocalTranscribeWorker
 import cz.hnizdil.callrecorder.processing.RestoreWorker
 import cz.hnizdil.callrecorder.processing.ServiceHttp
@@ -53,9 +52,12 @@ import cz.hnizdil.callrecorder.processing.SummaryProcessor
 import cz.hnizdil.callrecorder.processing.TranscribeWorker
 import cz.hnizdil.callrecorder.processing.Transcriber
 import cz.hnizdil.callrecorder.processing.TranscriptionProcessor
+import cz.hnizdil.callrecorder.processing.TrialSummarizeWorker
+import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
 import cz.hnizdil.callrecorder.processing.driveScheduler
 import cz.hnizdil.callrecorder.recording.AacEncoder
 import cz.hnizdil.callrecorder.recording.AndroidCallInfoProvider
+import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeRecordingWorker
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.recording.FlacEncoder
@@ -73,18 +75,15 @@ import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.importAzureSettings
 import cz.hnizdil.callrecorder.ui.AppLock
 import java.io.File
-import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
-import cz.hnizdil.callrecorder.local.encodesSides
-import cz.hnizdil.callrecorder.data.StepStatus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -92,6 +91,7 @@ import kotlinx.coroutines.withContext
  * měl přepis v telefonu vlastní frontu [LEGACY_IN_PHONE].
  */
 private const val TRANSCRIBE = "transcribe"
+private const val SUMMARIZE = "summarize"
 private const val LEGACY_IN_PHONE = "transcribe-local"
 
 /** Ruční skládání závislostí aplikace. Vše líně, ať start aplikace nic zbytečně nealokuje. */
@@ -103,7 +103,7 @@ class AppContainer(val context: Context) {
         Room.databaseBuilder(context, AppDatabase::class.java, "call-recorder.db").addMigrations(AppDatabase.MIGRATION_9_10).build()
     }
     val callDao: CallDao get() = database.callDao()
-    val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings")) }
+    val storage: CallStorage by lazy { CallStorage(File(context.filesDir, "recordings"), aiProgress(context)) }
 
     /** Hlasitost stran k nahrávce [audioPath]; null, když uložená není. */
     fun levelsOf(audioPath: String): ChannelLevels? = ChannelLevels.read(storage.levelsFor(File(audioPath)))
@@ -130,25 +130,15 @@ class AppContainer(val context: Context) {
     val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models")) }
     val modelDownloader by lazy { ModelDownloader(modelStore) }
     val modelDownloads by lazy { ModelDownloads(context, modelStore) }
+    private val ai by lazy { AiClient(context) }
     /** Průběh přepisu v telefonu pro obrazovku hovoru. */
-    val localRun get() = local.run
-    private val local by lazy {
-        // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
-        val assets = AssetReader { name -> context.assets.open("asr/$name").use { it.readBytes() } }
-        LocalTranscriber(modelStore, File(context.cacheDir, "prepis"), engine = { model ->
-            when (model.family) {
-                ModelFamily.PARAKEET -> ParakeetEngine(modelStore.dir(model), assets, threads)
-                ModelFamily.WHISPER -> WhisperEngine(modelStore.dir(model), assets, threads)
-            }
-        })
-    }
+    val localRun get() = ai.run
     val transcription: TranscriptionProcessor by lazy {
         TranscriptionProcessor(
             callDao, database.transcriptDao(), storage, azureStore, transcriber, gemini,
             CallStepWorker.scheduler<TranscribeWorker>(context, TRANSCRIBE),
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
-            local = local, localReady = modelStore::isReady,
+            summaries::enqueue, notifications,
+            local = ai.transcriber, localReady = modelStore::isReady,
             localScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
             chargingScheduler = CallStepWorker.scheduler<LocalTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false, charging = true),
             trialScheduler = CallStepWorker.scheduler<TrialTranscribeWorker>(context, TRANSCRIBE, needsNetwork = false),
@@ -165,13 +155,21 @@ class AppContainer(val context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             azureStore.settings.map(processor::route).distinctUntilChanged().drop(1).collect { runCatching { processor.reroute() } }
         }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            azureStore.settings.map(summaries::route).distinctUntilChanged().drop(1).collect { runCatching { summaries.reroute() } }
+        }
     }
     val summaries: SummaryProcessor by lazy {
         SummaryProcessor(
             callDao, database.transcriptDao(), database.summaryDao(), azureStore, summarizer,
-            CallStepWorker.scheduler<SummarizeWorker>(context, "summarize"), notifications,
+            CallStepWorker.scheduler<SummarizeWorker>(context, SUMMARIZE), notifications,
             backUp = { backup.startAfter(it) },
             beforeNotify = { appSettings.current() },
+            local = ai.summarizer, localReady = modelStore::isReady,
+            localScheduler = CallStepWorker.scheduler<LocalSummarizeWorker>(context, SUMMARIZE, needsNetwork = false),
+            chargingScheduler = CallStepWorker.scheduler<LocalSummarizeWorker>(context, SUMMARIZE, needsNetwork = false, charging = true),
+            trialScheduler = CallStepWorker.scheduler<TrialSummarizeWorker>(context, SUMMARIZE, needsNetwork = false),
+            isTrial = { CallStepWorker.isWaiting(context, SUMMARIZE, it, TrialSummarizeWorker::class.java) },
         )
     }
 
@@ -239,14 +237,13 @@ class AppContainer(val context: Context) {
         }
     }
 
-    /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure. */
+    /** Doplní chybějící přepisy a shrnutí; vrací počet zařazených hovorů, null bez připojení k Azure nebo bez modelu. */
     suspend fun processMissing(): Int? = withContext(NonCancellable) {
         val settings = azureStore.current()
         when {
             settings.transcribesLocally && !modelStore.isReady(settings.localModel) -> null
-            settings.transcribesLocally -> transcription.requestMissing() + if (settings.isConfigured) summaries.requestMissing() else 0
-            settings.isConfigured -> transcription.requestMissing() + summaries.requestMissing()
-            else -> null
+            !settings.transcribesLocally && !settings.isConfigured -> null
+            else -> transcription.requestMissing() + if (settings.canSummarize(modelStore::isReady)) summaries.requestMissing() else 0
         }
     }
 

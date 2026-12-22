@@ -10,12 +10,17 @@ plugins {
 android {
     namespace = "cz.hnizdil.callrecorder"
     compileSdk = 36
+    // Whisper v telefonu (whisper.cpp), viz src/main/cpp.
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild.cmake.path = file("src/main/cpp/CMakeLists.txt")
 
     defaultConfig {
         applicationId = "cz.hnizdil.callrecorder"
         val oneDriveId = providers.gradleProperty("ONEDRIVE_CLIENT_ID").orElse("").get()
         require(oneDriveId.isEmpty() || UUID.fromString(oneDriveId).toString().equals(oneDriveId, true))
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$oneDriveId\"")
+        // Podle verze se pozná, že pracovní soubory modelu pro shrnutí už neplatí.
+        buildConfigField("String", "LITERT_LM_VERSION", "\"${libs.versions.litertlm.get()}\"")
         minSdk = 34
         targetSdk = 36
         versionCode = 11
@@ -42,6 +47,7 @@ android {
     }
 
     buildFeatures {
+        aidl = true
         compose = true
         buildConfig = true
     }
@@ -99,6 +105,11 @@ dependencies {
     implementation(libs.play.services.auth)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.onnxruntime.android)
+    implementation(libs.litertlm.android) {
+        // Shrnutí běží jen na procesoru a bez nástrojů volaných reflexí.
+        exclude(module = "litert-gpu")
+        exclude(module = "kotlin-reflect")
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

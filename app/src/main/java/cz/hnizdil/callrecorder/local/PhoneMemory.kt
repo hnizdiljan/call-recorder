@@ -1,9 +1,21 @@
 package cz.hnizdil.callrecorder.local
 
+import cz.hnizdil.callrecorder.processing.ServiceException
 import java.io.File
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 /** Paměť telefonu v bajtech: [free] ještě volná pro všechny, [own] obsazená touto aplikací. */
 data class PhoneMemory(val free: Long, val own: Long) {
+    /** Projde, když paměť na model stačí; jinak se práce odloží na později. */
+    fun requireFor(model: LocalModel): PhoneMemory {
+        val needed = model.ramBytes + STOP_BELOW
+        if (free < needed) throw ServiceException.Temporary("Volné paměti je ${gigabytes(free)}, ${model.name} začne od ${gigabytes(needed)}")
+        return this
+    }
+
     companion object {
         fun read() = PhoneMemory(
             free = kilobytes(File("/proc/meminfo").readLines(), "MemAvailable:"),
@@ -16,7 +28,28 @@ data class PhoneMemory(val free: Long, val own: Long) {
     }
 }
 
+/** Kolik má vždy zbýt ostatním aplikacím. */
+private const val STOP_BELOW = 1_200_000_000L
+private const val WATCH_MS = 500L
+
+/**
+ * Běží, dokud je v telefonu dost paměti. Když jí zbývá málo, systém ukončuje ostatní aplikace na pozadí, včetně těch, na
+ * kterých uživateli záleží (budík, zdravotní a další). Práce s modelem proto skončí dřív.
+ */
+internal suspend fun <T> whileMemoryLasts(memory: () -> PhoneMemory, onMemory: (PhoneMemory) -> Unit = {}, block: suspend () -> T): T = coroutineScope {
+    val watch = launch {
+        while (true) {
+            val now = memory()
+            onMemory(now)
+            if (now.free < STOP_BELOW) throw ServiceException.Temporary("V telefonu docházela paměť (zbývalo ${gigabytes(now.free)}), zpracování se zastavilo")
+            delay(WATCH_MS)
+        }
+    }
+    block().also { watch.cancel() }
+}
+
 /** Průběh přepisu v telefonu pro obrazovku hovoru. Krajní hodnoty platí od prvního přepisu téhož hovoru. */
+@Serializable
 data class LocalRun(
     /** Nahrávka, která se přepisuje, bez přípony a strany hovoru. */
     val recording: String,

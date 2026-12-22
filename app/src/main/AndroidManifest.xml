@@ -54,6 +54,9 @@
         android:supportsRtl="true"
         android:theme="@style/AppWindow">
 
+        <!-- Modely v telefonu běží zvlášť: jejich pád nesmí přerušit nahrávání. -->
+        <service android:name=".local.AiService" android:exported="false" android:process=":ai" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

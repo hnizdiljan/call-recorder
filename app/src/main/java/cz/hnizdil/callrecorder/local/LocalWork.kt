@@ -108,9 +108,17 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
                 }
             }
             // První stažený model se rovnou použije.
-            container.azureStore.update { if (container.modelStore.isReady(it.localModel)) it else it.copy(localModel = model.id) }
+            container.azureStore.update {
+                when {
+                    model.family == ModelFamily.GEMMA -> if (container.modelStore.isReady(it.summaryModel)) it else it.copy(summaryModel = model.id)
+                    container.modelStore.isReady(it.localModel) -> it
+                    else -> it.copy(localModel = model.id)
+                }
+            }
             // Hovory čekající na model se teď přepíšou.
-            if (container.azureStore.current().transcribesLocally) runCatching { container.transcription.reroute() }
+            val settings = container.azureStore.current()
+            if (settings.transcribesLocally) runCatching { container.transcription.reroute() }
+            if (settings.summarizesInPhone) runCatching { container.summaries.reroute() }
             Result.success()
         } catch (e: CancellationException) {
             throw e

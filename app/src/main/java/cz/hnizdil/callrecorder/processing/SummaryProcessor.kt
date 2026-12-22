@@ -1,6 +1,5 @@
 package cz.hnizdil.callrecorder.processing
 
-import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.data.CallDao
 import cz.hnizdil.callrecorder.data.CallEntity
 import cz.hnizdil.callrecorder.data.PhraseCorrection
@@ -13,7 +12,10 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.TranscriptDao
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.data.onlyMyVoice
+import cz.hnizdil.callrecorder.data.speakersKnown
+import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.ui.who
 import java.text.Normalizer
 import java.time.Instant
@@ -61,52 +63,120 @@ class SummaryProcessor(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     /** Před odesláním upozornění načte stav zámku aplikace z DataStore (důležité při studeném startu workeru). */
     private val beforeNotify: suspend () -> Unit = {},
+    /** Shrnutí staženým modelem v telefonu a jeho fronta (bez sítě, na popředí). */
+    private val local: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected("Shrnutí v telefonu tu není") },
+    private val localReady: (String) -> Boolean = { false },
+    private val localScheduler: StepScheduler = scheduler,
+    /** Fronta v telefonu, která čeká na nabíječku (volba „jen při nabíjení“). */
+    private val chargingScheduler: StepScheduler = localScheduler,
+    /** Ruční shrnutí v telefonu; běží hned, i když je zvolená jiná služba. */
+    private val trialScheduler: StepScheduler = localScheduler,
+    /** Čekající úloha hovoru je ruční shrnutí v telefonu. */
+    private val isTrial: suspend (Long) -> Boolean = { false },
 ) : CallStep {
+    private fun queueFor(settings: AzureSettings) = when {
+        !settings.summarizesInPhone -> scheduler
+        settings.inPhoneWhenCharging -> chargingScheduler
+        else -> localScheduler
+    }
+
+    /** Text soukromého hovoru smí bez souhlasu shrnout jen telefon. */
+    private fun forbidden(call: CallEntity, settings: AzureSettings) = call.mustNotLeave && !settings.summarizesInPhone
+
+    private fun maxActive(settings: AzureSettings) = if (settings.summarizesInPhone) 1 else MAX_ACTIVE
+
+    /** Model ještě není stažený; hovory počkají ve frontě, pustí je [reroute] po stažení. */
+    private fun waitsForModel(settings: AzureSettings) = settings.summarizesInPhone && !localReady(settings.summaryModel)
+
     /** Ruční spuštění nebo opakování. Odchod z obrazovky ho nesmí přerušit v půlce. */
     suspend fun request(callId: Long, approve: Boolean = false) = withContext(NonCancellable) {
-        // Shrnutí vždy opouští telefon; soukromý hovor ho dostane, jen když to uživatel výslovně potvrdil.
-        if (calls.getById(callId)?.mustNotLeave == true) {
+        val settings = azure.current()
+        val call = calls.getById(callId) ?: return@withContext
+        // Do služby jde soukromý hovor, jen když to uživatel výslovně potvrdil.
+        if (forbidden(call, settings)) {
             if (!approve) return@withContext
             transcripts.approveText(callId)
         }
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
-            scheduler.enqueue(callId, restart = true)
+            queueFor(settings).enqueue(callId, restart = true)
         }
+    }
+
+    /** Naplánuje hovor zařazený ke shrnutí; co čeká na model, pustí [reroute] po jeho stažení. */
+    suspend fun enqueue(callId: Long, restart: Boolean) {
+        val settings = azure.current()
+        if (!waitsForModel(settings)) queueFor(settings).enqueue(callId, restart)
+    }
+
+    /** Shrne jeden hovor v telefonu, i když se jinak shrnuje jinde. Souhlas s odesláním nepotřebuje ani nedává. */
+    suspend fun requestInPhone(callId: Long) = withContext(NonCancellable) {
+        if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
+            trialScheduler.enqueue(callId, restart = true)
+        }
+    }
+
+    /** Kam a jestli vůbec teď shrnutí jdou; viz [TranscriptionProcessor.route]. */
+    fun route(settings: AzureSettings): Pair<Any, Boolean> = queueFor(settings) to settings.canSummarize(localReady)
+
+    /** Po změně služby nebo volby „jen při nabíjení“ přeřadí čekající hovory do fronty, která teď platí. */
+    suspend fun reroute() {
+        val settings = azure.current()
+        if (waitsForModel(settings)) return
+        summaries.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.forEach { queueFor(settings).enqueue(it, restart = true) }
     }
 
     /** Doplní shrnutí všem přepsaným hovorům, které ho nemají. Vrací jejich počet. Soukromé hovory tím neschválí. */
     suspend fun requestMissing(): Int = withContext(NonCancellable) {
-        var left = MAX_ACTIVE
-        summaries.findMissing().onEach { id ->
-            if (calls.getById(id)?.mustNotLeave != false || transcripts.countPhrases(id) == 0) return@onEach
+        val settings = azure.current()
+        var left = maxActive(settings)
+        summaries.findMissing(settings.summarizesInPhone).onEach { id ->
+            val call = calls.getById(id) ?: return@onEach
+            if (forbidden(call, settings) || transcripts.countPhrases(id) == 0) return@onEach
             // Naplánuje se jen pár hovorů, další pouští ty dokončené.
             if (summaries.setStatus(id, StepStatus.QUEUED, null) == 1 && left > 0) {
-                scheduler.enqueue(id, restart = true)
+                queueFor(settings).enqueue(id, restart = true)
                 left--
             }
         }.size
     }
 
-    suspend fun recover() =
-        (summaries.findCallIds(StepStatus.RUNNING) + summaries.findCallIds(StepStatus.QUEUED).take(MAX_ACTIVE))
-            .forEach { scheduler.enqueue(it, restart = false) }
-
-    /** Pustí další čekající hovory, aby jich běželo nejvýš [MAX_ACTIVE]. */
-    private suspend fun startNext() = withContext(NonCancellable) {
-        runCatching { summaries.findCallIds(StepStatus.QUEUED).take(MAX_ACTIVE).forEach { scheduler.enqueue(it, restart = false) } }
+    suspend fun recover() {
+        val settings = azure.current()
+        if (waitsForModel(settings)) return
+        (summaries.findCallIds(StepStatus.RUNNING) + summaries.findCallIds(StepStatus.QUEUED).take(maxActive(settings)))
+            .forEach { queueFor(settings).enqueue(it, restart = false) }
     }
 
-    override suspend fun run(callId: Long): Outcome = attempt(callId).also { if (it != Outcome.RETRY) startNext() }
+    /** Pustí další čekající hovory, aby jich v telefonu běžel jeden a do služby nejvýš [MAX_ACTIVE]. */
+    private suspend fun startNext() = withContext(NonCancellable) {
+        runCatching {
+            val settings = azure.current()
+            if (waitsForModel(settings)) return@runCatching
+            val queue = queueFor(settings)
+            summaries.findCallIds(StepStatus.QUEUED).filterNot { isTrial(it) }.take(maxActive(settings)).forEach { queue.enqueue(it, restart = false) }
+        }
+    }
 
-    private suspend fun attempt(callId: Long): Outcome {
+    override suspend fun run(callId: Long): Outcome = run(callId, inPhone = false)
+
+    /** Krok ručního shrnutí v telefonu, i když je zvolená jiná služba. */
+    val inPhone = object : CallStep {
+        override suspend fun run(callId: Long) = run(callId, inPhone = true)
+        override suspend fun giveUp(callId: Long) = this@SummaryProcessor.giveUp(callId)
+    }
+
+    private suspend fun run(callId: Long, inPhone: Boolean) = attempt(callId, inPhone).also { if (it != Outcome.RETRY) startNext() }
+
+    private suspend fun attempt(callId: Long, inPhone: Boolean): Outcome {
         val call = calls.getById(callId) ?: return Outcome.DONE
         return try {
-            val settings = azure.current()
-            if (call.mustNotLeave || !settings.transcribes) {
+            val settings = azure.current().let { if (inPhone) it.copy(summaryService = SummaryService.LOCAL) else it }
+            if (forbidden(call, settings) || !inPhone && !settings.transcribes || settings.summaryService == SummaryService.NONE) {
                 summaries.setStatus(callId, if (summaries.hasSummary(callId)) StepStatus.DONE else StepStatus.NONE, null)
                 return Outcome.DONE
             }
-            if (!settings.isConfigured) {
+            if (waitsForModel(settings)) return Outcome.DONE.also { summaries.setStatus(callId, StepStatus.QUEUED, null) }
+            if (!settings.summarizesInPhone && !settings.isConfigured) {
                 // Přepis v telefonu jde i bez Azure, jen shrnutí pak není.
                 if (!settings.transcribesLocally) return fail(callId, "Chybí připojení k Azure")
                 summaries.setStatus(callId, StepStatus.NONE, null)
@@ -128,7 +198,7 @@ class SummaryProcessor(
                 voices = if (call.app == null) emptyList() else participants(phrases),
                 vocabulary = settings.vocabulary,
             )
-            save(call, phrases, summarizer.summarize(request, settings))
+            save(call, phrases, (if (settings.summarizesInPhone) local else summarizer).summarize(request, settings))
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { summaries.requeue(callId) }
@@ -146,7 +216,7 @@ class SummaryProcessor(
 
     override suspend fun giveUp(callId: Long) {
         val call = calls.getById(callId)
-        if (call != null) fail(callId, call.summaryError ?: "Azure neodpovídá")
+        if (call != null) fail(callId, call.summaryError ?: "Shrnutí se nepodařilo dokončit")
         startNext()
     }
 

@@ -3,8 +3,10 @@ package cz.hnizdil.callrecorder.processing
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import kotlin.math.pow
 import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
 
 /** Slovo přepisu a kdy v nahrávce zaznělo. */
+@Serializable
 data class SpokenWord(val startMs: Long, val endMs: Long, val text: String) {
     val endsSentence: Boolean get() = text.last() in ".?!…"
 }

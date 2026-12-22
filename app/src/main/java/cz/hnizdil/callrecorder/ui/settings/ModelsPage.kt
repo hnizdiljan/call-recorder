@@ -31,6 +31,8 @@ import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.local.DownloadState
 import cz.hnizdil.callrecorder.local.LocalModel
 import cz.hnizdil.callrecorder.local.LocalModels
+import cz.hnizdil.callrecorder.local.ModelFamily
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.Badge
@@ -48,8 +50,8 @@ fun sizeLabel(bytes: Long): String =
 
 /** Co se u modelu dá udělat; null = jde stáhnout. */
 fun modelProblem(model: LocalModel, freeBytes: Long, ramBytes: Long): String? = when {
-    // Rezerva na rozbalení a nahrávky.
-    freeBytes < model.bytes + 300_000_000 -> "V telefonu je málo místa (volných ${sizeLabel(freeBytes)})"
+    // Rezerva na nahrávky.
+    freeBytes < model.bytes + model.cacheBytes + 300_000_000 -> "V telefonu je málo místa (volných ${sizeLabel(freeBytes)})"
     // Systém a ostatní aplikace potřebují aspoň stejně tolik.
     ramBytes in 1 until model.ramBytes * 3 -> "Telefon má na tento model málo paměti"
     else -> null
@@ -65,11 +67,12 @@ fun downloadLine(state: DownloadState): String = when {
 
 /** Co smazání modelu znamená; [chosen] = přepisuje se právě jím. */
 fun deleteModelText(model: LocalModel, chosen: Boolean): String =
-    (if (chosen) "Přepis v telefonu bez něj nepůjde. " else "") + "Pro další použití ho budete muset znovu stáhnout (${sizeLabel(model.bytes)})."
+    (if (chosen) (if (model.family == ModelFamily.GEMMA) "Shrnutí" else "Přepis") + " v telefonu bez něj nepůjde. " else "") + "Pro další použití ho budete muset znovu stáhnout (${sizeLabel(model.bytes)})."
 
-/** Výběr a stažení modelu pro přepis přímo v telefonu. */
+/** Výběr a stažení modelu pro přepis nebo shrnutí přímo v telefonu. */
 @Composable
-fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
+fun ModelsPage(container: AppContainer, forSummary: Boolean = false, onBack: () -> Unit) {
+    val models = if (forSummary) LocalModels.summaries else LocalModels.transcripts
     val scope = rememberCoroutineScope()
     val settings = container.azureStore.settings.collectAsStateWithLifecycle(null).value ?: return
     val downloads by container.modelDownloads.states.collectAsStateWithLifecycle(emptyMap())
@@ -78,26 +81,37 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
     var deletions by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<LocalModel?>(null) }
     // Stav souborů se mění stahováním a mazáním; smazání hotového modelu se ve stahováních neprojeví.
-    val ready = remember(downloads, deletions) { LocalModels.all.filter(store::isReady).map { it.id }.toSet() }
+    val ready = remember(downloads, deletions) { models.filter(store::isReady).map { it.id }.toSet() }
     val free = remember(downloads, deletions) { store.freeBytes() }
     val ram = remember { context.totalRam() }
-    val partial = remember(downloads, deletions) { LocalModels.all.associate { it.id to store.downloadedBytes(it) } }
-    FormPage("Přepis v telefonu", onBack) {
-        Explanation(
+    val partial = remember(downloads, deletions) { models.associate { it.id to store.downloadedBytes(it) } }
+    FormPage(if (forSummary) "Shrnutí v telefonu" else "Přepis v telefonu", onBack) {
+        if (forSummary) Explanation(
+            "Model se stáhne jednou a pak shrnuje zdarma a bez internetu, text hovoru telefon neopustí. Shrnutí je slabší než od Azure: " +
+                "může vynechat úkol nebo zaměnit údaje. Částky a termíny si ověřte v nahrávce.",
+        ) else Explanation(
             "Model se stáhne jednou a pak přepisuje zdarma a bez internetu. ${inPhonePrivacy(settings)} " +
                 "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech." +
-                if (settings.isConfigured) "" else " Shrnutí a úkoly připraví jen připojený Azure.",
+                if (settings.canSummarize(store::isReady)) "" else " Shrnutí a úkoly připraví Azure nebo další model v telefonu.",
         )
-        Explanation("Stahuje se jen přes Wi-Fi. Přepis hovoru trvá několik minut a víc vybíjí baterii.", Modifier.padding(top = 8.dp))
+        Explanation("Stahuje se jen přes Wi-Fi. ${if (forSummary) "Shrnutí" else "Přepis"} hovoru trvá několik minut a víc vybíjí baterii.", Modifier.padding(top = 8.dp))
         Column(Modifier.selectableGroup().padding(top = 8.dp)) {
-            LocalModels.all.forEachIndexed { i, model ->
-                val selected = settings.transcribesLocally && settings.localModel == model.id
+            models.forEachIndexed { i, model ->
+                val selected = if (forSummary) settings.summarizesInPhone && settings.summaryModel == model.id
+                else settings.transcribesLocally && settings.localModel == model.id
                 ModelRow(
                     model, recommended = i == 0, selected = selected, ready = model.id in ready,
                     download = downloads[model.id] ?: partial.getValue(model.id).takeIf { it > 0 && model.id !in ready }
                         ?.let { DownloadState(false, it, model.bytes, "Stahování přerušeno, staženo ${it * 100 / model.bytes} %") },
                     problem = modelProblem(model, free, ram),
-                    onSelect = { scope.launch { container.azureStore.update { it.copy(transcriptService = TranscriptService.LOCAL, localModel = model.id) } } },
+                    onSelect = {
+                        scope.launch {
+                            container.azureStore.update {
+                                if (forSummary) it.copy(summaryService = SummaryService.LOCAL, summaryModel = model.id)
+                                else it.copy(transcriptService = TranscriptService.LOCAL, localModel = model.id)
+                            }
+                        }
+                    },
                     onDownload = { container.modelDownloads.start(model) },
                     onCancel = { container.modelDownloads.cancel(model) },
                     onDelete = { deleting = model },
@@ -106,7 +120,7 @@ fun ModelsPage(container: AppContainer, onBack: () -> Unit) {
         }
     }
     deleting?.let { model ->
-        ConfirmDialog("Smazat model?", deleteModelText(model, settings.localModel == model.id), "Smazat", onDismiss = { deleting = null }) {
+        ConfirmDialog("Smazat model?", deleteModelText(model, model.id == if (forSummary) settings.summaryModel else settings.localModel), "Smazat", onDismiss = { deleting = null }) {
             container.modelDownloads.delete(model)
             deletions++
         }
@@ -127,7 +141,7 @@ private fun ModelRow(
     }
     Text(model.note, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
     Text(
-        "${sizeLabel(model.bytes)} · licence ${model.license}", Modifier.padding(top = 2.dp),
+        sizeLabel(model.bytes) + (if (model.cacheBytes > 0) ", po prvním použití ${sizeLabel(model.bytes + model.cacheBytes)}" else "") + " · licence ${model.license}", Modifier.padding(top = 2.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val active = download != null && download.error == null

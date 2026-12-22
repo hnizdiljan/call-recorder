@@ -18,9 +18,9 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
 - Nahraje i hovory z aplikací jako Teams, Messenger nebo WhatsApp. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Jiná upozornění nečte.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
-- Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet Ultra, Whisper turbo, Orukeet nebo Parakeet v3, každý kolem 0,7–1,1 GB). Je méně přesný než Azure a shrnutí bez Azure nepřipraví. Na zkoušku jde v telefonu přepsat i jednotlivý hovor, když jinak přepisuje jiná služba.
+- Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet, Whisper, CzechSpeech a další, 0,5–1,1 GB). Je méně přesný než Azure. Na zkoušku jde v telefonu přepsat i jednotlivý hovor, když jinak přepisuje jiná služba.
 - Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
-- Přes model v Azure připraví shrnutí, hlavní body a úkoly.
+- Připraví shrnutí, hlavní body a úkoly: přes model v Azure, nebo přímo v telefonu modelem Gemma 4 (2,5 nebo 3,5 GB), zdarma a i pro soukromé hovory.
 - Při přehrávání zvýrazní větu, která právě zní, a posouvá přepis s ní.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
@@ -54,7 +54,8 @@ potřeba druhou stranu informovat nebo mít její souhlas.
 
 ## Sestavení
 
-Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefon s Androidem 14 nebo novějším.
+Potřebujete Android Studio (nebo JDK 17 a novější a Android SDK 36) a telefon ARM64 s Androidem 14 nebo novějším. Gradle si při prvním sestavení
+stáhne NDK 28.2, CMake a zdrojové kódy whisper.cpp (s kontrolou SHA-256).
 
 ```
 ./gradlew assembleDebug
@@ -68,6 +69,21 @@ Testy a kontrola kódu:
 ```
 ./gradlew testDebugUnitTest lintDebug
 ```
+
+## Zpracování v telefonu
+
+V **Nastavení → Přepis a shrnutí** zvolíte zvlášť, kdo hovory přepisuje a kdo je shrnuje. U volby **V telefonu** vyberete
+a stáhnete model. Stahuje se z Hugging Face jen přes Wi-Fi, přerušené stahování naváže a každý soubor se před použitím
+ověří součtem SHA-256.
+
+- Modely běží v samostatném procesu, takže jejich pád nepřeruší nahrávání. Při dalším hovoru se výpočet zastaví a potom
+  naváže tam, kde skončil.
+- Aplikace hlídá volnou paměť, vždy pracuje jen jeden model a podle nastavení čeká na nabíječku.
+- Když model chybí, hovor počká. Do služby se místo toho sám nikdy neodešle.
+- Shrnutí v telefonu je slabší než od Azure: může vynechat úkol nebo zaměnit údaje. Úkol uloží, jen když v hovoru zazněl
+  odpovídající slib. Částky a termíny si ověřte v nahrávce.
+- Soukromý hovor jde v telefonu přepsat i shrnout bez odeslání, i když jinak používáte služby.
+- [CzechSpeech](https://huggingface.co/moravianai/CzechSpeech) od Moravian AI je jen pro nekomerční použití (CC BY-NC 4.0).
 
 ## Vydání nové verze
 

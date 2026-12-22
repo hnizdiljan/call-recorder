@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import cz.hnizdil.callrecorder.AppContainer
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.local.AiCall
 import cz.hnizdil.callrecorder.local.foreground
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,7 @@ interface CallStep {
 
 fun interface StepScheduler {
     /** [restart] zruší případný čekající pokus a začne hned znovu. */
-    fun enqueue(callId: Long, restart: Boolean)
+    suspend fun enqueue(callId: Long, restart: Boolean)
 }
 
 /** Čeká na připojení a výpadky zkouší s prodlužující se prodlevou (celkem asi hodinu). */
@@ -55,7 +56,7 @@ abstract class CallStepWorker(ctx: Context, params: WorkerParameters) : Coroutin
             return Result.failure()
         }
         beforeStep()
-        return when (step.run(callId)) {
+        return when (withContext(AiCall(callId)) { step.run(callId) }) {
             Outcome.DONE -> Result.success()
             Outcome.FAILED -> Result.failure()
             Outcome.RETRY -> if (runAttemptCount + 1 < MAX_ATTEMPTS) {
@@ -102,15 +103,21 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(
     override fun step(container: AppContainer) = container.transcription
 }
 
-/** Přepis v telefonu: bez sítě, na popředí, ať ho systém u dlouhého hovoru nezastaví. Služba podle nastavení. */
-open class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
-    override fun step(container: AppContainer): CallStep = container.transcription
-    /** Že běží jen jeden, hlídá fronta přepisů; čekající úloha by držela telefon vzhůru. */
+/** Práce modelu v telefonu: bez sítě, na popředí, ať ji systém u dlouhého hovoru nezastaví. */
+abstract class LocalCallStepWorker(ctx: Context, params: WorkerParameters, private val notification: Int, private val title: String) :
+    CallStepWorker(ctx, params) {
+    /** Že běží jen jeden, hlídá fronta v telefonu; čekající úloha by držela telefon vzhůru. */
     override val limit: Semaphore? get() = null
 
     override suspend fun beforeStep() {
-        runCatching { setForeground(applicationContext.foreground(7_002, "Přepisuje se hovor v telefonu", processing = true)) }
+        runCatching { setForeground(applicationContext.foreground(notification, title, processing = true)) }
     }
+}
+
+/** Přepis v telefonu. Služba podle nastavení. */
+open class LocalTranscribeWorker(ctx: Context, params: WorkerParameters) :
+    LocalCallStepWorker(ctx, params, 7_002, "Přepisuje se hovor v telefonu") {
+    override fun step(container: AppContainer): CallStep = container.transcription
 }
 
 /** Ruční pokus o přepis v telefonu, i když se jinak přepisuje jinde. */
@@ -120,4 +127,15 @@ class TrialTranscribeWorker(ctx: Context, params: WorkerParameters) : LocalTrans
 
 class SummarizeWorker(ctx: Context, params: WorkerParameters) : CallStepWorker(ctx, params) {
     override fun step(container: AppContainer) = container.summaries
+}
+
+/** Shrnutí v telefonu. Služba podle nastavení. */
+open class LocalSummarizeWorker(ctx: Context, params: WorkerParameters) :
+    LocalCallStepWorker(ctx, params, 7_003, "Shrnuje se hovor v telefonu") {
+    override fun step(container: AppContainer): CallStep = container.summaries
+}
+
+/** Ruční shrnutí v telefonu, i když se jinak shrnuje jinde. */
+class TrialSummarizeWorker(ctx: Context, params: WorkerParameters) : LocalSummarizeWorker(ctx, params) {
+    override fun step(container: AppContainer): CallStep = container.summaries.inPhone
 }

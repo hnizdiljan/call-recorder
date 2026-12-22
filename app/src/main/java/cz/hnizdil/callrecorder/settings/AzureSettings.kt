@@ -21,7 +21,10 @@ import kotlinx.coroutines.flow.map
 /** Kdo přepisuje hovory; [LOCAL] = stažený model přímo v telefonu, [NONE] = jen se nahrávají. */
 enum class TranscriptService { AZURE, GEMINI, LOCAL, NONE }
 
-/** Připojení ke službám, které hovory zpracovávají. Shrnutí dělá vždy Azure. */
+/** Kdo hovory shrnuje; [LOCAL] = stažený model přímo v telefonu, [NONE] = jen přepis. */
+enum class SummaryService { AZURE, LOCAL, NONE }
+
+/** Připojení ke službám, které hovory zpracovávají. */
 data class AzureSettings(
     val endpoint: String = "",
     val key: String = "",
@@ -39,8 +42,13 @@ data class AzureSettings(
     val localModel: String = "",
     /** Přepis v telefonu vytíží procesor na minuty; jen při nabíjení nebere baterii. */
     val inPhoneWhenCharging: Boolean = true,
+    /** Whisper v telefonu pozná jazyk sám; jinak čeká češtinu. */
+    val whisperAutoLanguage: Boolean = false,
+    val summaryService: SummaryService = SummaryService.AZURE,
+    /** Model pro shrnutí v telefonu (id z LocalModels). */
+    val summaryModel: String = "",
 ) {
-    /** Bez Azure to nejde ani s Gemini: shrnuje a přepisuje dlouhé hovory. */
+    /** Bez Azure to nejde ani s Gemini: přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
 
     /** Hovory se mají přepisovat, ať hned, nebo na požádání. */
@@ -48,6 +56,16 @@ data class AzureSettings(
 
     /** Přepis běží v telefonu: nahrávka nikam neodchází. */
     val transcribesLocally: Boolean get() = transcriptService == TranscriptService.LOCAL
+
+    /** Shrnutí vzniká v telefonu: text hovoru nikam neodchází. */
+    val summarizesInPhone: Boolean get() = summaryService == SummaryService.LOCAL
+
+    /** Má shrnutí z čeho vzniknout; [ready] = model je stažený. */
+    fun canSummarize(ready: (String) -> Boolean): Boolean = when (summaryService) {
+        SummaryService.AZURE -> isConfigured
+        SummaryService.LOCAL -> ready(summaryModel)
+        SummaryService.NONE -> false
+    }
 
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
     override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
@@ -104,6 +122,9 @@ class DataStoreAzureSettingsStore(
             prefs[SPLIT_SIDES] = next.splitSides
             prefs[LOCAL_MODEL] = next.localModel
             prefs[IN_PHONE_WHEN_CHARGING] = next.inPhoneWhenCharging
+            prefs[WHISPER_AUTO_LANGUAGE] = next.whisperAutoLanguage
+            prefs[SUMMARY_SERVICE] = next.summaryService.name
+            prefs[SUMMARY_MODEL] = next.summaryModel
             prefs[VOCABULARY] = next.vocabulary.joinToString("\n")
             prefs[USER_NAME] = next.userName
         }
@@ -121,6 +142,9 @@ class DataStoreAzureSettingsStore(
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             localModel = this[LOCAL_MODEL] ?: defaults.localModel,
             inPhoneWhenCharging = this[IN_PHONE_WHEN_CHARGING] ?: defaults.inPhoneWhenCharging,
+            whisperAutoLanguage = this[WHISPER_AUTO_LANGUAGE] ?: defaults.whisperAutoLanguage,
+            summaryService = SummaryService.entries.firstOrNull { it.name == this[SUMMARY_SERVICE] } ?: defaults.summaryService,
+            summaryModel = this[SUMMARY_MODEL] ?: defaults.summaryModel,
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
@@ -157,6 +181,9 @@ class DataStoreAzureSettingsStore(
         val AUTO = booleanPreferencesKey("auto_transcribe")
         val SPLIT_SIDES = booleanPreferencesKey("split_sides")
         val LOCAL_MODEL = stringPreferencesKey("local_model")
+        val WHISPER_AUTO_LANGUAGE = booleanPreferencesKey("whisper_auto_language")
+        val SUMMARY_SERVICE = stringPreferencesKey("summary_service")
+        val SUMMARY_MODEL = stringPreferencesKey("summary_model")
         val IN_PHONE_WHEN_CHARGING = booleanPreferencesKey("in_phone_when_charging")
         val USER_NAME = stringPreferencesKey("user_name")
         val VOCABULARY = stringPreferencesKey("vocabulary")

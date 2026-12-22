@@ -210,7 +210,7 @@ class CallListViewModel(
     /** Nejzávažnější problém; vypnuté nahrávání je vidět na přepínači. */
     val problem: StateFlow<Problem?> =
         combine(missingSetup, azure.settings, backup.settings, backups.observeCounts()) { missing, a, b, counts ->
-            settingsProblems(missing, RecordingSettings(), a, b, counts.failed, localReady = localReady(a.localModel)).firstOrNull()
+            settingsProblems(missing, RecordingSettings(), a, b, counts.failed, localReady = localReady(a.localModel), summaryReady = localReady(a.summaryModel)).firstOrNull()
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

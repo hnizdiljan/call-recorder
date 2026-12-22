@@ -81,6 +81,12 @@ class ModelDownloader(private val store: ModelStore, client: OkHttpClient = OkHt
             val request = Request.Builder().url(f.url).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
             client.newCall(request).execute().use { response ->
                 val resumed = response.code == 206
+                // Uložený začátek server neuznal; příště se stáhne celý soubor.
+                if (response.code == 416) {
+                    part.delete()
+                    return fetch(f, part, progress)
+                }
+                if (resumed && response.header("Content-Range")?.startsWith("bytes $have-") != true) throw IOException("Server poslal jinou část souboru")
                 if (!response.isSuccessful) throw IOException("Server odpověděl ${response.code}")
                 RandomAccessFile(part, "rw").use { out ->
                     // Server, který navázání neumí, pošle soubor znovu od začátku.

@@ -41,6 +41,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.mustNotLeave
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.formatDuration
@@ -58,8 +59,9 @@ enum class Action(val label: String) {
 }
 
 /** Co přesně odejde z telefonu, když uživatel povolí zpracování soukromého hovoru. */
-fun sendingText(action: Action, gemini: Boolean): String = when {
+fun sendingText(action: Action, gemini: Boolean, summaryInAzure: Boolean = true): String = when {
     action == Action.SUMMARIZE_PRIVATE -> "Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure ke shrnutí."
+    !summaryInAzure -> "Nahrávka a jméno kontaktu se pošlou ${if (gemini) "Googlu" else "do Azure"} k přepsání."
     gemini -> "Nahrávka a jméno kontaktu se pošlou Googlu k přepsání, text přepisu se jménem nebo číslem do Azure ke shrnutí."
     else -> "Nahrávka a jméno nebo číslo kontaktu se pošlou do Azure k přepsání a shrnutí."
 } + " Vrátit to nejde."
@@ -68,7 +70,11 @@ fun sendingText(action: Action, gemini: Boolean): String = when {
 fun progress(
     call: CallEntity, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean = true, inPhone: Boolean = false,
     summarizes: Boolean = true, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = inPhone || !call.localOnly,
+    summaryService: SummaryService = SummaryService.AZURE,
 ): Progress? {
+    val summaryInPhone = summaryService == SummaryService.LOCAL
+    // Text soukromého hovoru by odešel do služby, nejdřív se zeptat.
+    val mustAsk = call.mustNotLeave && !summaryInPhone
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
         CallStatus.FINALIZING -> Progress("Nahrávka se připravuje", working = true)
@@ -95,33 +101,42 @@ fun progress(
         call.transcriptStatus == StepStatus.FAILED ->
             Progress("Přepis se nepodařil: ${call.transcriptError.orEmpty()}", failed = true, action = if (mayHear) Action.RETRY_TRANSCRIPT else Action.TRANSCRIBE_PRIVATE)
         call.summaryStatus == StepStatus.QUEUED ->
-            Progress(call.summaryError?.let { "$it, zkusím to znovu" } ?: "Čeká na shrnutí", working = true)
+            Progress(
+                call.summaryError?.let { "$it, zkusím to znovu" }
+                    ?: when {
+                        summaryInPhone && !summarizes -> "Shrne se, až se stáhne model"
+                        summaryInPhone && waitsForCharger -> "Shrne se, až bude telefon nabíjet"
+                        else -> "Čeká na shrnutí"
+                    },
+                working = summarizes || !summaryInPhone, action = if (summarizes || !summaryInPhone) null else Action.SET_UP,
+            )
         call.summaryStatus == StepStatus.RUNNING -> Progress("Shrnuje se", working = true)
-        call.summaryStatus == StepStatus.FAILED && !summarizes -> Progress("Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
-        call.summaryStatus == StepStatus.FAILED ->
-            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
+        call.summaryStatus == StepStatus.FAILED && summaryService != SummaryService.NONE && !summarizes ->
+            Progress(if (summaryInPhone) "Pro shrnutí stáhněte model do telefonu." else "Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
+        call.summaryStatus == StepStatus.FAILED && summarizes ->
+            Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
         hasSummary -> null
-        // Přepis v telefonu jde i bez Azure, shrnutí ne; tlačítko by jen skončilo chybou.
-        hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
+        // Kdo shrnutí nemá odkud vzít, tomu by tlačítko jen skončilo chybou.
+        hasTranscript -> Progress("Hovor zatím nemá shrnutí", action = if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.SUMMARIZE).takeIf { summarizes }
         call.transcriptStatus == StepStatus.DONE -> Progress("V nahrávce nebyla rozpoznaná žádná řeč")
         // Přepis v telefonu hovor nikam neposílá, varování by nedávalo smysl.
         !canTranscribe -> Progress(setUp, action = Action.SET_UP)
         !mayHear -> Progress("Hovor zůstává jen v telefonu", action = Action.TRANSCRIBE_PRIVATE)
-        else -> Progress("Hovor zatím není přepsaný", action = if (summarizes && !call.mustNotLeave) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
+        else -> Progress("Hovor zatím není přepsaný", action = if (summarizes && !mustAsk) Action.TRANSCRIBE else Action.TRANSCRIBE_ONLY)
     }
 }
 
 fun LazyListScope.state(
     call: CallEntity, levels: List<Int>?, hasTranscript: Boolean, hasSummary: Boolean, transcribes: Boolean, inPhone: Boolean, summarizes: Boolean,
     onTranscribe: () -> Unit, onSummarize: () -> Unit, onRetry: (() -> Unit)?, waitsForCharger: Boolean = false, canTranscribe: Boolean = true, mayHear: Boolean = true,
-    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {},
+    onSetUp: () -> Unit = {}, onPrivate: (Action) -> Unit = {}, summaryService: SummaryService = SummaryService.AZURE,
 ) {
     val warnings = listOfNotNull(call.errorMessage, call.qualityWarning(levels))
     items(warnings, key = { "warning-$it" }) { Warning(it, Modifier.padding(horizontal = EDGE, vertical = 8.dp)) }
     if (onRetry != null) item(key = "retry") {
         Button(onRetry, Modifier.padding(horizontal = EDGE)) { Text("Zpracovat nahrávku znovu") }
     }
-    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear) ?: return
+    val now = progress(call, hasTranscript, hasSummary, transcribes, inPhone, summarizes, waitsForCharger, canTranscribe, mayHear, summaryService) ?: return
     item(key = "progress") {
         Column(
             Modifier.padding(horizontal = EDGE, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },

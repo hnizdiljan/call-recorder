@@ -27,6 +27,9 @@ class ModelDownloaderTest {
     private val ranges = mutableListOf<String?>()
     private var supportsRange = true
     private var corrupt = false
+    /** Server vrátí jinou část, než o kterou se žádalo. */
+    private var shift = 0
+    private var rejectsRange = false
 
     private lateinit var store: ModelStore
     private lateinit var model: LocalModel
@@ -38,9 +41,10 @@ class ModelDownloaderTest {
                 val range = request.headers["Range"]
                 ranges += range
                 val body = if (corrupt) bytes.copyOf().also { it[0] = (it[0] + 1).toByte() } else bytes
+                if (range != null && rejectsRange) return MockResponse.Builder().code(416).build()
                 if (range != null && supportsRange) {
                     val from = range.removePrefix("bytes=").removeSuffix("-").toInt()
-                    return MockResponse.Builder().code(206).body(Buffer().write(body.copyOfRange(from, body.size))).build()
+                    return MockResponse.Builder().code(206).setHeader("Content-Range", "bytes ${from + shift}-${body.size - 1}/${body.size}").body(Buffer().write(body.copyOfRange(from, body.size))).build()
                 }
                 return MockResponse.Builder().body(Buffer().write(body)).build()
             }
@@ -67,6 +71,24 @@ class ModelDownloaderTest {
         assertArrayEquals(content["/a"], store.file(model, "encoder.onnx").readBytes())
         assertEquals(model.bytes, seen.last())
         assertEquals(model.bytes, store.downloadedBytes(model))
+    }
+
+    @Test fun `cizi cast souboru se nepripoji`() = runBlocking {
+        val part = File(store.dir(model).apply { mkdirs() }, "encoder.onnx" + ModelStore.PART)
+        part.writeBytes(content.getValue("/a").copyOf(1200))
+        shift = 5
+        assertTrue(runCatching { ModelDownloader(store).download(model) }.exceptionOrNull() is java.io.IOException)
+        assertEquals(1200L, part.length())
+    }
+
+    /** Dřív by stahování po odmítnutém navázání skončilo stejnou chybou pokaždé znovu. */
+    @Test fun `odmitnute navazani zacne od zacatku`() = runBlocking {
+        val part = File(store.dir(model).apply { mkdirs() }, "encoder.onnx" + ModelStore.PART)
+        part.writeBytes(content.getValue("/a").copyOf(1200))
+        rejectsRange = true
+        ModelDownloader(store).download(model)
+        assertTrue(store.isReady(model))
+        assertArrayEquals(content["/a"], store.file(model, "encoder.onnx").readBytes())
     }
 
     @Test fun `prerusene stahovani navaze tam kde skoncilo`() = runBlocking {

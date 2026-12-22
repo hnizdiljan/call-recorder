@@ -1,7 +1,7 @@
 package cz.hnizdil.callrecorder.local
 
 /** Druh modelu: každý potřebuje jiný převod zvuku a jiné skládání textu. */
-enum class ModelFamily { PARAKEET, WHISPER }
+enum class ModelFamily { PARAKEET, WHISPER, WHISPER_CPP, GEMMA }
 
 /** Soubor modelu na Hugging Face, přišpendlený na revizi a ověřený součtem SHA-256. */
 data class ModelFile(val name: String, val url: String, val bytes: Long, val sha256: String)
@@ -16,6 +16,10 @@ data class LocalModel(
     val ramBytes: Long,
     val license: String,
     val files: List<ModelFile>,
+    /** Místo pro pracovní soubory, které vzniknou při prvním použití. */
+    val cacheBytes: Long = 0,
+    /** false = umí jen česky. */
+    val multilingual: Boolean = true,
 ) {
     val bytes: Long get() = files.sumOf { it.bytes }
 
@@ -31,9 +35,10 @@ private fun file(repo: String, revision: String, path: String, name: String, byt
 
 private const val PARAKEET_VOCAB = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
 
-/** Modely, které jde stáhnout. Pořadí podle přesnosti na skutečných českých hovorech. */
+/** Modely, které jde stáhnout. */
 object LocalModels {
-    val all: List<LocalModel> = listOf(
+    /** Pro přepis; první čtyři podle přesnosti na skutečných českých hovorech, zbylé na nich zatím nikdo neporovnal. */
+    val transcripts: List<LocalModel> = listOf(
         parakeet(
             "parakeet-ultra", "Parakeet Ultra", "Nejpřesnější a rychlý.",
             "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx", "1024c48eabd5238be40858ec784ddd2c67ab0a5a", "int8/",
@@ -67,9 +72,51 @@ object LocalModels {
             636_386_400, "e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642",
             23_543_873, "d72f8bc415771d70a03ce0bc5cb4d585ea1affb38d6c8177b44552915e5863b6", vocabPath = "vocab.txt",
         ),
+        whisperCpp(
+            "czechspeech", "CzechSpeech", "Whisper doučený na češtině, jiné jazyky neumí. Jen pro nekomerční použití.", "CC BY-NC 4.0",
+            "moravianai/CzechSpeech", "9c66ba0281546f9d8089e2620eb10735add19f7f", "ggml-czechspeech-q4_0.bin",
+            473_992_235, "04ead6662325354947015bba8604c0e3fbfb9fee598bca1d98340834cb8330a3", multilingual = false,
+        ),
+        whisperCpp(
+            "whisper-turbo-q5", "Whisper large-v3-turbo Q5", "Poloviční velikost, umí i jiné jazyky než češtinu.", "MIT",
+            "ggerganov/whisper.cpp", "5359861c739e955e79d9a303bcbc70fb988958b1", "ggml-large-v3-turbo-q5_0.bin",
+            574_041_195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        ),
     )
 
+    /** Pro shrnutí a úkoly. */
+    val summaries: List<LocalModel> = listOf(
+        gemma(
+            "gemma-4-e2b", "Gemma 4 E2B", "Rychlejší a nenáročná na paměť.", ramBytes = 1_800_000_000, cacheBytes = 790_000_000,
+            "litert-community/gemma-4-E2B-it-litert-lm", "c6a1202a829ddd234650c1adaebfa7215c935c8b", "gemma-4-E2B-it.litertlm",
+            2_481_831_936, "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
+        ),
+        gemma(
+            "gemma-4-e4b", "Gemma 4 E4B", "Větší model, píše lépe, ale pomaleji.", ramBytes = 3_100_000_000, cacheBytes = 2_210_000_000,
+            "litert-community/gemma-4-E4B-it-litert-lm", "b36a48015f01c40eb6f973fc4dd3b7e67d1f734e", "gemma-4-E4B-it.litertlm",
+            3_486_040_064, "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
+        ),
+    )
+
+    val all: List<LocalModel> = transcripts + summaries
+
     fun byId(id: String): LocalModel? = all.firstOrNull { it.id == id }
+
+    private fun whisperCpp(
+        id: String, name: String, note: String, license: String, repo: String, revision: String, path: String,
+        bytes: Long, sha: String, multilingual: Boolean = true,
+    ) = LocalModel(
+        id, name, ModelFamily.WHISPER_CPP, note, ramBytes = GB, license = license,
+        files = listOf(file(repo, revision, path, "model.bin", bytes, sha)), multilingual = multilingual,
+    )
+
+    private fun gemma(
+        id: String, name: String, note: String, ramBytes: Long, cacheBytes: Long, repo: String, revision: String, path: String,
+        bytes: Long, sha: String,
+    ) = LocalModel(
+        id, name, ModelFamily.GEMMA, note, ramBytes, license = "Apache 2.0",
+        files = listOf(file(repo, revision, path, "model.litertlm", bytes, sha)), cacheBytes = cacheBytes,
+    )
 
     private fun parakeet(
         id: String, name: String, note: String, repo: String, revision: String, dir: String,

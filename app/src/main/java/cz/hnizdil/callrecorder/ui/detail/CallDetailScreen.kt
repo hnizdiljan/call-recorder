@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +59,7 @@ import cz.hnizdil.callrecorder.recording.AppCalls
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Conversation
@@ -101,6 +102,8 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     val inPhone by viewModel.inPhone.collectAsStateWithLifecycle()
     val waitsForCharger by viewModel.waitsForCharger.collectAsStateWithLifecycle()
     val summarizes by viewModel.summarizes.collectAsStateWithLifecycle()
+    val summaryService by viewModel.summaryService.collectAsStateWithLifecycle()
+    val canSummarizeInPhone by viewModel.canSummarizeInPhone.collectAsStateWithLifecycle()
     val serviceReady by viewModel.canTranscribe.collectAsStateWithLifecycle()
     val mayHear by viewModel.mayHear.collectAsStateWithLifecycle()
     val gemini by viewModel.gemini.collectAsStateWithLifecycle()
@@ -199,6 +202,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     var confirmDelete by remember { mutableStateOf(false) }
     /** Nový přepis nahradí ten současný; true = v telefonu (pokus). */
     var confirmReplace by remember { mutableStateOf<Boolean?>(null) }
+    val asksToSummarize = call.mustNotLeave && summaryService != SummaryService.LOCAL
     var confirmSending by remember { mutableStateOf<Action?>(null) }
     var showInfo by remember { mutableStateOf(false) }
     val canTranscribe = call.status == CallStatus.RECORDED && file != null
@@ -227,9 +231,10 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                         })
                     }
                     if (phrases.isNotEmpty() && !transcribing) {
-                        if (transcribes && summarizes && summary != null) DropdownMenuItem({ Text(if (call.mustNotLeave) Action.SUMMARIZE_PRIVATE.label else "Shrnout znovu") }, action {
-                            if (call.mustNotLeave) confirmSending = Action.SUMMARIZE_PRIVATE else viewModel.summarize()
+                        if (transcribes && summarizes && summary != null) DropdownMenuItem({ Text(if (asksToSummarize) Action.SUMMARIZE_PRIVATE.label else "Shrnout znovu") }, action {
+                            if (asksToSummarize) confirmSending = Action.SUMMARIZE_PRIVATE else viewModel.summarize()
                         })
+                        if (transcribes && canSummarizeInPhone) DropdownMenuItem({ Text("Shrnout v telefonu") }, action { viewModel.summarizeInPhone() })
                         if (!call.onlyMyVoice && speakersKnown(phrases, call.micMode)) DropdownMenuItem({ Text("Prohodit mluvčí") }, action { viewModel.swapSpeakers() })
                     }
                     if (file != null && original != null) {
@@ -280,6 +285,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
                 onRetry = if (call.status == CallStatus.FAILED && call.wavPath != null && file != null) viewModel::retry else null,
                 waitsForCharger = waitsForCharger,
                 canTranscribe = serviceReady,
+                summaryService = summaryService,
                 mayHear = mayHear,
             )
             inPhone(
@@ -347,7 +353,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
             title = { Text("Poslat soukromý hovor?") },
             text = {
                 val replaces = if (action == Action.TRANSCRIBE_PRIVATE && phrases.isNotEmpty()) " Nový přepis nahradí ten současný." else ""
-                Text(sendingText(action, gemini) + replaces, Modifier.verticalScroll(rememberScrollState()))
+                Text(sendingText(action, gemini, summaryService == SummaryService.AZURE) + replaces, Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 TextButton({

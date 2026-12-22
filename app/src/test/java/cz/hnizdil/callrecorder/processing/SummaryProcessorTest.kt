@@ -13,6 +13,7 @@ import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -68,7 +69,88 @@ class SummaryProcessorTest {
         notifier = notifier,
         backUp = { backedUp += it },
         zone = { ZoneId.of("Europe/Prague") },
+        local = { request, _ -> sentLocally = request; answer() },
+        localReady = { it == "gemma" && modelReady },
+        localScheduler = { id, _ -> queuedLocally += id },
+        chargingScheduler = { id, _ -> queuedForCharger += id },
+        trialScheduler = { id, _ -> trials += id },
+        isTrial = { it in trials },
     )
+    private var sentLocally: SummaryRequest? = null
+    private var modelReady = true
+    private val queuedLocally = mutableListOf<Long>()
+    private val queuedForCharger = mutableListOf<Long>()
+    private val trials = mutableListOf<Long>()
+
+    private suspend fun summarizeInPhone(charging: Boolean = false) =
+        azure.update { it.copy(summaryService = SummaryService.LOCAL, summaryModel = "gemma", inPhoneWhenCharging = charging) }
+
+    /** Soukromý hovor shrnutý v telefonu nikam neodešel a souhlas s odesláním tím nevznikl. */
+    @Test
+    fun privateCallIsSummarizedInPhoneWithoutConsent() = runTest {
+        summarizeInPhone()
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.request(id)
+        assertEquals(listOf(id), queuedLocally)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertEquals(StepStatus.DONE, call(id).summaryStatus)
+        assertFalse(call(id).sendApproved)
+    }
+
+    @Test
+    fun oneCallCanBeSummarizedInPhoneWhileAzureIsChosen() = runTest {
+        azure.update { it.copy(summaryModel = "gemma") }
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.requestInPhone(id)
+        assertEquals(listOf(id), trials)
+        assertEquals(Outcome.DONE, processor.inPhone.run(id))
+        assertNull(sent)
+        assertEquals("Petr Malý", sentLocally!!.otherParty)
+        assertFalse(call(id).sendApproved)
+    }
+
+    /** Chybějící model nesmí text potichu poslat do Azure ani hovor označit za nepovedený. */
+    @Test
+    fun callWaitsForSummaryModel() = runTest {
+        summarizeInPhone()
+        modelReady = false
+        val id = insertCall()
+        processor.request(id)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertNull(sentLocally)
+        assertEquals(StepStatus.QUEUED, call(id).summaryStatus)
+        queuedLocally.clear()
+        modelReady = true
+        processor.reroute()
+        assertEquals(listOf(id), queuedLocally)
+    }
+
+    @Test
+    fun changedServiceMovesWaitingCallsButNotManualOnes() = runTest {
+        summarizeInPhone(charging = true)
+        val id = insertCall()
+        val manual = insertCall()
+        processor.request(id)
+        assertEquals(listOf(id), queuedForCharger)
+        processor.requestInPhone(manual)
+        azure.update { it.copy(summaryService = SummaryService.AZURE) }
+        enqueued.clear()
+        processor.reroute()
+        assertEquals(listOf(id to true), enqueued)
+    }
+
+    @Test
+    fun turnedOffSummariesClearTheQueue() = runTest {
+        val id = insertCall()
+        azure.update { it.copy(summaryService = SummaryService.NONE) }
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+    }
 
     @After fun close() = db.close()
 

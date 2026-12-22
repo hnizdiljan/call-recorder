@@ -17,6 +17,7 @@ import cz.hnizdil.callrecorder.local.LocalRun
 import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AzureSettings
+import cz.hnizdil.callrecorder.settings.SummaryService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,7 +61,8 @@ class CallDetailViewModel(
     private val clearNotifications: (Long) -> Unit,
     private val settings: Flow<AzureSettings> = flowOf(AzureSettings()),
     private val requestInPhone: suspend (Long) -> Unit = {},
-    localReady: (model: String) -> Boolean = { false },
+    private val requestSummaryInPhone: suspend (Long) -> Unit = {},
+    private val localReady: (model: String) -> Boolean = { false },
     /** Průběh přepisu v telefonu, i když se zrovna týká jiného hovoru. */
     runs: StateFlow<LocalRun?> = MutableStateFlow(null),
 ) : ViewModel() {
@@ -68,16 +70,23 @@ class CallDetailViewModel(
     val transcribes: StateFlow<Boolean> = settings.map { it.transcribes }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
-    /** Shrnutí připraví jen připojený Azure. */
-    val summarizes: StateFlow<Boolean> = settings.map { it.isConfigured }
+    /** Zvolená služba nebo model shrnutí připravit umí. */
+    val summarizes: StateFlow<Boolean> = settings.map { it.canSummarize(localReady) }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    val summaryService: StateFlow<SummaryService> = settings.map { it.summaryService }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SummaryService.AZURE)
+
+    /** Shrnuje se jinde, ale stažený model by to zvládl i v telefonu. */
+    val canSummarizeInPhone: StateFlow<Boolean> = settings.map { !it.summarizesInPhone && localReady(it.summaryModel) }.flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Přepisuje se v telefonu, nahrávka ho neopouští. */
     val inPhone: StateFlow<Boolean> = settings.map { it.transcribesLocally }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    /** Přepis v telefonu čeká na nabíječku. */
-    val waitsForCharger: StateFlow<Boolean> = settings.map { it.transcribesLocally && it.inPhoneWhenCharging }
+    /** Práce v telefonu čeká na nabíječku. */
+    val waitsForCharger: StateFlow<Boolean> = settings.map { it.inPhoneWhenCharging }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Zvolená služba přepsat umí; bez připojení nebo modelu by přepis jen skončil chybou. */
@@ -150,14 +159,17 @@ class CallDetailViewModel(
 
     fun transcribeInPhone() { viewModelScope.launch { requestInPhone(callId) } }
 
+    fun summarizeInPhone() { viewModelScope.launch { requestSummaryInPhone(callId) } }
+
     fun summarize(approve: Boolean = false) { viewModelScope.launch { requestSummary(callId, approve) } }
 
     fun setTaskDone(taskId: Long, done: Boolean) = viewModelScope.launch { summaries.setTaskDone(taskId, done) }
 
     /** Když rozlišení mluvčích dopadlo obráceně; shrnutí se musí přepočítat. Soukromý hovor se kvůli tomu neposílá. */
     fun swapSpeakers() = viewModelScope.launch {
-        // Bez Azure by hotové shrnutí jen nahradila chyba.
-        val summarize = dao.getById(callId)?.mustNotLeave != true && settings.first().isConfigured
+        // Bez služby nebo modelu by hotové shrnutí jen nahradila chyba.
+        val now = settings.first()
+        val summarize = withContext(Dispatchers.IO) { now.canSummarize(localReady) } && (now.summarizesInPhone || dao.getById(callId)?.mustNotLeave != true)
         transcripts.swapSpeakers(callId, summarize)
         if (summarize) requestSummary(callId, false)
     }

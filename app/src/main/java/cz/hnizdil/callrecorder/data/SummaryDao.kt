@@ -111,15 +111,15 @@ interface SummaryDao {
     @Query("SELECT summaries.callId FROM summaries JOIN summaries_fts ON summaries.callId = summaries_fts.rowid WHERE summaries_fts MATCH :query")
     suspend fun searchCalls(query: String): List<Long>
 
-    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí; [inPhone] viz [TranscriptDao.findMissing], [summarizes] = je kdo shrne. */
+    /** Kolik hovorů by zařadilo doplnění chybějících přepisů a shrnutí; [inPhone] viz [TranscriptDao.findMissing], [summarizes] = je kdo shrne, [summarizesInPhone] = smí i hovory, které telefon nesmí opustit. */
     @Query(
         "SELECT COUNT(*) FROM calls WHERE " +
             "((:inPhone OR NOT localOnly) AND transcriptStatus IN ('NONE', 'FAILED') AND status = 'RECORDED' " +
             "AND audioPath IS NOT NULL AND NOT silentWarning) OR " +
-            "(:summarizes AND NOT localOnly AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+            "(:summarizes AND (:summarizesInPhone OR NOT localOnly) AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
             "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id))",
     )
-    fun observeMissingCount(inPhone: Boolean = false, summarizes: Boolean = true): Flow<Int>
+    fun observeMissingCount(inPhone: Boolean = false, summarizes: Boolean = true, summarizesInPhone: Boolean = false): Flow<Int>
 
     @Query("UPDATE tasks SET done = :done WHERE id = :taskId")
     suspend fun markTask(taskId: Long, done: Boolean)
@@ -146,10 +146,10 @@ interface SummaryDao {
     suspend fun findCallIds(vararg status: StepStatus): List<Long>
 
     @Query(
-        "SELECT id FROM calls WHERE NOT localOnly AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
+        "SELECT id FROM calls WHERE (:inPhone OR NOT localOnly) AND summaryStatus IN ('NONE', 'FAILED') AND transcriptStatus = 'DONE' " +
             "AND EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) ORDER BY startedAt DESC",
     )
-    suspend fun findMissing(): List<Long>
+    suspend fun findMissing(inPhone: Boolean = false): List<Long>
 
     @Query("SELECT EXISTS (SELECT 1 FROM summaries WHERE callId = :callId)")
     suspend fun hasSummary(callId: Long): Boolean
