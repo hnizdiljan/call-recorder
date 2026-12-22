@@ -159,7 +159,7 @@ fun OpenAiPage(store: AzureSettingsStore, check: suspend (AzureSettings) -> Stri
     val wasRejected = remember { saved.rejectedKey == Account.OPENAI }
     var removing by remember { mutableStateOf(false) }
     FormPage("OpenAI", onBack) {
-        Explanation("Model GPT-6 Luna připraví z přepisu shrnutí a úkoly. Dostane text hovoru, jeho čas a směr, vaše jméno, slovník a splněné úkoly. Nahrávku ani jméno a číslo z kontaktů aplikace neposílá.")
+        Explanation("Model GPT-6 Luna připraví z přepisu shrnutí a úkoly. Dostane text hovoru, jeho čas a směr, vaše jméno a slovník. Nahrávku ani jméno a číslo z kontaktů aplikace neposílá.")
         Explanation("OpenAI může text až 30 dní uchovat kvůli kontrole zneužití. Aplikace ho žádá, ať ho jinak neukládá.")
         Explanation("Klíč vytvoříte na platform.openai.com/api-keys. Shrnutí i ověření klíče se účtují vašemu účtu.")
         KeyField(key, { key = it }, saved.openAiKey.isNotEmpty())

@@ -36,6 +36,16 @@ class DirectWatchTest {
     }
 
     @Test
+    fun startsAloneOnlyWhenNobodyElseDoes() {
+        assertTrue(off.copy(startsAlone = true).canStartAlone)
+        assertTrue(off.copy(startsAlone = true, helper = DirectState.Failed("Wi-Fi", needsWifi = true)).canStartAlone)
+        assertFalse("už se spouští", off.copy(startsAlone = true, starting = true).canStartAlone)
+        assertFalse("pokusy došly", off.copy(startsAlone = true, helper = DirectState.Failed("nejde")).canStartAlone)
+        assertFalse("uživatel to nechce", off.canStartAlone)
+        assertFalse(ready.copy(startsAlone = true).canStartAlone)
+    }
+
+    @Test
     fun staysAliveDuringFirstPairing() {
         val first = off.copy(isSetUp = false)
         assertEquals(DirectWatch.OFF, first.watch)

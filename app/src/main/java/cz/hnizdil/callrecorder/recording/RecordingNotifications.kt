@@ -113,7 +113,7 @@ class RecordingNotifications(
 
     fun showAccessibilityOff() = manager.notify(
         ID_ACCESSIBILITY,
-        alert("Služba usnadnění je vypnutá", "Nahrávají se jen běžné hovory přímým záznamem. Hovory z aplikací a záloha mikrofonem čekají, až ji znovu zapnete.", openPage(SettingsPage.PHONE)),
+        alert("Služba usnadnění je vypnutá", "Hovory z aplikací se bez ní nenahrávají a mikrofon není v záloze. Klepněte a zapněte ji znovu.", openPage(SettingsPage.PHONE)),
     )
 
     fun clearAccessibilityOff() = manager.cancel(ID_ACCESSIBILITY)

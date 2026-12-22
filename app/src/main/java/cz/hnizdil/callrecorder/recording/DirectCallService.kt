@@ -127,7 +127,9 @@ class DirectCallService : Service() {
         }
         scope.launch {
             container.callMonitor.listen(states, controller::recoverOrphans) { state ->
-                controller.onCallState(state)
+                // Bez pomocníka by po každém hovoru zůstal jen řádek s chybou; na nenahrávání už upozorňuje aplikace.
+                val skip = state == CallSessionController.STATE_OFFHOOK && controller.currentCallId == null && watch.value != DirectWatch.READY
+                if (!skip) controller.onCallState(state)
                 // Pomocník mohl skončit během hovoru; další by se bez něj nenahrál.
                 if (state == CallSessionController.STATE_IDLE) scope.launch { runCatching { container.direct.refresh() } }
             }
@@ -168,6 +170,7 @@ class DirectCallService : Service() {
         /** Za tu dobu se pomocník na domácí Wi-Fi stihne po restartu spustit sám. */
         private const val ALONE_MS = 60_000L
         private const val STOP_MS = 5_000L
+        private const val HANDOVER_MS = 1_000L
 
         private val mutableRunning = MutableStateFlow(false)
         /** Služba běží, zná stav telefonu a pomocník je připravený: další hovor se nahraje. */
@@ -214,8 +217,10 @@ class DirectCallService : Service() {
                     } else {
                         watch.value = next
                         if (instance == null && !start(app)) return@collectLatest c.notifications.showDirectUnavailable()
+                        // Službu, která ještě neukázala upozornění, nesmí nic zastavit, Android by aplikaci ukončil.
+                        withContext(NonCancellable) { withTimeoutOrNull(STOP_MS) { while (instance == null) delay(50) } }
                         // V [appScope]: změny stavu, které spouštění samo dělá, by ho jinak zrušily.
-                        if (next == DirectWatch.WAITING && now.helper == DirectState.Off) c.appScope.launch(Dispatchers.IO) { runCatching { c.direct.startAlone() } }
+                        if (now.canStartAlone) c.appScope.launch(Dispatchers.IO) { runCatching { c.direct.startAlone() } }
                     }
                     if (!now.recordsNothing) {
                         if (next == DirectWatch.READY || next == DirectWatch.OFF) {
@@ -246,6 +251,12 @@ class DirectCallService : Service() {
             } else if (seen.delete() && app.container.direct.isSetUp) {
                 app.container.notifications.clearDirect()
                 app.container.notifications.showAccessibilityOff()
+                // Pokusy o spuštění skončily spolu se službou; po neúspěchu by je jinak nikdo neobnovil.
+                val failed = app.container.direct.state.value as? DirectState.Failed
+                if (failed != null && !failed.hopeless) app.container.appScope.launch(Dispatchers.IO) {
+                    delay(HANDOVER_MS)
+                    runCatching { app.container.direct.startAlone() }
+                }
             }
         }
 

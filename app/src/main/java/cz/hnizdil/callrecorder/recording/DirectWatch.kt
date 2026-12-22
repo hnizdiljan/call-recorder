@@ -43,6 +43,10 @@ data class DirectConditions(
             else -> DirectWatch.OFF
         }
 
+    /** Pomocníka má kdo spustit, ale nikdo to teď nezkouší. */
+    val canStartAlone: Boolean
+        get() = wanted && startsAlone && !starting && (helper == DirectState.Off || (helper as? DirectState.Failed)?.needsWifi == true)
+
     /** Hovory se nahrávat mají, ale nemá je kdo nahrát. */
     val recordsNothing: Boolean get() = wanted && stopped
 }

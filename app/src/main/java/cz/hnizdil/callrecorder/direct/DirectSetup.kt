@@ -423,7 +423,7 @@ class DirectSetup(
         val needsPairing = e is WrongPairingCode || e is NotPaired
         val needsWifi = e is NoWifi
         // Nové spuštění se nepovedlo, dřívější pomocník ale může běžet dál.
-        mutableState.value = if (!alone && answersNow()) DirectState.Running
+        mutableState.value = if (answersNow()) DirectState.Running
         else DirectState.Failed(message, needsPairing, needsPairing || e is NeedsUsbDebugging, needsWifi)
         if (!alone) notifier.showDirectResult(false, message, offerWifi = needsWifi)
     }
