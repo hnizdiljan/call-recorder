@@ -15,6 +15,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+# Profil PowerShellu může zapnout UTF-8 se značkou BOM; ta by se připsala před klíč i heslo a podpis by selhal.
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
 $key = Join-Path $Folder 'call-recorder-release.jks'
 $lineage = Join-Path $Folder 'call-recorder-release.lineage'
 # Nový klíč by znemožnil aktualizace, proto se stávající nikdy nepřepisuje.
