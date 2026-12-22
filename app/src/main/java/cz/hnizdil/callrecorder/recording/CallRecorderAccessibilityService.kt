@@ -3,7 +3,6 @@ package cz.hnizdil.callrecorder.recording
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.Notification
-import android.app.Person
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,6 +33,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,6 +45,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 class CallRecorderAccessibilityService : AccessibilityService(), DialerClickAction {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + logErrors)
     private val callStates = Channel<Int>(Channel.UNLIMITED)
+    /** Stav telefonu a hovory, které telefon nezná (jen hlavní vlákno, aby se žádná změna neztratila). */
+    private val switch = CallSwitch()
+    private var phoneState = CallSessionController.STATE_IDLE
+    private var appCall = false
     private val windowEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val car by lazy { CarConnection(this) }
     private lateinit var controller: CallSessionController
@@ -111,7 +115,27 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         setWindowEventsEnabled(false)
         instance = this
         DirectCallService.recheck(application as CallRecorderApp)
-        scope.launch { container.callMonitor.listen(callStates, controller::recoverOrphans, controller::onCallState) }
+        scope.launch {
+            container.callMonitor.listen(callStates, controller::recoverOrphans) { state ->
+                controller.onCallState(state)
+                // Upozornění mohlo přijít dávno před začátkem hovoru.
+                if (state == CallSessionController.STATE_OFFHOOK) container.appCalls.calls.value.values.forEach { controller.onAppCall(it) }
+            }
+        }
+        scope.launch {
+            var before = emptyMap<String, AppCall>()
+            container.appCalls.calls.collect { now ->
+                now.filter { (key, call) -> before[key] != call }.values.forEach { call -> runCatching { controller.onAppCall(call) } }
+                before = now
+            }
+        }
+        scope.launch(Dispatchers.Main) {
+            val audio = getSystemService(AudioManager::class.java)
+            appCallRuns(container.appCalls.calls.map { it.isNotEmpty() }, audio.communicating(), audio.callMicrophone()).collect {
+                appCall = it
+                sendCallStates()
+            }
+        }
         scope.launch {
             // Služba se připojuje i po restartu telefonu, který přímý záznam ukončí.
             runCatching { container.direct.recover() }
@@ -157,12 +181,15 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return
         val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
             override fun onCallStateChanged(state: Int) {
-                callStates.trySend(state)
+                phoneState = state
+                sendCallStates()
             }
         }
         getSystemService(TelephonyManager::class.java).registerTelephonyCallback(mainExecutor, cb)
         callback = cb
     }
+
+    private fun sendCallStates() = switch.next(phoneState, appCall).forEach { callStates.trySend(it) }
 
     /** Číslo jinudy než tímto (zastaralým) rozhlasem běžná aplikace během hovoru nezjistí. */
     @Suppress("DEPRECATION")
@@ -210,14 +237,9 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
         }
         // Upozornění chodí jen od aplikací pro volání (accessibility_service_config.xml); z hovoru se vezme
         // aplikace a jméno, vše ostatní (třeba zprávy) se hned zahodí.
+        if ((application as CallRecorderApp).container.appCalls.connected) return
         val notification = event.parcelableData as? Notification ?: return
-        val call = AppCalls.from(
-            event.packageName?.toString() ?: return,
-            isCall = notification.category == Notification.CATEGORY_CALL || notification.extras.containsKey(Notification.EXTRA_CALL_TYPE),
-            person = notification.extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)?.name,
-            title = notification.extras.getCharSequence(Notification.EXTRA_TITLE),
-            ongoing = notification.extras.getInt(Notification.EXTRA_CALL_TYPE) == Notification.CallStyle.CALL_TYPE_ONGOING,
-        ) ?: return
+        val call = notification.appCall(event.packageName?.toString() ?: return) ?: return
         scope.launch { runCatching { controller.onAppCall(call) } }
     }
 

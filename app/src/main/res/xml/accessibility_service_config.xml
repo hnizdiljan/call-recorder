@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Okna telefonu služba sleduje jen během hovoru (úspornost), zapíná je v kódu. Upozornění chodí vždy, ale jen
-     od aplikací pro volání (seznam drží AppCalls.KNOWN): z upozornění „probíhající hovor“ se pozná, odkud hovor je. -->
+     od aplikací pro volání (seznam drží AppCalls.KNOWN): z upozornění „probíhající hovor“ se pozná, odkud hovor je.
+     Rozesílá je systém, ne aplikace samy; bez „android“ v seznamu by je službě vůbec neposlal. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeNotificationStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
@@ -8,4 +9,4 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_description"
     android:notificationTimeout="200"
-    android:packageNames="com.google.android.dialer,com.microsoft.teams,com.facebook.orca,com.whatsapp,com.whatsapp.w4b,org.telegram.messenger,org.telegram.messenger.web,org.thoughtcrime.securesms,com.google.android.apps.tachyon,us.zoom.videomeetings,com.skype.raider,com.viber.voip,com.discord,com.Slack,com.instagram.android,ch.threema.app" />
+    android:packageNames="android,com.google.android.dialer,com.microsoft.teams,com.facebook.orca,com.whatsapp,com.whatsapp.w4b,org.telegram.messenger,org.telegram.messenger.web,org.thoughtcrime.securesms,com.google.android.apps.tachyon,us.zoom.videomeetings,com.skype.raider,com.viber.voip,com.discord,com.Slack,com.instagram.android,ch.threema.app" />

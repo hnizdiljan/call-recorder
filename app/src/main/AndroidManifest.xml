@@ -87,6 +87,20 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Jména a hovory z aplikací pro volání; zapíná ho uživatel v nastavení telefonu. Zprávy se neposílají. -->
+        <service
+            android:name=".recording.CallNotificationListener"
+            android:exported="true"
+            android:label="@string/notification_access_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="ongoing|alerting|silent" />
+        </service>
+
         <receiver
             android:name=".recording.DiscardReceiver"
             android:exported="false" />

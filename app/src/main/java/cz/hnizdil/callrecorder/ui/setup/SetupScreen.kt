@@ -1,6 +1,7 @@
 package cz.hnizdil.callrecorder.ui.setup
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -29,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.recording.CallNotificationListener
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.recording.DirectCallService
 import cz.hnizdil.callrecorder.ui.components.AppIcons
@@ -47,6 +49,7 @@ private val SetupItem.title: String
         SetupItem.NOTIFICATIONS -> "Upozornění"
         SetupItem.ACCESSIBILITY -> "Služba usnadnění"
         SetupItem.BATTERY -> "Baterie bez omezení"
+        SetupItem.APP_CALLS -> "Přístup k upozorněním"
     }
 
 /** K čemu aplikace povolení potřebuje. */
@@ -59,6 +62,7 @@ private val SetupItem.reason: String
         SetupItem.NOTIFICATIONS -> "Řekne vám o hotovém shrnutí i o problému."
         SetupItem.ACCESSIBILITY -> "Bez ní Android nedovolí nahrávat hovor mikrofonem."
         SetupItem.BATTERY -> "Android pak aplikaci neuspí a hovor neunikne."
+        SetupItem.APP_CALLS -> "U hovorů z WhatsAppu, Teams a dalších aplikací doplní jméno. Bez něj se nenahrají hovory z Telegramu. Čte jen upozornění na hovory."
     }
 
 /** Co je v telefonu potřeba povolit; nejdřív to, co chybí. */
@@ -116,7 +120,16 @@ fun SetupScreen(onBack: () -> Unit) {
                 Row(item, done = false) {
                     Button({
                         val permission = item.permission
-                        if (permission != null) permissions.launch(arrayOf(permission)) else open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
+                        when {
+                            permission != null -> permissions.launch(arrayOf(permission))
+                            item == SetupItem.APP_CALLS -> open(
+                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                                    ComponentName(context, CallNotificationListener::class.java).flattenToString(),
+                                ),
+                            )
+                            else -> open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
+                        }
                     }) { Text("Povolit") }
                 }
             }

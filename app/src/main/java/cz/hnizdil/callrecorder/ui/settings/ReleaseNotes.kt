@@ -27,6 +27,7 @@ val RELEASES = listOf(
             "Hovor bez přepisu ukáže svůj průběh. Klepnutím si ho pustíte od kteréhokoli místa.",
             "Přepis po stranách se střídá jako skutečný rozhovor, už nejsou za sebou dlouhé bloky každé strany. Starší hovor opravíte v menu hovoru, Přepsat znovu.",
             "U hovorů z Teams, Messengeru, WhatsAppu a dalších aplikací je vidět ikona aplikace a místo „Skryté číslo“ jméno volajícího nebo název schůzky.",
+            "Jména u hovorů z aplikací teď fungují spolehlivě a nahrají se i hovory z Telegramu. V Nastavení, Oprávnění telefonu k tomu povolte Přístup k upozorněním.",
             "Přímý záznam nahraje běžné hovory i s vypnutou službou usnadnění, třeba když ji nedovolí Pokročilá ochrana.",
             "Přímý záznam běží i na telefonech Samsung. Zprovozní ho průvodce po krocích a kód se opisuje na číselnici přímo nad nastavením. Po přepnutí USB (Android Auto přes kabel) se spustí znovu sám.",
             "Přepis v telefonu pozná, kdo co řekl, i ze společné nahrávky a hlídá volnou paměť telefonu.",

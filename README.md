@@ -16,7 +16,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 ## Co umí
 
 - Nahraje každý hovor sama, bez klepnutí a bez rootu. Nepřijaté hovory neukládá.
-- Nahraje i hovory z aplikací jako Teams, Messenger nebo WhatsApp. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Jiná upozornění nečte.
+- Nahraje i hovory z aplikací jako Teams, Messenger, WhatsApp nebo Telegram. Pozná je podle jejich upozornění na hovor: ukáže ikonu aplikace a jméno volajícího nebo název schůzky. Spolehlivě to funguje s povoleným přístupem k upozorněním (Nastavení, Oprávnění telefonu); Telegram hovor telefonu nehlásí, takže se bez něj nenahraje vůbec. Upozornění, která nejsou o hovoru, aplikace hned zahodí.
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
 - Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet, Whisper, CzechSpeech a další, 0,5–1,1 GB). Je méně přesný než Azure. Na zkoušku jde v telefonu přepsat i jednotlivý hovor, když jinak přepisuje jiná služba.
 - Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.

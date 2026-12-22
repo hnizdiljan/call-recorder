@@ -54,6 +54,13 @@ class SetupChecklistTest {
         assertEquals(listOf(SetupItem.MICROPHONE), SetupStatus(granted).missing)
     }
 
+    /** Komu telefonuje jen přes operátora, toho přístup k upozorněním nemá obtěžovat. */
+    @Test fun notificationAccessOnlyWithCallApps() {
+        val granted = SetupItem.entries.toSet() - SetupItem.APP_CALLS
+        assertEquals(listOf(SetupItem.APP_CALLS), SetupStatus(granted).missing)
+        assertTrue(SetupStatus(granted, callApps = false).isComplete)
+    }
+
     @Test fun completeWhenAllDone() =
         assertTrue(SetupStatus(SetupItem.entries.toSet()).isComplete)
 }

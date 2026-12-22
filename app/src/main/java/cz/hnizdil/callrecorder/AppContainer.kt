@@ -63,6 +63,7 @@ import cz.hnizdil.callrecorder.processing.TrialTranscribeWorker
 import cz.hnizdil.callrecorder.processing.driveScheduler
 import cz.hnizdil.callrecorder.recording.AacEncoder
 import cz.hnizdil.callrecorder.recording.AndroidCallInfoProvider
+import cz.hnizdil.callrecorder.recording.AppCallNotifications
 import cz.hnizdil.callrecorder.recording.CallMonitor
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 import cz.hnizdil.callrecorder.recording.ChannelLevels
@@ -230,6 +231,7 @@ class AppContainer(val context: Context) {
         )
     }
     val callMonitor = CallMonitor()
+    val appCalls = AppCallNotifications()
     val directAudio by lazy { directCapture() }
     fun directCapture(onCut: () -> Unit = {}) = DirectCapture(onCut = onCut, endpoint = directStore::load)
 

@@ -1,19 +1,32 @@
 package cz.hnizdil.callrecorder.ui.setup
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.provider.Settings
 import cz.hnizdil.callrecorder.CallRecorderApp
+import cz.hnizdil.callrecorder.recording.AppCalls
+import cz.hnizdil.callrecorder.recording.CallNotificationListener
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
 
-enum class SetupItem { MICROPHONE, PHONE_STATE, CALL_LOG, CONTACTS, NOTIFICATIONS, ACCESSIBILITY, BATTERY }
+enum class SetupItem { MICROPHONE, PHONE_STATE, CALL_LOG, CONTACTS, NOTIFICATIONS, ACCESSIBILITY, BATTERY, APP_CALLS }
 
-/** [directOnly]: nahrává jen přímý záznam, služba usnadnění ani mikrofon pak potřeba nejsou. */
-data class SetupStatus(val done: Set<SetupItem>, val directOnly: Boolean = false) {
-    val missing: List<SetupItem> get() = SetupItem.entries.filter { it !in done && !(directOnly && it == SetupItem.MICROPHONE) }
+/**
+ * [directOnly]: nahrává jen přímý záznam, služba usnadnění ani mikrofon pak potřeba nejsou.
+ * [callApps]: v telefonu je aplikace pro volání jako WhatsApp.
+ */
+data class SetupStatus(val done: Set<SetupItem>, val directOnly: Boolean = false, val callApps: Boolean = true) {
+    val missing: List<SetupItem>
+        get() = SetupItem.entries.filter {
+            it !in done && when (it) {
+                SetupItem.MICROPHONE -> !directOnly
+                SetupItem.APP_CALLS -> callApps && !directOnly
+                else -> true
+            }
+        }
     val isComplete: Boolean get() = missing.isEmpty()
 }
 
@@ -29,7 +42,7 @@ val SetupItem.permission: String?
         SetupItem.CALL_LOG -> Manifest.permission.READ_CALL_LOG
         SetupItem.CONTACTS -> Manifest.permission.READ_CONTACTS
         SetupItem.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
-        SetupItem.ACCESSIBILITY, SetupItem.BATTERY -> null
+        SetupItem.ACCESSIBILITY, SetupItem.BATTERY, SetupItem.APP_CALLS -> null
     }
 
 /**
@@ -56,9 +69,13 @@ class SetupChecker(private val context: Context) {
                 SetupItem.ACCESSIBILITY -> accessibility || directOnly
                 SetupItem.BATTERY -> context.getSystemService(PowerManager::class.java)
                     .isIgnoringBatteryOptimizations(context.packageName)
+                SetupItem.APP_CALLS -> context.getSystemService(NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(ComponentName(context, CallNotificationListener::class.java))
                 else -> context.checkSelfPermission(item.permission!!) == PackageManager.PERMISSION_GRANTED
             }
         }
-        return SetupStatus(done.toSet(), directOnly)
+        // Bez aplikací pro volání by přístup k upozorněním k ničemu nebyl.
+        val callApps = AppCalls.KNOWN.keys.any { app -> runCatching { context.packageManager.getApplicationInfo(app, 0).enabled }.getOrDefault(false) }
+        return SetupStatus(done.toSet(), directOnly, callApps)
     }
 }

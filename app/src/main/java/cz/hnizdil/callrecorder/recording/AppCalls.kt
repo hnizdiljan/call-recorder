@@ -33,19 +33,37 @@ object AppCalls {
 
     private const val MAX_NAME = 80
 
+    /** Číslo upozornění, pod kterým Telegram ukazuje běžící hovor. */
+    private const val TELEGRAM_CALL = 201
+    private val TELEGRAM = setOf("org.telegram.messenger", "org.telegram.messenger.web")
+
+    /** Slova, z nichž aplikace skládají obecný nadpis hovoru („Probíhající hlasový hovor“). */
+    private val GENERIC = setOf(
+        "hovor", "hovoru", "volání", "videohovor", "videohovoru", "hlasový", "video", "probíhá", "probíhající", "příchozí", "odchozí", "aktivní",
+        "vyzvánění", "vyzvání", "připojování", "přes", "v", "call", "calling", "voice", "audio", "ongoing", "incoming", "outgoing", "active", "current",
+        "in", "ringing", "connecting", "via", "on",
+    )
+
+    fun isTelegramCall(app: String, id: Int?): Boolean = id == TELEGRAM_CALL && app in TELEGRAM
+
+    /** Nadpis, který jen říká, že jde o hovor, a jméno v něm není. */
+    private fun isGeneric(text: String, app: String): Boolean =
+        text.lowercase().split(NOT_LETTERS).filter { it.isNotEmpty() }.all { it in GENERIC || it.startsWith(label(app).lowercase().substringBefore(' ')) }
+
     fun label(app: String): String = KNOWN[app] ?: app.substringAfterLast('.').replaceFirstChar(Char::uppercase)
 
     /**
      * Hovor z upozornění; null, když upozornění o hovoru není (zprávy apod. se hned zahodí).
-     * [isCall] = kategorie „hovor“ nebo styl upozornění na hovor; [person] = volající ze stylu hovoru, [title] = nadpis.
+     * [isCall] = kategorie „hovor“ nebo styl upozornění na hovor; [person] = volající ze stylu hovoru, [title] = nadpis,
+     * [text] = řádek pod ním; jméno se v něm hledá, jen když je nadpis obecný.
      */
-    fun from(app: String, isCall: Boolean, person: CharSequence?, title: CharSequence?, ongoing: Boolean = false): AppCall? {
+    fun from(app: String, isCall: Boolean, person: CharSequence?, title: CharSequence?, ongoing: Boolean = false, text: CharSequence? = null): AppCall? {
         if (!isCall || app !in KNOWN) return null
-        val name = listOf(person, title).firstNotNullOfOrNull { text ->
-            text?.toString()?.trim()?.replace(SPACES, " ")?.takeIf { it.isNotEmpty() && !it.equals(label(app), ignoreCase = true) }
-        }
+        fun CharSequence?.clean() = this?.toString()?.trim()?.replace(SPACES, " ").orEmpty()
+        val name = listOf(person.clean(), title.clean(), if (title.clean().isEmpty()) "" else text.clean()).firstOrNull { it.isNotEmpty() && !isGeneric(it, app) }
         return AppCall(app, name?.take(MAX_NAME), ongoing)
     }
 }
 
 private val SPACES = Regex("""\s+""")
+private val NOT_LETTERS = Regex("""[^\p{L}\p{N}]+""")

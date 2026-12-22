@@ -2,5 +2,6 @@
 <resources>
     <string name="app_name">Call Recorder</string>
     <string name="accessibility_description">Umožňuje aplikaci Call Recorder nahrávat hovory z mikrofonu a zapnout hlasitý odposlech. U hovorů z aplikací jako Teams nebo Messenger si z upozornění na hovor vezme jméno volajícího; jiná upozornění nečte.</string>
+    <string name="notification_access_label">Call Recorder – jména u hovorů z aplikací</string>
     <string name="accessibility_label">Call Recorder – nahrávání hovorů</string>
 </resources>

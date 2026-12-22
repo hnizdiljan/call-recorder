@@ -7,6 +7,7 @@ import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.ui.callerName
 import cz.hnizdil.callrecorder.ui.who
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -18,6 +19,25 @@ class AppCallsTest {
         assertEquals("bez osoby nadpis", AppCall("com.microsoft.teams", "Porada týmu"), AppCalls.from("com.microsoft.teams", true, null, "  Porada \n týmu "))
         assertEquals("nadpis jen s názvem aplikace jméno není", AppCall("com.microsoft.teams", null), AppCalls.from("com.microsoft.teams", true, null, "Teams"))
         assertEquals(80, AppCalls.from("com.whatsapp", true, "x".repeat(200), null)!!.name!!.length)
+    }
+
+    /** Obecný nadpis není jméno; to pak bývá v textu pod ním. */
+    @Test
+    fun genericTitleIsNotAName() {
+        fun name(title: String?, text: String?, app: String = "com.whatsapp") = AppCalls.from(app, true, null, title, text = text)!!.name
+        assertEquals("Eva Malá", name("Probíhající hlasový hovor", "Eva Malá"))
+        assertEquals("Eva Malá", name("WhatsApp call", "Eva Malá"))
+        assertEquals("Eva Malá", name("Eva Malá", "Probíhající hovor"))
+        assertNull("ani jedno není jméno", name("Ongoing call", "Calling…"))
+        assertNull("bez nadpisu se neví, co text znamená", name(null, "Klepnutím se vrátíte"))
+        assertEquals("název schůzky se slovem hovor", "Hovor s klientem", name("Hovor s klientem", null, "com.microsoft.teams"))
+    }
+
+    /** Upozornění rozesílá systém; bez něj v seznamu služba usnadnění nedostane ani jedno. */
+    @Test
+    fun accessibilityServiceListensToTheSystemAndAllCallApps() {
+        val packages = Regex("packageNames=\"([^\"]+)\"").find(File("src/main/res/xml/accessibility_service_config.xml").readText())!!.groupValues[1].split(',')
+        assertEquals(emptySet<String>(), (AppCalls.KNOWN.keys + "android") - packages.toSet())
     }
 
     /** Zprávy a upozornění jiných aplikací se zahodí. */
