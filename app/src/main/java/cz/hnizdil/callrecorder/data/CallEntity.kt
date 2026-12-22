@@ -7,6 +7,7 @@ import androidx.room.PrimaryKey
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 
 enum class CallStatus { RECORDING, FINALIZING, RECORDED, FAILED }
@@ -52,7 +53,7 @@ data class CallEntity(
     val backupError: String? = null,
     /** Soukromý hovor: sám se nikam neposílá, ani k přepisu, ani do zálohy, ani do otázek. */
     @ColumnInfo(defaultValue = "0") val localOnly: Boolean = false,
-    /** Uživatel dovolil poslat text soukromého hovoru do Azure (shrnutí, otázky). Zvuk má vlastní souhlas [audioTo]. */
+    /** Uživatel dovolil poslat text soukromého hovoru ke shrnutí službě [textTo]. Zvuk má vlastní souhlas [audioTo]. */
     @ColumnInfo(defaultValue = "0") val sendApproved: Boolean = false,
     /** Balíček aplikace, přes kterou hovor šel (Teams, Messenger…); null = běžný hovor. */
     val app: String? = null,
@@ -62,6 +63,8 @@ data class CallEntity(
     val otherCallers: String? = null,
     /** Hovor označený záložkou; jen v telefonu, záloha ho nenese. */
     @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+    /** Služba, které uživatel dovolil poslat text soukromého hovoru; null = Azure, dřív jiná nebyla. */
+    val textTo: SummaryService? = null,
 )
 
 /**
@@ -75,8 +78,12 @@ fun alsoCalled(otherCallers: String?): List<String> = otherCallers?.split('\n').
 fun CallEntity.withAlsoCalled(names: List<String>): CallEntity =
     copy(otherCallers = names.distinct().joinToString("\n").takeIf { names.isNotEmpty() })
 
-/** Text hovoru se nesmí odeslat, ani kdyby na to čekala dřív naplánovaná úloha. */
-val CallEntity.mustNotLeave: Boolean get() = localOnly && !sendApproved
+/**
+ * Smí text hovoru shrnout [service]? Souhlas u soukromého platí jen pro službu, kterou uživatel viděl v dotazu, a platí
+ * i pro dřív naplánovanou úlohu.
+ */
+fun CallEntity.mayRead(service: SummaryService): Boolean =
+    service == SummaryService.LOCAL || !localOnly || sendApproved && (textTo ?: SummaryService.AZURE) == service
 
 /**
  * Hovor nahrál mikrofon auta nebo sluchátek (vstup má místo jména bluetoothovou adresu). Druhou stranu z něj

@@ -52,7 +52,7 @@ import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.SpeechSegment
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.audioMimeType
-import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.recording.AppCalls
@@ -60,6 +60,7 @@ import cz.hnizdil.callrecorder.recording.ChannelLevels
 import cz.hnizdil.callrecorder.settings.MicMode
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.SummaryService
+import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.components.AppBar
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.ConfirmDialog
@@ -209,7 +210,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     /** Nový přepis nahradí ten současný; true = v telefonu (pokus). */
     var confirmReplace by remember { mutableStateOf<Boolean?>(null) }
-    val asksToSummarize = call.mustNotLeave && summaryService != SummaryService.LOCAL
+    val asksToSummarize = !call.mayRead(summaryService)
     var confirmSending by remember { mutableStateOf<Action?>(null) }
     var confirmRedo by remember { mutableStateOf<Redo?>(null) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
@@ -358,7 +359,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
         ) { if (trial) viewModel.transcribeInPhone() else viewModel.transcribe() }
     }
     confirmRedo?.let { redo ->
-        val paid = if (redo != Redo.SUMMARIZE_IN_PHONE && summaryService == SummaryService.AZURE) " Znovu se zaplatí." else ""
+        val paid = if (redo != Redo.SUMMARIZE_IN_PHONE && summaryService.account != null) " Znovu se zaplatí." else ""
         ConfirmDialog(
             if (redo == Redo.SWAP) "Prohodit mluvčí?" else "Nahradit shrnutí?",
             when (redo) {
@@ -382,7 +383,7 @@ fun CallDetailScreen(viewModel: CallDetailViewModel, startAt: Long?, onOpenPerso
             title = { Text("Poslat soukromý hovor?") },
             text = {
                 val replaces = if (action == Action.TRANSCRIBE_PRIVATE && phrases.isNotEmpty()) " Nový přepis nahradí ten současný." else ""
-                Text(sendingText(action, gemini, summaryService == SummaryService.AZURE) + replaces, Modifier.verticalScroll(rememberScrollState()))
+                Text(sendingText(action, gemini, summaryService) + replaces, Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 TextButton({

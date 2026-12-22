@@ -11,7 +11,7 @@ import cz.hnizdil.callrecorder.data.SummaryDao
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TranscriptDao
-import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.local.LocalRun
 import cz.hnizdil.callrecorder.processing.mayHear
 import cz.hnizdil.callrecorder.processing.usesGemini
@@ -20,6 +20,7 @@ import cz.hnizdil.callrecorder.recording.FinalizeScheduler
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.settings.activeService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -95,15 +96,15 @@ class CallDetailViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Zvolená služba přepsat umí; bez připojení nebo modelu by přepis jen skončil chybou. */
-    val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured && it.rejectedKey != it.activeService }.flowOn(Dispatchers.IO)
+    val canTranscribe: StateFlow<Boolean> = settings.map { if (it.transcribesLocally) localReady(it.localModel) else it.isConfigured && !it.isRejected(it.activeService.account) }.flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Služba, která přepisuje, odmítla klíč. */
-    val transcriptKeyRejected: StateFlow<Boolean> = settings.map { !it.transcribesLocally && it.isConfigured && it.rejectedKey == it.activeService }
+    val transcriptKeyRejected: StateFlow<Boolean> = settings.map { !it.transcribesLocally && it.isConfigured && it.isRejected(it.activeService.account) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    /** Azure odmítl klíč, další pokus o shrnutí by dopadl stejně. */
-    val summaryKeyRejected: StateFlow<Boolean> = settings.map { it.summaryService == SummaryService.AZURE && it.rejectedKey == TranscriptService.AZURE }
+    /** Služba odmítla klíč, další pokus o shrnutí by dopadl stejně. */
+    val summaryKeyRejected: StateFlow<Boolean> = settings.map { it.isRejected(it.summaryService.account) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Model pro přepis v telefonu je stažený. */
@@ -131,7 +132,7 @@ class CallDetailViewModel(
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallFiles())
 
-    /** Přepisuje Gemini, nahrávka tedy jde Googlu a do Azure jen text ke shrnutí. */
+    /** Přepisuje Gemini, nahrávka tedy jde Googlu a ke shrnutí jde jen text. */
     val gemini: StateFlow<Boolean> = combine(settings, callRow) { azure, call -> usesGemini(azure, call?.durationSec) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -189,7 +190,7 @@ class CallDetailViewModel(
         // Hovor, který shrnutí nemá, by kvůli prohození začal platit za nové.
         val call = dao.getById(callId)
         val expected = summaries.hasSummary(callId) || call?.summaryStatus == StepStatus.QUEUED || call?.summaryStatus == StepStatus.RUNNING
-        val summarize = expected && withContext(Dispatchers.IO) { now.canSummarize(localReady) } && (now.summarizesInPhone || call?.mustNotLeave != true)
+        val summarize = expected && withContext(Dispatchers.IO) { now.canSummarize(localReady) } && call?.mayRead(now.summaryService) != false
         transcripts.swapSpeakers(callId, summarize)
         if (summarize) requestSummary(callId, false)
     }

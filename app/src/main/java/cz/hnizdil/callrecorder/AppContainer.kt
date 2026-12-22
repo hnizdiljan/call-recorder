@@ -49,6 +49,7 @@ import cz.hnizdil.callrecorder.processing.CallStepWorker
 import cz.hnizdil.callrecorder.processing.GeminiTranscriber
 import cz.hnizdil.callrecorder.processing.LocalSummarizeWorker
 import cz.hnizdil.callrecorder.processing.LocalTranscribeWorker
+import cz.hnizdil.callrecorder.processing.LunaSummarizer
 import cz.hnizdil.callrecorder.processing.RestoreWorker
 import cz.hnizdil.callrecorder.processing.ServiceHttp
 import cz.hnizdil.callrecorder.processing.SummarizeWorker
@@ -142,6 +143,7 @@ class AppContainer(val context: Context) {
     val transcriber: Transcriber by lazy { AzureTranscriber(azureHttp) }
     val gemini: Transcriber by lazy { GeminiTranscriber(http) }
     val summarizer: Summarizer by lazy { AzureSummarizer(azureHttp) }
+    val luna by lazy { LunaSummarizer(http) }
     val modelStore by lazy { ModelStore(File(context.noBackupFilesDir, "models"), NativeRuntime::of) }
     val modelDownloader by lazy { ModelDownloader(modelStore) }
     val modelDownloads by lazy { ModelDownloads(context, modelStore) }
@@ -188,6 +190,7 @@ class AppContainer(val context: Context) {
             isTrial = { CallStepWorker.isWaiting(context, SUMMARIZE, it, TrialSummarizeWorker::class.java) },
             hasWork = { CallStepWorker.isWaiting(context, SUMMARIZE, it) },
             forgetProgress = { storage.forgetProgress(it, AiService.SUMMARY) },
+            openAi = luna,
         )
     }
 

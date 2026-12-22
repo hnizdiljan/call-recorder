@@ -95,7 +95,7 @@ fun ModelsPage(container: AppContainer, forSummary: Boolean = false, onBack: () 
         ) else Explanation(
             "Model se stáhne jednou a pak přepisuje zdarma a bez internetu. ${inPhonePrivacy(settings, backup)} " +
                 "Přepis je méně přesný než od Azure, hodí se hlavně na hledání v hovorech." +
-                if (settings.canSummarize(store::isReady)) "" else " Shrnutí a úkoly připraví Azure nebo další model v telefonu.",
+                if (settings.canSummarize(store::isReady)) "" else " Shrnutí a úkoly připraví Azure, OpenAI nebo další model v telefonu.",
         )
         Explanation("Stahuje se jen přes Wi-Fi. ${if (forSummary) "Shrnutí" else "Přepis"} hovoru trvá několik minut a víc vybíjí baterii.", Modifier.padding(top = 8.dp))
         Column(Modifier.selectableGroup().padding(top = 8.dp)) {

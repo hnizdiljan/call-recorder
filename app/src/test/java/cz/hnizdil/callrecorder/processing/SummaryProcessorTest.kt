@@ -10,6 +10,7 @@ import cz.hnizdil.callrecorder.data.CallStatus
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TaskOwner
+import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
@@ -75,7 +76,9 @@ class SummaryProcessorTest {
         chargingScheduler = { id, _ -> queuedForCharger += id },
         trialScheduler = { id, _ -> trials += id },
         isTrial = { it in trials },
+        openAi = { request, _ -> sentToOpenAi = request; answer() },
     )
+    private var sentToOpenAi: SummaryRequest? = null
     private var sentLocally: SummaryRequest? = null
     private var modelReady = true
     private val queuedLocally = mutableListOf<Long>()
@@ -117,10 +120,62 @@ class SummaryProcessorTest {
         answer = { throw ServiceException.BadKey("Klíč k Azure neplatí") }
         val id = insertCall()
         assertEquals(Outcome.FAILED, processor.run(id))
-        assertEquals(TranscriptService.AZURE, azure.current().rejectedKey)
+        assertEquals(Account.AZURE, azure.current().rejectedKey)
         answer = { good }
         assertEquals(Outcome.DONE, again(id))
         assertNull(azure.current().rejectedKey)
+    }
+
+    private suspend fun summarizeByOpenAi() = azure.update { it.copy(summaryService = SummaryService.OPENAI, openAiKey = "sk") }
+
+    @Test
+    fun openAiSummarizesWithoutAzure() = runTest {
+        azure.update { it.copy(endpoint = "", key = "") }
+        summarizeByOpenAi()
+        val id = insertCall()
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertNull(sent)
+        assertEquals("Jan H", sentToOpenAi!!.userName)
+        azure.update { it.copy(openAiKey = "") }
+        val other = insertCall()
+        assertEquals(Outcome.FAILED, processor.run(other))
+        assertEquals("Chybí připojení k OpenAI", call(other).summaryError)
+    }
+
+    /** Souhlas s odesláním do Azure neplatí pro OpenAI a naopak. */
+    @Test
+    fun textNeedsApprovalForEachService() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        processor.request(id, approve = true)
+        summarizeByOpenAi()
+        assertEquals("úloha čekala ještě se souhlasem pro Azure", Outcome.DONE, processor.run(id))
+        assertNull(sentToOpenAi)
+        assertEquals(StepStatus.NONE, call(id).summaryStatus)
+        processor.request(id)
+        assertEquals("bez nového souhlasu se nic nezařadí", StepStatus.NONE, call(id).summaryStatus)
+        processor.request(id, approve = true)
+        assertEquals(Outcome.DONE, processor.run(id))
+        assertEquals(SummaryService.OPENAI, call(id).textTo)
+        assertEquals("Jan H", sentToOpenAi!!.userName)
+        azure.update { it.copy(summaryService = SummaryService.AZURE) }
+        sent = null
+        processor.request(id)
+        assertNull("souhlas pro OpenAI neplatí pro Azure", sent)
+        assertEquals(StepStatus.DONE, call(id).summaryStatus)
+    }
+
+    /** Odmítnutý klíč k Azure nesmí shodit hovory, které uživatel mezitím přepnul na OpenAI. */
+    @Test
+    fun rejectionAfterSwitchingServiceKeepsQueue() = runTest {
+        val id = insertCall(); val waiting = insertCall()
+        summaries.setStatus(waiting, StepStatus.QUEUED, null)
+        answer = { summarizeByOpenAi(); throw ServiceException.BadKey("Klíč k Azure neplatí") }
+        assertEquals(Outcome.RETRY, processor.run(id))
+        assertEquals(StepStatus.QUEUED to StepStatus.QUEUED, call(id).summaryStatus to call(waiting).summaryStatus)
+        answer = { throw ServiceException.BadKey("Klíč k OpenAI neplatí") }
+        assertEquals(Outcome.FAILED, processor.run(id))
+        assertEquals(Account.OPENAI, azure.current().rejectedKey)
     }
 
     @Test

@@ -10,13 +10,13 @@ import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
 import cz.hnizdil.callrecorder.data.TranscriptDao
-import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.data.speakersKnown
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SummaryService
-import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.who
 import java.text.Normalizer
 import java.time.Instant
@@ -78,6 +78,7 @@ class SummaryProcessor(
     private val hasWork: suspend (Long) -> Boolean = { false },
     /** Výsledek je uložený, rozpracovaný text z telefonu už není potřeba. */
     private val forgetProgress: (Long) -> Unit = {},
+    private val openAi: Summarizer = Summarizer { _, _ -> throw ServiceException.Rejected("Shrnutí přes OpenAI tu není") },
 ) : CallStep {
     private fun queueFor(settings: AzureSettings) = when {
         !settings.summarizesInPhone -> scheduler
@@ -86,7 +87,13 @@ class SummaryProcessor(
     }
 
     /** Text soukromého hovoru smí bez souhlasu shrnout jen telefon. */
-    private fun forbidden(call: CallEntity, settings: AzureSettings) = call.mustNotLeave && !settings.summarizesInPhone
+    private fun forbidden(call: CallEntity, settings: AzureSettings) = !call.mayRead(settings.summaryService)
+
+    private fun summarizer(settings: AzureSettings) = when (settings.summaryService) {
+        SummaryService.LOCAL -> local
+        SummaryService.OPENAI -> openAi
+        else -> summarizer
+    }
 
     private fun maxActive(settings: AzureSettings) = if (settings.summarizesInPhone) 1 else MAX_ACTIVE
 
@@ -100,7 +107,7 @@ class SummaryProcessor(
         // Do služby jde soukromý hovor, jen když to uživatel výslovně potvrdil.
         if (forbidden(call, settings)) {
             if (!approve) return@withContext
-            transcripts.approveText(callId)
+            transcripts.approveText(callId, settings.summaryService)
         }
         if (transcripts.countPhrases(callId) > 0 && summaries.setStatus(callId, StepStatus.QUEUED, null) == 1) {
             queueFor(settings).enqueue(callId, restart = true)
@@ -122,7 +129,7 @@ class SummaryProcessor(
     }
 
     /** Kam a jestli vůbec teď shrnutí jdou; viz [TranscriptionProcessor.route]. */
-    fun route(settings: AzureSettings): Pair<Any, Boolean> = queueFor(settings) to settings.canSummarize(localReady)
+    fun route(settings: AzureSettings): Any = Triple(queueFor(settings), settings.summaryService, settings.canSummarize(localReady))
 
     /** Po změně služby nebo volby „jen při nabíjení“ přeřadí čekající hovory do fronty, která teď platí. */
     suspend fun reroute() {
@@ -202,9 +209,9 @@ class SummaryProcessor(
                 return Outcome.DONE
             }
             if (waitsForModel(settings)) return Outcome.DONE.also { summaries.setStatus(callId, StepStatus.QUEUED, null); backUp(callId) }
-            if (!settings.summarizesInPhone && !settings.isConfigured) {
-                // Přepis v telefonu jde i bez Azure, jen shrnutí pak není.
-                if (!settings.transcribesLocally) return fail(callId, "Chybí připojení k Azure")
+            if (!settings.summarizesInPhone && !settings.summarizesInCloud) {
+                // Přepis v telefonu jde i bez připojené služby, jen shrnutí pak není.
+                if (!settings.transcribesLocally) return fail(callId, if (settings.summaryService == SummaryService.OPENAI) "Chybí připojení k OpenAI" else "Chybí připojení k Azure")
                 summaries.setStatus(callId, StepStatus.NONE, null)
                 backUp(callId)
                 return Outcome.DONE
@@ -225,8 +232,8 @@ class SummaryProcessor(
                 voices = if (call.app == null) emptyList() else participants(phrases),
                 vocabulary = settings.vocabulary,
             )
-            save(call, phrases, (if (settings.summarizesInPhone) local else summarizer).summarize(request, settings))
-            if (!settings.summarizesInPhone && settings.rejectedKey == TranscriptService.AZURE) azure.update { it.copy(rejectedKey = null) }
+            save(call, phrases, summarizer(settings).summarize(request, settings))
+            if (settings.isRejected(settings.summaryService.account)) azure.update { it.copy(rejectedKey = null) }
             Outcome.DONE
         } catch (e: CancellationException) {
             withContext(NonCancellable) { summaries.requeue(callId) }
@@ -235,15 +242,17 @@ class SummaryProcessor(
             summaries.setStatus(callId, StepStatus.QUEUED, e.message)
             Outcome.RETRY
         } catch (e: ServiceException.BadKey) {
-            // Odmítnutý byl ještě starý klíč, uživatel ho mezitím vyměnil.
-            if (used?.hasSameKey(azure.current(), TranscriptService.AZURE) == false) {
+            // Odmítnutý byl ještě starý klíč nebo služba, uživatel je mezitím vyměnil; čekající hovory za to nemohou.
+            val now = azure.current()
+            val service = used?.summaryService ?: now.summaryService
+            if (service != now.summaryService || used?.hasSameKey(now, service.account) == false) {
                 summaries.setStatus(callId, StepStatus.QUEUED, null)
                 return Outcome.RETRY
             }
             // Souběžný hovor už stejnou chybu ohlásil. Nejdřív všechny, ať je záloha spuštěná za tímto hovorem vezme taky.
             val first = calls.getById(callId)?.summaryStatus != StepStatus.FAILED
             summaries.findCallIds(StepStatus.QUEUED, StepStatus.RUNNING).forEach { if (!isTrial(it)) summaries.failWaiting(it, e.message!!) }
-            azure.update { it.copy(rejectedKey = TranscriptService.AZURE) }
+            azure.update { it.copy(rejectedKey = service.account) }
             if (first) fail(callId, e.message!!)
             Outcome.FAILED
         } catch (e: ServiceException) {

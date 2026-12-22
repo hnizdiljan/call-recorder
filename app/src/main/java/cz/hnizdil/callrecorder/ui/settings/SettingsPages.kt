@@ -48,13 +48,14 @@ import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.local.ModelFamily
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
+import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
-import cz.hnizdil.callrecorder.ui.components.rememberUndo
+import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
 import cz.hnizdil.callrecorder.ui.components.Badge
@@ -67,6 +68,7 @@ import cz.hnizdil.callrecorder.ui.components.ProblemCard
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
 import cz.hnizdil.callrecorder.ui.components.SettingRow
 import cz.hnizdil.callrecorder.ui.components.SwitchRow
+import cz.hnizdil.callrecorder.ui.components.rememberUndo
 import cz.hnizdil.callrecorder.ui.counted
 import cz.hnizdil.callrecorder.ui.momentLabel
 import cz.hnizdil.callrecorder.ui.setup.SetupChecker
@@ -181,12 +183,12 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             ServiceOption(
                 "Azure", azureText(settings),
                 selected = settings.activeService == TranscriptService.AZURE, connected = settings.isConfigured,
-                onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) }, connectedLabel = keyLabel(settings, TranscriptService.AZURE),
+                onSelect = { choose(TranscriptService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) }, connectedLabel = keyLabel(settings, Account.AZURE),
             )
             ServiceOption(
                 "Gemini", geminiText(settings),
                 selected = settings.activeService == TranscriptService.GEMINI, connected = settings.geminiKey.isNotEmpty(),
-                onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) }, connectedLabel = keyLabel(settings, TranscriptService.GEMINI),
+                onSelect = { choose(TranscriptService.GEMINI) }, onConnect = { onOpen(SettingsPage.GEMINI) }, connectedLabel = keyLabel(settings, Account.GEMINI),
             )
             ServiceOption(
                 "V telefonu", "Zdarma a bez internetu, ale méně přesné. ${inPhonePrivacy(settings, backup)}",
@@ -200,7 +202,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             )
         }
         if (!settings.transcribes) return@FormPage
-        val auto = if (settings.summaryService == SummaryService.NONE || settings.summaryService == SummaryService.AZURE && !settings.isConfigured) "Přepis se připraví sám." else "Přepis, shrnutí a úkoly se připraví samy."
+        val auto = if (!settings.summarizesInPhone && !settings.summarizesInCloud) "Přepis se připraví sám." else "Přepis, shrnutí a úkoly se připraví samy."
         SwitchRow("Zpracovat hned po hovoru", auto, settings.autoTranscribe) { on ->
             scope.launch { store.update { it.copy(autoTranscribe = on) } }
         }
@@ -221,15 +223,21 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
         }
         SectionTitle("Shrnutí a úkoly připraví")
         fun summarizeBy(service: SummaryService) = scope.launch {
-            val waiting = if (settings.summarizesInPhone && service == SummaryService.AZURE) container.database.summaryDao().countWaiting() else 0
+            // I mezi službami: čekající hovory by dostal někdo jiný, než komu byly určené.
+            val waiting = if (service.account != null && service != settings.summaryService) container.database.summaryDao().countWaiting() else 0
             val change: (AzureSettings) -> AzureSettings = { it.copy(summaryService = service) }
-            if (waiting == 0) store.update(change) else switching = Switch("Azure", summaryCost(settings), waiting, change)
+            if (waiting == 0) store.update(change) else switching = Switch(service.label, summaryCost(settings, service), waiting, change)
         }
         Column(Modifier.selectableGroup()) {
             ServiceOption(
                 "Azure", summaryText(settings),
                 selected = settings.summaryService == SummaryService.AZURE, connected = settings.isConfigured,
-                onSelect = { summarizeBy(SummaryService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) }, connectedLabel = keyLabel(settings, TranscriptService.AZURE),
+                onSelect = { summarizeBy(SummaryService.AZURE) }, onConnect = { onOpen(SettingsPage.AZURE) }, connectedLabel = keyLabel(settings, Account.AZURE),
+            )
+            ServiceOption(
+                "OpenAI", LUNA_TEXT,
+                selected = settings.summaryService == SummaryService.OPENAI, connected = settings.openAiKey.isNotEmpty(),
+                onSelect = { summarizeBy(SummaryService.OPENAI) }, onConnect = { onOpen(SettingsPage.OPENAI) }, connectedLabel = keyLabel(settings, Account.OPENAI),
             )
             ServiceOption(
                 "V telefonu", "Zdarma a bez internetu, shrne i soukromé hovory. Trvá několik minut, může něco vynechat nebo splést, důležité si ověřte.",
@@ -260,7 +268,7 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
 /** Přepnutí na placenou službu, které čeká na potvrzení. */
 private class Switch(val service: String, val price: String, val waiting: Int, val change: (AzureSettings) -> AzureSettings)
 
-private fun keyLabel(settings: AzureSettings, service: TranscriptService) = if (settings.rejectedKey == service) "Klíč neplatí" else "Připojeno"
+private fun keyLabel(settings: AzureSettings, account: Account) = if (settings.isRejected(account)) "Klíč neplatí" else "Připojeno"
 
 /** [onConnect] null = volba žádné připojení nepotřebuje. */
 @Composable

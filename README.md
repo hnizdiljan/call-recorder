@@ -20,7 +20,7 @@ Novou verzi nainstalujete stejně, data zůstanou. Všechny verze jsou v [Releas
 - Upraví zvuk, aby bylo lépe rozumět, a nechá ho přepsat službou Azure Speech nebo Google Gemini.
 - Umí přepisovat i přímo v telefonu, zdarma a bez internetu: v nastavení si stáhnete model (Parakeet, Whisper, CzechSpeech a další, 0,5–1,1 GB). Je méně přesný než Azure. Na zkoušku jde v telefonu přepsat i jednotlivý hovor, když jinak přepisuje jiná služba.
 - Umí i jen nahrávat, bez přepisu a bez placených služeb. Hovor pak ukáže svůj průběh; v přímém záznamu má každá strana vlastní stopu a jde pustit samotná.
-- Připraví shrnutí, hlavní body a úkoly: přes model v Azure, nebo přímo v telefonu modelem Gemma 4 (2,5 nebo 3,5 GB), zdarma a i pro soukromé hovory.
+- Připraví shrnutí, hlavní body a úkoly: přes model v Azure, přes OpenAI (GPT-6 Luna) s vlastním klíčem, nebo přímo v telefonu modelem Gemma 4 (2,5 nebo 3,5 GB), zdarma a i pro soukromé hovory.
 - Při přehrávání zvýrazní větu, která právě zní, a posouvá přepis s ní.
 - Hledá v přepisech a odpovídá na otázky ze všech hovorů (přes model v Azure).
 - Ráno připomene úkoly a schůzky, které jste si v hovorech domluvili, a pomůže je přidat do kalendáře.
@@ -105,6 +105,7 @@ GitHub spustí testy, sestaví a podepíše APK a přiloží ho k novému vydán
 | Služba | K čemu | Jak |
 |--------|--------|-----|
 | Azure | přepis, shrnutí a úkoly | prostředky založí `infra/provision.ps1`, adresu a klíč zadáte v nastavení aplikace |
+| OpenAI | shrnutí a úkoly místo Azure | klíč zadáte v nastavení aplikace |
 | Google Gemini | přepis místo Azure | klíč zadáte v nastavení aplikace |
 | Google Disk | záloha | [docs/google-disk.md](docs/google-disk.md) |
 | Hugging Face | stažení modelu pro přepis v telefonu | nic, model si stáhnete v nastavení aplikace |

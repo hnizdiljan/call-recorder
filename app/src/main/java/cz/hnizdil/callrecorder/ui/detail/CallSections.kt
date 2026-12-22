@@ -38,10 +38,11 @@ import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.SummaryEntity
 import cz.hnizdil.callrecorder.data.TaskEntity
 import cz.hnizdil.callrecorder.data.TaskOwner
-import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.data.mayRead
+import cz.hnizdil.callrecorder.settings.SummaryService
+import cz.hnizdil.callrecorder.settings.account
 import cz.hnizdil.callrecorder.ui.components.ActionText
 import cz.hnizdil.callrecorder.ui.components.AppIcons
-import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.TimeCode
 import cz.hnizdil.callrecorder.ui.formatDuration
@@ -59,9 +60,12 @@ enum class Action(val label: String) {
 }
 
 /** Co přesně odejde z telefonu, když uživatel povolí zpracování soukromého hovoru. */
-fun sendingText(action: Action, gemini: Boolean, summaryInAzure: Boolean = true): String = when {
+fun sendingText(action: Action, gemini: Boolean, summary: SummaryService = SummaryService.AZURE): String = when {
+    action == Action.SUMMARIZE_PRIVATE && summary == SummaryService.OPENAI ->
+        "Text přepisu se pošle do OpenAI ke shrnutí. Jméno ani číslo z kontaktů se k němu nepřidá."
     action == Action.SUMMARIZE_PRIVATE -> "Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure ke shrnutí."
-    !summaryInAzure -> "Nahrávka a jméno kontaktu se pošlou ${if (gemini) "Googlu" else "do Azure"} k přepsání."
+    summary.account == null -> "Nahrávka a jméno kontaktu se pošlou ${if (gemini) "Googlu" else "do Azure"} k přepsání."
+    summary == SummaryService.OPENAI -> "Nahrávka a jméno kontaktu se pošlou ${if (gemini) "Googlu" else "do Azure"} k přepsání, text přepisu do OpenAI ke shrnutí."
     gemini -> "Nahrávka a jméno kontaktu se pošlou Googlu k přepsání, text přepisu se jménem nebo číslem do Azure ke shrnutí."
     else -> "Nahrávka a jméno nebo číslo kontaktu se pošlou do Azure k přepsání a shrnutí."
 } + " Vrátit to nejde."
@@ -74,7 +78,7 @@ fun progress(
 ): Progress? {
     val summaryInPhone = summaryService == SummaryService.LOCAL
     // Text soukromého hovoru by odešel do služby, nejdřív se zeptat.
-    val mustAsk = call.mustNotLeave && !summaryInPhone
+    val mustAsk = !call.mayRead(summaryService)
     if (call.status != CallStatus.RECORDED) return when (call.status) {
         CallStatus.RECORDING -> Progress("Hovor se právě nahrává", working = true)
         CallStatus.FINALIZING -> Progress("Nahrávka se připravuje", working = true)
@@ -112,7 +116,7 @@ fun progress(
             )
         call.summaryStatus == StepStatus.RUNNING -> Progress("Shrnuje se", working = true)
         call.summaryStatus == StepStatus.FAILED && summaryService != SummaryService.NONE && !summarizes ->
-            Progress(if (summaryInPhone) "Pro shrnutí stáhněte model do telefonu." else "Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
+            Progress(if (summaryInPhone) "Pro shrnutí stáhněte model do telefonu." else if (summaryService == SummaryService.OPENAI) "Pro shrnutí připojte OpenAI." else "Pro shrnutí připojte Azure.", failed = true, action = Action.SET_UP)
         call.summaryStatus == StepStatus.FAILED && summarizes ->
             Progress("Shrnutí se nepodařilo: ${call.summaryError.orEmpty()}", failed = true, action = if (keyRejected) Action.SET_UP else if (mustAsk) Action.SUMMARIZE_PRIVATE else Action.RETRY_SUMMARY)
         hasSummary -> null

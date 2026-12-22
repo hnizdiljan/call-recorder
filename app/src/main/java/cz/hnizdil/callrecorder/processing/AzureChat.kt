@@ -14,12 +14,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Hlášky pro uživatele, když model neodpoví. */
 class ChatErrors(val filtered: String, val tooLong: String, val refused: String, val incomplete: String)
 
-/** Dotaz chatovacímu modelu nasazenému v Azure; odpověď má vždy předepsaný tvar. */
-class AzureChat(private val http: AzureHttp) {
+/** Chatovací model; odpověď má vždy předepsaný tvar. */
+interface ChatModel {
+    suspend fun <T> ask(
+        azure: AzureSettings, system: String, user: String, name: String, schema: JsonObject, errors: ChatErrors, answer: DeserializationStrategy<T>,
+    ): T
+}
+
+/** Dotaz chatovacímu modelu nasazenému v Azure. */
+class AzureChat(private val http: AzureHttp) : ChatModel {
     suspend inline fun <reified T> ask(azure: AzureSettings, system: String, user: String, name: String, schema: JsonObject, errors: ChatErrors): T =
         ask(azure, system, user, name, schema, errors, serializer<T>())
 
-    suspend fun <T> ask(
+    override suspend fun <T> ask(
         azure: AzureSettings, system: String, user: String, name: String, schema: JsonObject, errors: ChatErrors, answer: DeserializationStrategy<T>,
     ): T {
         val body = ChatRequest(azure.deployment, listOf(Message("system", system), Message("user", user)), ResponseFormat(JsonSchema(schema, name)))

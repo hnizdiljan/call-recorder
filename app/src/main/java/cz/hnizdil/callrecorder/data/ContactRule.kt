@@ -70,7 +70,7 @@ interface ContactRuleDao {
      * zůstává. Práce v telefonu ([transcribedInPhone], [summarizedInPhone]) hovor nikam neposílá a čeká dál.
      */
     @Query(
-        "UPDATE calls SET localOnly = 1, sendApproved = 0, audioTo = NULL, " +
+        "UPDATE calls SET localOnly = 1, sendApproved = 0, audioTo = NULL, textTo = NULL, " +
             "transcriptStatus = CASE WHEN transcriptStatus != 'QUEUED' OR :transcribedInPhone THEN transcriptStatus " +
             "WHEN EXISTS (SELECT 1 FROM phrases WHERE callId = calls.id) THEN 'DONE' ELSE 'NONE' END, " +
             "summaryStatus = CASE WHEN summaryStatus != 'QUEUED' OR :summarizedInPhone THEN summaryStatus " +

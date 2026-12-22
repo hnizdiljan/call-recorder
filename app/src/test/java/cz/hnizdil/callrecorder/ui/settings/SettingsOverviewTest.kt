@@ -3,15 +3,16 @@ package cz.hnizdil.callrecorder.ui.settings
 import cz.hnizdil.callrecorder.backup.BackupSettings
 import cz.hnizdil.callrecorder.direct.DirectState
 import cz.hnizdil.callrecorder.local.LocalModels
+import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AppSettings
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsOverviewTest {
@@ -40,8 +41,8 @@ class SettingsOverviewTest {
 
     @Test
     fun rejectedKeyIsReportedWhereItCanBeFixed() {
-        assertEquals(listOf(SettingsPage.AZURE to "Klíč k Azure neplatí"), problems(azure = azure.copy(rejectedKey = TranscriptService.AZURE)))
-        val gemini = azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k", rejectedKey = TranscriptService.GEMINI)
+        assertEquals(listOf(SettingsPage.AZURE to "Klíč k Azure neplatí"), problems(azure = azure.copy(rejectedKey = Account.AZURE)))
+        val gemini = azure.copy(transcriptService = TranscriptService.GEMINI, geminiKey = "k", rejectedKey = Account.GEMINI)
         assertEquals(listOf(SettingsPage.GEMINI to "Klíč ke Gemini neplatí"), problems(azure = gemini))
         assertEquals("Gemini se nepoužívá", emptyList<Any>(), problems(azure = gemini.copy(transcriptService = TranscriptService.AZURE)))
     }
@@ -128,6 +129,20 @@ class SettingsOverviewTest {
         val local = azure.copy(summaryService = SummaryService.LOCAL)
         assertTrue("Shrnutí v telefonu je zdarma." in olderCallsCost(local)!!)
         assertNull("v telefonu je zdarma obojí", olderCallsCost(local.copy(transcriptService = TranscriptService.LOCAL)))
+    }
+
+    @Test
+    fun openAiSaysPriceRecipientAndProblems() {
+        val luna = azure.copy(summaryService = SummaryService.OPENAI, openAiKey = "sk")
+        assertEquals(emptyList<Any>(), problems(azure = luna))
+        assertEquals(listOf(SettingsPage.OPENAI to "Klíč k OpenAI neplatí"), problems(azure = luna.copy(rejectedKey = Account.OPENAI)))
+        assertEquals(listOf(SettingsPage.OPENAI to "Shrnutí nemá připojení k OpenAI"), problems(azure = luna.copy(openAiKey = "")))
+        val phone = AzureSettings(transcriptService = TranscriptService.LOCAL, summaryService = SummaryService.OPENAI, openAiKey = "sk")
+        assertTrue("pošle do OpenAI" in inPhonePrivacy(phone, BackupSettings()))
+        assertEquals("Přepis v telefonu je zdarma. Text přepisu se pošle do OpenAI. Shrnutí stojí méně než 0,01 USD za hodinu hovoru.", olderCallsCost(phone))
+        assertTrue("do OpenAI" in olderCallsCost(luna)!! && "0,05" !in olderCallsCost(luna)!!)
+        assertEquals("text se sám nepřesměruje do Azure", SummaryService.NONE, luna.withoutOpenAi().summaryService)
+        assertEquals(SummaryService.AZURE, luna.copy(summaryService = SummaryService.AZURE).withoutOpenAi().summaryService)
     }
 
     /** Odebrání klíče Gemini nesmí hovory přepisované v telefonu začít posílat do Azure. */

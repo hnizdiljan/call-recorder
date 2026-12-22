@@ -12,6 +12,7 @@ val RELEASES = listOf(
         listOf(
             "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.",
             "I shrnutí a úkoly umí připravit telefon sám, zdarma a bez odeslání textu. Model Gemma vyberete v Nastavení, Přepis a shrnutí.",
+            "Shrnutí umí i OpenAI (GPT-6 Luna) s vaším klíčem, za méně než 0,01 USD za hodinu hovoru. Jméno a číslo z kontaktů nedostane.",
             "Model v telefonu běží odděleně od nahrávání: při dalším hovoru se zastaví a potom naváže, kde skončil.",
             "Aplikace je o 22 MB menší. Knihovna pro model v telefonu se stáhne s ním; komu chybí, tomu se doplní přes Wi-Fi.",
             "Nový vzhled Studio: přehrávač s průběhem hlasitosti, iniciály lidí a časy u vět přepisu. Světlý i tmavý podle telefonu.",

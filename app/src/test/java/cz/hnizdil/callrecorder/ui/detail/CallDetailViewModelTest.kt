@@ -247,6 +247,10 @@ class CallDetailViewModelTest {
         assertTrue("Googlu" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = true))
         assertFalse("Googlu" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = false))
         assertTrue(sendingText(Action.SUMMARIZE_PRIVATE, gemini = true).startsWith("Text přepisu a jméno nebo číslo kontaktu se pošlou do Azure"))
+        assertTrue("do OpenAI" in sendingText(Action.SUMMARIZE_PRIVATE, gemini = false, SummaryService.OPENAI))
+        val both = sendingText(Action.TRANSCRIBE_PRIVATE, gemini = false, SummaryService.OPENAI)
+        assertTrue(both, "do Azure k přepsání" in both && "do OpenAI ke shrnutí" in both)
+        assertFalse("shrnutí" in sendingText(Action.TRANSCRIBE_PRIVATE, gemini = false, SummaryService.LOCAL))
     }
 
     /** Model pro přepis v telefonu ještě není: hovor ve frontě řekne, že čeká na něj. */

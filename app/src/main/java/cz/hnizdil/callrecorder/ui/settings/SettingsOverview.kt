@@ -1,17 +1,18 @@
 package cz.hnizdil.callrecorder.ui.settings
 
 import cz.hnizdil.callrecorder.backup.BackupSettings
+import cz.hnizdil.callrecorder.local.LocalModels
+import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.RecordingSettings
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
-import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import cz.hnizdil.callrecorder.ui.counted
 
 /** Stránky nastavení a jejich adresy v navigaci. */
 enum class SettingsPage(val route: String) {
-    RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"),
+    RECORDING("settings/recording"), PROCESSING("settings/processing"), AZURE("settings/azure"), GEMINI("settings/gemini"), OPENAI("settings/openai"),
     BACKUP("settings/backup"), PROFILE("settings/profile"), PHONE("settings/phone"), ABOUT("settings/about"),
     DIRECT("settings/direct"), NOTICES("settings/notices"), PRIVACY("settings/privacy"), MODELS("settings/models"), SUMMARY_MODELS("settings/summary-models"),
 }
@@ -30,8 +31,10 @@ fun settingsProblems(
     Problem("Přímý záznam je potřeba jednou spustit znovu", SettingsPage.DIRECT).takeIf { directKeyExposed && !directStopped },
     Problem("Přepis nemá připojení k Azure", SettingsPage.PROCESSING)
         .takeIf { azure.transcribes && !azure.transcribesLocally && azure.autoTranscribe && !azure.isConfigured },
-    Problem("Klíč k Azure neplatí", SettingsPage.AZURE).takeIf { azure.transcribes && azure.isConfigured && azure.rejectedKey == TranscriptService.AZURE },
-    Problem("Klíč ke Gemini neplatí", SettingsPage.GEMINI).takeIf { azure.transcriptService == TranscriptService.GEMINI && azure.rejectedKey == TranscriptService.GEMINI },
+    Problem("Klíč k Azure neplatí", SettingsPage.AZURE).takeIf { azure.transcribes && azure.isConfigured && azure.rejectedKey == Account.AZURE },
+    Problem("Klíč ke Gemini neplatí", SettingsPage.GEMINI).takeIf { azure.transcriptService == TranscriptService.GEMINI && azure.rejectedKey == Account.GEMINI },
+    Problem("Klíč k OpenAI neplatí", SettingsPage.OPENAI).takeIf { azure.transcribes && azure.summaryService == SummaryService.OPENAI && azure.rejectedKey == Account.OPENAI },
+    Problem("Shrnutí nemá připojení k OpenAI", SettingsPage.OPENAI).takeIf { azure.transcribes && azure.summaryService == SummaryService.OPENAI && azure.openAiKey.isEmpty() },
     Problem("Model pro přepis v telefonu není stažený", SettingsPage.MODELS).takeIf { azure.transcribesLocally && !localReady },
     Problem("Model pro shrnutí v telefonu není stažený", SettingsPage.SUMMARY_MODELS).takeIf { azure.transcribes && azure.summarizesInPhone && !summaryReady },
     (backup.problem ?: "Některé hovory nemají zálohu ($failedBackups)".takeIf { failedBackups > 0 })
@@ -65,9 +68,12 @@ private fun azurePrice(s: AzureSettings) =
 
 private const val SUMMARY_PRICE = "asi 0,05–0,10 USD za hodinu hovoru"
 
-/** Cenu jiného než výchozího modelu aplikace nezná. */
-fun summaryCost(s: AzureSettings): String =
-    if (s.deployment == AzureSettings().deployment) "Shrnutí stojí $SUMMARY_PRICE." else "Cena shrnutí závisí na modelu ${s.deployment}."
+private const val LUNA_PRICE = "méně než 0,01 USD za hodinu hovoru"
+
+/** Co stojí shrnutí službou [service]; cenu jiného než výchozího modelu v Azure aplikace nezná. */
+fun summaryCost(s: AzureSettings, service: SummaryService = s.summaryService): String =
+    if (service == SummaryService.OPENAI) "Shrnutí stojí $LUNA_PRICE."
+    else if (s.deployment == AzureSettings().deployment) "Shrnutí stojí $SUMMARY_PRICE." else "Cena shrnutí závisí na modelu ${s.deployment}."
 
 private fun geminiPrice(s: AzureSettings) =
     "asi 0,19 USD za hodinu hovoru" + if (s.splitSides) ", u přímého záznamu s přepisem po stranách 0,38 USD" else ""
@@ -84,13 +90,19 @@ fun transcriptPrice(s: AzureSettings, service: TranscriptService): String = if (
 
 /** Kam jdou data při přepisu v telefonu; když shrnuje Azure, odchází z něj aspoň text, a záloha odesílá i nahrávky. */
 fun inPhonePrivacy(s: AzureSettings, backup: BackupSettings): String {
-    val summary = if (s.isConfigured && s.summaryService == SummaryService.AZURE) ", text přepisu se kvůli shrnutí pošle do Azure" else ""
+    val summary = if (s.summarizesInCloud) ", text přepisu se kvůli shrnutí pošle do ${s.summaryService.label}" else ""
     return if (backup.enabled) "Nahrávky se kvůli přepisu nikam neposílají$summary. Záloha je ale ukládá na ${backup.service}." else "Nahrávky telefon neopustí$summary."
 }
 
 /** Kam jde text hovoru při shrnutí v telefonu. */
 fun inPhoneSummaryPrivacy(backup: BackupSettings): String =
     if (backup.enabled && backup.includeText) "Text hovoru se kvůli shrnutí nikam neposílá, záloha ho ale ukládá na ${backup.service}." else "Text hovoru telefon neopustí."
+
+/** Služby pro shrnutí, do kterých text odchází. */
+val SummaryService.label: String get() = if (this == SummaryService.OPENAI) "OpenAI" else "Azure"
+
+/** Volba OpenAI pro shrnutí: model, cena a co se posílá. */
+const val LUNA_TEXT = "Model GPT-6 Luna, $LUNA_PRICE. Text přepisu se posílá do vašeho účtu OpenAI, bez jména a čísla z kontaktů."
 
 /** Volba Azure pro shrnutí: model, cena a kam text jde. */
 fun summaryText(s: AzureSettings): String = when {
@@ -110,14 +122,16 @@ fun olderCallsWhen(s: AzureSettings): String = when {
 
 /** Co stojí doplnění starších hovorů; null, když nic nestojí nebo se bez připojení nic nespustí. */
 fun olderCallsCost(s: AzureSettings): String? {
-    val summary = when (s.summaryService) {
-        SummaryService.AZURE -> summaryCost(s)
-        SummaryService.LOCAL -> "Shrnutí v telefonu je zdarma."
-        SummaryService.NONE -> ""
+    if (s.transcribesLocally) {
+        return if (s.summarizesInCloud) "Přepis v telefonu je zdarma. Text přepisu se pošle do ${s.summaryService.label}. ${summaryCost(s)}" else null
     }
     if (!s.isConfigured) return null
-    if (s.transcribesLocally && s.summaryService != SummaryService.AZURE) return null
-    if (s.transcribesLocally) return "Přepis v telefonu je zdarma. Text přepisu se pošle do Azure. ${summaryCost(s)}"
+    val summary = when {
+        s.summaryService == SummaryService.OPENAI && s.summarizesInCloud -> "Text přepisu se pošle do OpenAI. ${summaryCost(s)}"
+        s.summarizesInCloud -> summaryCost(s)
+        s.summarizesInPhone -> "Shrnutí v telefonu je zdarma."
+        else -> ""
+    }
     val transcript = if (s.activeService == TranscriptService.GEMINI) "Gemini stojí ${geminiPrice(s)}" else "Azure stojí ${azurePrice(s)}"
     return "Doplnění je placené. Přepis přes $transcript. $summary".trim()
 }
@@ -125,6 +139,10 @@ fun olderCallsCost(s: AzureSettings): String? {
 /** Bez klíče Gemini nejde; přepis v telefonu ani vypnutý přepis se tím nemění. */
 fun AzureSettings.withoutGemini(): AzureSettings =
     copy(geminiKey = "", transcriptService = if (transcriptService == TranscriptService.GEMINI) TranscriptService.AZURE else transcriptService)
+
+/** Bez klíče OpenAI shrnovat nemá; jiná služba se sama nevybere, text by šel jinam, než uživatel zvolil. */
+fun AzureSettings.withoutOpenAi(): AzureSettings =
+    copy(openAiKey = "", summaryService = if (summaryService == SummaryService.OPENAI) SummaryService.NONE else summaryService)
 
 fun backupLine(s: BackupSettings, last: String?): String = when {
     !s.enabled && s.account.isNotEmpty() -> "${s.service} je připojený, záloha je vypnutá"

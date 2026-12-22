@@ -71,8 +71,9 @@ import cz.hnizdil.callrecorder.ui.settings.BackupPage
 import cz.hnizdil.callrecorder.ui.settings.BackupViewModel
 import cz.hnizdil.callrecorder.ui.settings.DirectPage
 import cz.hnizdil.callrecorder.ui.settings.GeminiPage
-import cz.hnizdil.callrecorder.ui.settings.NoticesPage
 import cz.hnizdil.callrecorder.ui.settings.ModelsPage
+import cz.hnizdil.callrecorder.ui.settings.NoticesPage
+import cz.hnizdil.callrecorder.ui.settings.OpenAiPage
 import cz.hnizdil.callrecorder.ui.settings.PrivacyPage
 import cz.hnizdil.callrecorder.ui.settings.ProcessingPage
 import cz.hnizdil.callrecorder.ui.settings.ProfilePage
@@ -365,6 +366,9 @@ private fun App(container: AppContainer, pendingRoute: MutableState<String?>, on
                     ::back,
                     onSecure = onSecure,
                 )
+            }
+            composable(SettingsPage.OPENAI.route) {
+                OpenAiPage(container.azureStore, check = { withContext(Dispatchers.IO) { container.luna.check(it) } }, ::back, onSecure = onSecure)
             }
             composable(SettingsPage.GEMINI.route) {
                 GeminiPage(

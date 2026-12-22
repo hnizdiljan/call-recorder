@@ -38,6 +38,7 @@ sealed class ServiceException(message: String) : Exception(message) {
 enum class Service(val label: String, val dative: String, val instrumental: String, val refused: String) {
     AZURE("Azure", "k Azure", "s Azure", "odmítl"),
     GEMINI("Gemini", "ke Gemini", "s Gemini", "odmítlo"),
+    OPENAI("OpenAI", "k OpenAI", "s OpenAI", "odmítlo"),
     ONEDRIVE("OneDrive", "k OneDrivu", "s OneDrivem", "odmítl"),
     DRIVE("Google Disk", "ke Google Disku", "s Google Diskem", "odmítl"),
 }

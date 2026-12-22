@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
+import cz.hnizdil.callrecorder.settings.SummaryService
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -30,6 +31,15 @@ class MigrationTest {
         assertEquals(cz.hnizdil.callrecorder.settings.TranscriptService.AZURE, call.audioTo)
         assertTrue(call.localOnly)
         assertFalse(call.favorite)
+    }
+
+    /** Souhlas daný před volbou OpenAI platil pro Azure a jinam text nepustí. */
+    @Test
+    fun upgradeFromTenKeepsApprovalForAzureOnly() = runTest {
+        val call = upgradeFrom(10, listOf("UPDATE calls SET localOnly = 1, sendApproved = 1, favorite = 1 WHERE id = 3"))
+        assertTrue(call.favorite)
+        assertTrue(call.mayRead(SummaryService.AZURE))
+        assertFalse(call.mayRead(SummaryService.OPENAI))
     }
 
     @Test

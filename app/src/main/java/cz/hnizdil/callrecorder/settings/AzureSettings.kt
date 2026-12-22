@@ -22,7 +22,26 @@ import kotlinx.coroutines.flow.map
 enum class TranscriptService { AZURE, GEMINI, LOCAL, NONE }
 
 /** Kdo hovory shrnuje; [LOCAL] = stažený model přímo v telefonu, [NONE] = jen přepis. */
-enum class SummaryService { AZURE, LOCAL, NONE }
+enum class SummaryService { AZURE, LOCAL, NONE, OPENAI }
+
+/** Účet, ke kterému má aplikace klíč. */
+enum class Account { AZURE, GEMINI, OPENAI }
+
+/** Čí klíč služba potřebuje; null = žádný. */
+val TranscriptService.account: Account?
+    get() = when (this) {
+        TranscriptService.AZURE -> Account.AZURE
+        TranscriptService.GEMINI -> Account.GEMINI
+        TranscriptService.LOCAL, TranscriptService.NONE -> null
+    }
+
+/** Čí klíč služba potřebuje; null = text hovoru nikam neodchází. */
+val SummaryService.account: Account?
+    get() = when (this) {
+        SummaryService.AZURE -> Account.AZURE
+        SummaryService.OPENAI -> Account.OPENAI
+        SummaryService.LOCAL, SummaryService.NONE -> null
+    }
 
 /** Připojení ke službám, které hovory zpracovávají. */
 data class AzureSettings(
@@ -47,8 +66,10 @@ data class AzureSettings(
     val summaryService: SummaryService = SummaryService.AZURE,
     /** Model pro shrnutí v telefonu (id z LocalModels). */
     val summaryModel: String = "",
-    /** Služba, která naposledy odmítla klíč; null = o žádném problému se neví. */
-    val rejectedKey: TranscriptService? = null,
+    /** Účet, jehož klíč služba naposledy odmítla; null = o žádném problému se neví. */
+    val rejectedKey: Account? = null,
+    /** Klíč k OpenAI, jen pro shrnutí. */
+    val openAiKey: String = "",
 ) {
     /** Bez Azure to nejde ani s Gemini: přepisuje dlouhé hovory. */
     val isConfigured: Boolean get() = endpoint.isNotEmpty() && key.isNotEmpty()
@@ -64,14 +85,28 @@ data class AzureSettings(
 
     /** Má shrnutí z čeho vzniknout; [ready] = model je stažený. */
     fun canSummarize(ready: (String) -> Boolean): Boolean = when (summaryService) {
-        SummaryService.AZURE -> isConfigured
         SummaryService.LOCAL -> ready(summaryModel)
-        SummaryService.NONE -> false
+        else -> summarizesInCloud
     }
 
-    /** Odešel by požadavek na [service] se stejným klíčem jako podle [other]? */
-    fun hasSameKey(other: AzureSettings, service: TranscriptService): Boolean =
-        if (service == TranscriptService.GEMINI) geminiKey == other.geminiKey else key == other.key && endpoint == other.endpoint
+    /** Text hovorů odchází ke shrnutí do připojené služby. */
+    val summarizesInCloud: Boolean
+        get() = when (summaryService) {
+            SummaryService.AZURE -> isConfigured
+            SummaryService.OPENAI -> openAiKey.isNotEmpty()
+            SummaryService.LOCAL, SummaryService.NONE -> false
+        }
+
+    /** Odešel by požadavek na [account] se stejným klíčem jako podle [other]? */
+    fun hasSameKey(other: AzureSettings, account: Account?): Boolean = when (account) {
+        Account.AZURE -> key == other.key && endpoint == other.endpoint
+        Account.GEMINI -> geminiKey == other.geminiKey
+        Account.OPENAI -> openAiKey == other.openAiKey
+        null -> true
+    }
+
+    /** Služba klíč k účtu [account] naposledy odmítla. */
+    fun isRejected(account: Account?): Boolean = account != null && rejectedKey == account
 
     /** Klíč se nesmí dostat do logu ani chybové hlášky. */
     override fun toString() = "AzureSettings($endpoint, klíč ${if (key.isEmpty()) "chybí" else "uložen"}, $deployment, $transcriptService)"
@@ -109,6 +144,7 @@ class DataStoreAzureSettingsStore(
 
     private val keyCache = SecretCache()
     private val geminiKeyCache = SecretCache()
+    private val openAiKeyCache = SecretCache()
 
     /** Klíče dešifruje Keystore, to na hlavní vlákno nepatří. */
     override val settings: Flow<AzureSettings> = dataStore.data.map { it.toSettings() }.flowOn(Dispatchers.IO)
@@ -121,14 +157,10 @@ class DataStoreAzureSettingsStore(
             val next = transform(old)
             prefs[ENDPOINT] = next.endpoint
             // Nový klíč ještě nikdo neodmítl.
-            val changed = when (next.rejectedKey) {
-                TranscriptService.AZURE -> next.key != old.key || next.endpoint != old.endpoint
-                TranscriptService.GEMINI -> next.geminiKey != old.geminiKey
-                else -> true
-            }
-            prefs[REJECTED_KEY] = next.rejectedKey?.takeUnless { changed }?.name.orEmpty()
+            prefs[REJECTED_KEY] = next.rejectedKey?.takeIf { next.hasSameKey(old, it) }?.name.orEmpty()
             if (next.key != old.key || KEY !in prefs) prefs[KEY] = if (next.key.isEmpty()) "" else cipher.encrypt(next.key, AAD_KEY)
             if (next.geminiKey != old.geminiKey) prefs[GEMINI_KEY] = if (next.geminiKey.isEmpty()) "" else cipher.encrypt(next.geminiKey, AAD_GEMINI_KEY)
+            if (next.openAiKey != old.openAiKey) prefs[OPENAI_KEY] = if (next.openAiKey.isEmpty()) "" else cipher.encrypt(next.openAiKey, AAD_OPENAI_KEY)
             prefs[SERVICE] = next.transcriptService.name
             prefs[DEPLOYMENT] = next.deployment
             prefs[AUTO] = next.autoTranscribe
@@ -158,7 +190,8 @@ class DataStoreAzureSettingsStore(
             whisperAutoLanguage = this[WHISPER_AUTO_LANGUAGE] ?: defaults.whisperAutoLanguage,
             summaryService = SummaryService.entries.firstOrNull { it.name == this[SUMMARY_SERVICE] } ?: defaults.summaryService,
             summaryModel = this[SUMMARY_MODEL] ?: defaults.summaryModel,
-            rejectedKey = TranscriptService.entries.firstOrNull { it.name == this[REJECTED_KEY] },
+            rejectedKey = Account.entries.firstOrNull { it.name == this[REJECTED_KEY] },
+            openAiKey = openAiKeyCache.decrypt(this[OPENAI_KEY], cipher, AAD_OPENAI_KEY),
             userName = this[USER_NAME] ?: defaults.userName,
             vocabulary = this[VOCABULARY].orEmpty().lines().filter { it.isNotBlank() },
         )
@@ -190,6 +223,7 @@ class DataStoreAzureSettingsStore(
         val ENDPOINT = stringPreferencesKey("endpoint")
         val KEY = stringPreferencesKey("key")
         val GEMINI_KEY = stringPreferencesKey("gemini_key")
+        val OPENAI_KEY = stringPreferencesKey("openai_key")
         val SERVICE = stringPreferencesKey("transcript_service")
         val DEPLOYMENT = stringPreferencesKey("deployment")
         val AUTO = booleanPreferencesKey("auto_transcribe")
@@ -204,5 +238,6 @@ class DataStoreAzureSettingsStore(
         val VOCABULARY = stringPreferencesKey("vocabulary")
         const val AAD_KEY = "azure:key"
         const val AAD_GEMINI_KEY = "azure:gemini_key"
+        const val AAD_OPENAI_KEY = "azure:openai_key"
     }
 }

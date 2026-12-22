@@ -69,12 +69,19 @@ fun interface Summarizer {
     suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary
 }
 
-/** Shrnutí, úkoly a opravy přeslechů chatovacím modelem nasazeným v Azure. */
-class AzureSummarizer(http: AzureHttp) : Summarizer {
-    private val chat = AzureChat(http)
+/** Shrnutí modelem nasazeným v Azure. */
+class AzureSummarizer(http: AzureHttp) : ChatSummarizer(
+    AzureChat(http),
+    ChatErrors(
+        filtered = "Azure obsah hovoru odmítl (filtr obsahu)", tooLong = "Hovor je na shrnutí příliš dlouhý",
+        refused = "Model hovor shrnout odmítl", incomplete = "Azure vrátil neúplné shrnutí",
+    ),
+)
 
+/** Shrnutí, úkoly a opravy přeslechů chatovacím modelem; zadání i kontrola odpovědi jsou pro všechny služby stejné. */
+open class ChatSummarizer(private val chat: ChatModel, private val errors: ChatErrors) : Summarizer {
     override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary {
-        val result = chat.ask<Answer>(azure, PROMPT, describe(request), "call_summary", SCHEMA, ERRORS)
+        val result = chat.ask(azure, PROMPT, describe(request), "call_summary", SCHEMA, errors, Answer.serializer())
         val transcript = request.phrases.joinToString("\n") { it.second }.lowercase()
         return CallSummary(
             title = clean(result.title),
@@ -172,10 +179,6 @@ class AzureSummarizer(http: AzureHttp) : Summarizer {
     @Serializable private data class AnswerCorrection(val index: Int, val text: String, val uncertain: Boolean)
 
     private companion object {
-        val ERRORS = ChatErrors(
-            filtered = "Azure obsah hovoru odmítl (filtr obsahu)", tooLong = "Hovor je na shrnutí příliš dlouhý",
-            refused = "Model hovor shrnout odmítl", incomplete = "Azure vrátil neúplné shrnutí",
-        )
         val START: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d. M. yyyy H:mm", Locale.forLanguageTag("cs"))
 
         val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", Locale.forLanguageTag("cs"))

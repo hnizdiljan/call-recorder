@@ -7,7 +7,7 @@ import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.PhraseEntity
 import cz.hnizdil.callrecorder.data.StepStatus
 import cz.hnizdil.callrecorder.data.TranscriptDao
-import cz.hnizdil.callrecorder.data.mustNotLeave
+import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.local.AiService
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
@@ -16,7 +16,9 @@ import cz.hnizdil.callrecorder.recording.isPlayable
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
 import cz.hnizdil.callrecorder.settings.MicMode
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
+import cz.hnizdil.callrecorder.settings.account
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -114,6 +116,8 @@ class TranscriptionProcessor(
         if (settings.transcribes && forbidden(call, settings)) {
             if (!approve) return@withContext
             transcripts.approveAudio(callId, settings.recipient(call))
+            // Dotaz zmiňoval i shrnutí, jen když ho dělá služba; jinak se na odeslání textu aplikace zeptá znovu.
+            if (settings.summaryService.account != null) transcripts.approveText(callId, settings.summaryService)
         }
         if (transcripts.setStatus(callId, StepStatus.QUEUED, null) == 1) queueFor(settings).enqueue(callId, restart = true)
     }
@@ -284,14 +288,14 @@ class TranscriptionProcessor(
         } catch (e: ServiceException.BadKey) {
             val service = settings.recipient(call)
             // Odmítnutý byl ještě starý klíč, uživatel ho mezitím vyměnil.
-            if (!azure.current().hasSameKey(settings, service)) {
+            if (!azure.current().hasSameKey(settings, service.account)) {
                 transcripts.setStatus(callId, StepStatus.QUEUED, null)
                 return Outcome.RETRY
             }
             // Souběžný hovor už stejnou chybu ohlásil.
             if (calls.getById(callId)?.transcriptStatus != StepStatus.FAILED) fail(callId, e.message!!)
             failSameService(settings, service, e.message!!)
-            azure.update { it.copy(rejectedKey = service) }
+            azure.update { it.copy(rejectedKey = service.account) }
             Outcome.FAILED
         } catch (e: ServiceException) {
             fail(callId, e.message!!)
@@ -332,9 +336,9 @@ class TranscriptionProcessor(
         }
         finishedSides.remove(call.id)
         // Klíč, který služba dřív odmítla, zase platí.
-        if (settings.rejectedKey != null && settings.rejectedKey == settings.recipient(call)) azure.update { it.copy(rejectedKey = null) }
+        if (settings.isRejected(settings.recipient(call).account)) azure.update { it.copy(rejectedKey = null) }
         val trial = settings.transcribesLocally && !chosen.transcribesLocally
-        save(call, audio, heard, keepOriginal = trial, summarize = chosen.canSummarize(localReady) || chosen.summarizesInPhone && !trial, summarizesInPhone = chosen.summarizesInPhone)
+        save(call, audio, heard, keepOriginal = trial, summarize = chosen.canSummarize(localReady) || chosen.summarizesInPhone && !trial, summaryService = chosen.summaryService)
         return Outcome.DONE
     }
 
@@ -426,7 +430,7 @@ class TranscriptionProcessor(
      * upravenou nahrávku – jinak by mohla zůstat jediná, a přitom poškozená kopie. Pokusný přepis v telefonu ji nechá
      * ([keepOriginal]) pro službu, kterou se přepisuje jinak.
      */
-    private suspend fun save(call: CallEntity, audio: File, heard: Heard, keepOriginal: Boolean, summarize: Boolean, summarizesInPhone: Boolean) {
+    private suspend fun save(call: CallEntity, audio: File, heard: Heard, keepOriginal: Boolean, summarize: Boolean, summaryService: SummaryService) {
         val phrases = heard.phrases
         val isMine = if (heard.bySides) {
             phrases.map { it.speaker == SideTranscripts.ME }
@@ -450,8 +454,8 @@ class TranscriptionProcessor(
         // Ke shrnutí je hovor zařazený už v databázi; kdyby se úloha nenaplánovala, naváže na něj recover().
         if (saved && phrases.isNotEmpty()) {
             // Soukromý hovor bez souhlasu shrne jen telefon, jinam by shrnutí poslalo jeho text; nabídne se „Přesto shrnout“.
-            val mayLeave = calls.getById(call.id)?.mustNotLeave == false
-            if (summarize && (mayLeave || summarizesInPhone)) {
+            val mayLeave = calls.getById(call.id)?.mayRead(summaryService) == true
+            if (summarize && mayLeave) {
                 runCatching { summaryScheduler.enqueue(call.id, restart = true) }
             } else {
                 transcripts.setSummaryStatus(call.id, StepStatus.NONE)

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
+import cz.hnizdil.callrecorder.settings.SummaryService
 import cz.hnizdil.callrecorder.settings.TranscriptService
 import kotlinx.coroutines.flow.Flow
 
@@ -30,12 +31,12 @@ interface TranscriptDao {
     @Query("UPDATE calls SET transcriptStatus = :status, transcriptError = :error WHERE id = :callId")
     suspend fun setStatus(callId: Long, status: StepStatus, error: String?): Int
 
-    /** Souhlas s odesláním textu soukromého hovoru; zvuk se jím nepovoluje. */
-    @Query("UPDATE calls SET sendApproved = 1 WHERE id = :callId AND localOnly")
-    suspend fun approveText(callId: Long)
+    /** Souhlas s odesláním textu soukromého hovoru jen službě [to]; zvuk se jím nepovoluje. */
+    @Query("UPDATE calls SET sendApproved = 1, textTo = :to WHERE id = :callId AND localOnly")
+    suspend fun approveText(callId: Long, to: SummaryService)
 
-    /** Souhlas s odesláním zvuku soukromého hovoru jen službě [to]; text z něj vzniklý jde do Azure ke shrnutí. */
-    @Query("UPDATE calls SET sendApproved = 1, audioTo = :to WHERE id = :callId AND localOnly")
+    /** Souhlas s odesláním zvuku soukromého hovoru jen službě [to]. */
+    @Query("UPDATE calls SET audioTo = :to WHERE id = :callId AND localOnly")
     suspend fun approveAudio(callId: Long, to: TranscriptService)
 
     /**

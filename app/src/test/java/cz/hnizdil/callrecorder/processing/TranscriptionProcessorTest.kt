@@ -11,8 +11,10 @@ import cz.hnizdil.callrecorder.data.CallStorage
 import cz.hnizdil.callrecorder.data.ContactRules
 import cz.hnizdil.callrecorder.data.PrivacyRule
 import cz.hnizdil.callrecorder.data.StepStatus
+import cz.hnizdil.callrecorder.data.mayRead
 import cz.hnizdil.callrecorder.data.onlyMyVoice
 import cz.hnizdil.callrecorder.data.speakersKnown
+import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AudioSourceOption
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
@@ -26,8 +28,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -219,7 +221,7 @@ class TranscriptionProcessorTest {
         assertEquals(StepStatus.FAILED, call(short).transcriptStatus)
         assertEquals(StepStatus.QUEUED, call(long).transcriptStatus)
         assertEquals("ruční pokus v telefonu klíč nepotřebuje", StepStatus.QUEUED, call(trial).transcriptStatus)
-        assertEquals(TranscriptService.GEMINI, azure.current().rejectedKey)
+        assertEquals(Account.GEMINI, azure.current().rejectedKey)
         answer = { listOf(TranscribedPhrase(0, 0, 500, "Haló?")) }
         assertEquals(Outcome.DONE, again(short))
         assertNull("klíč zase platí", azure.current().rejectedKey)
@@ -1054,7 +1056,7 @@ class TranscriptionProcessorTest {
     fun audioNeedsItsOwnApprovalForEachService() = runTest {
         val id = insertCall()
         calls.update(call(id).copy(localOnly = true, durationSec = 60))
-        transcripts.approveText(id)
+        transcripts.approveText(id, SummaryService.AZURE)
         processor.request(id)
         processor.run(id)
         assertTrue("text není zvuk", sentFiles.isEmpty() && enqueued.isEmpty())
@@ -1097,6 +1099,19 @@ class TranscriptionProcessorTest {
         processor.request(id, approve = true)
         assertTrue(call(id).sendApproved)
         assertEquals(listOf(id to true), enqueued)
+    }
+
+    /** Dotaz při shrnutí v telefonu mluví jen o zvuku; pozdější přepnutí na službu textem neprojde bez dalšího dotazu. */
+    @Test
+    fun audioApprovalCoversTextOnlyWhenServiceSummarizes() = runTest {
+        val id = insertCall()
+        calls.update(call(id).copy(localOnly = true))
+        azure.update { it.copy(summaryService = SummaryService.LOCAL) }
+        processor.request(id, approve = true)
+        assertEquals(TranscriptService.AZURE to false, call(id).audioTo to call(id).sendApproved)
+        azure.update { it.copy(summaryService = SummaryService.OPENAI, openAiKey = "sk") }
+        processor.request(id, approve = true)
+        assertEquals("odeslání zvuku už schválené je, o textu dotaz nebyl", false, call(id).mayRead(SummaryService.OPENAI))
     }
 
     /** Výpadek u jedné strany nesmí znovu platit za druhou, která už přepsaná je. */

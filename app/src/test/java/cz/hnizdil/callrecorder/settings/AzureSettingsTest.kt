@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import cz.hnizdil.callrecorder.ui.settings.verifyOpenAiKey
+import cz.hnizdil.callrecorder.ui.settings.withoutOpenAi
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.SecretKeySpec
@@ -149,6 +151,22 @@ class AzureSettingsTest {
         assertEquals("tajny-gemini" to TranscriptService.GEMINI, store.current().let { it.geminiKey to it.transcriptService })
         assertFalse(store.dataStore.data.first().asMap().values.any { "tajny-gemini" in it.toString() })
         assertFalse(AzureSettings(geminiKey = "tajny-gemini").toString().contains("tajny-gemini"))
+    }
+
+    @Test
+    fun openAiKeyIsSavedOnlyWhenItWorks() = runTest {
+        val store = newStore()
+        store.update { it.copy(openAiKey = "stary", rejectedKey = Account.OPENAI) }
+        assertEquals("nový klíč odmítnutí maže, toto je první uložení", null, store.current().rejectedKey)
+        store.update { it.copy(rejectedKey = Account.OPENAI) }
+        assertEquals("nejde", store.verifyOpenAiKey("spatny") { "nejde" })
+        assertEquals("stary" to Account.OPENAI, store.current().let { it.openAiKey to it.rejectedKey })
+        assertNull(store.verifyOpenAiKey(" tajny-openai ") { assertEquals("tajny-openai", it.openAiKey); null })
+        assertEquals("tajny-openai" to null, store.current().let { it.openAiKey to it.rejectedKey })
+        assertFalse(store.dataStore.data.first().asMap().values.any { "tajny-openai" in it.toString() })
+        assertFalse(store.current().toString().contains("tajny-openai"))
+        assertNull(store.verifyOpenAiKey("dalsi") { store.update { it.withoutOpenAi() }; null })
+        assertEquals("odebrání během ověřování má přednost", "", store.current().openAiKey)
     }
 
     @Test
