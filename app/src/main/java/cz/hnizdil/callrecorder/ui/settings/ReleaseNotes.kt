@@ -8,7 +8,7 @@ data class Release(val version: String, val date: LocalDate, val news: List<Stri
 /** Novinky od nejnovější verze. S každým zvýšením `versionName` sem patří nová položka, hlídá to test. */
 val RELEASES = listOf(
     Release(
-        "0.9.0", LocalDate.of(2026, 12, 20),
+        "0.9.0", LocalDate.of(2026, 12, 22),
         listOf(
             "Přepis přímo v telefonu, zdarma a bez internetu. V Nastavení, Přepis a shrnutí si u volby „V telefonu“ stáhnete model.",
             "I shrnutí a úkoly umí připravit telefon sám, zdarma a bez odeslání textu. Model Gemma vyberete v Nastavení, Přepis a shrnutí.",
