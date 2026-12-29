@@ -173,8 +173,8 @@ class AppContainer(val context: Context) {
     }
 
     /**
-     * Změna služby nebo volby nabíjení přeřadí čekající přepisy; jinak by třeba dál čekaly na nabíječku. Běží od
-     * prvního použití přepisu, ať proces vznikl jakkoli.
+     * Změna služby, volby nabíjení nebo paměti přeřadí čekající přepisy; jinak by třeba dál čekaly na nabíječku. Běží
+     * od prvního použití přepisu, ať proces vznikl jakkoli.
      */
     private fun startRerouting(processor: TranscriptionProcessor) {
         appScope.launch {

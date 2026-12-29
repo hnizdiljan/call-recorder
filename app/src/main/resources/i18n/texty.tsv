@@ -127,7 +127,7 @@ Server neposlal úsek {0}	The server did not send part {0}	Serwer nie wysłał f
 Server poslal víc, než měl	The server sent more than it should have	Serwer wysłał więcej, niż powinien
 Knihovna pro model je poškozená. Stáhněte model v nastavení znovu.	The model’s library is damaged. Download the model again in settings.	Biblioteka modelu jest uszkodzona. Pobierz model ponownie w ustawieniach.
 Nahrávka nemá zvukovou stopu	The recording has no audio track	Nagranie nie ma ścieżki dźwiękowej
-Volné paměti je {0}, {1} začne od {2}	Free memory is {0}, {1} needs at least {2} to start	Wolna pamięć: {0}, {1} wymaga co najmniej {2}
+Při posledním pokusu bylo volné paměti {0}, {1} začne od {2}	Free memory was {0} at the last attempt, {1} needs at least {2} to start	Przy ostatniej próbie wolna pamięć wynosiła {0}, {1} wymaga co najmniej {2}
 V telefonu docházela paměť (zbývalo {0}), zpracování se zastavilo	The phone was running out of memory ({0} left), so processing stopped	W telefonie kończyła się pamięć (pozostało {0}), przetwarzanie zostało zatrzymane
 Model se nepodařilo načíst. Smažte ho a stáhněte znovu.	The model could not be loaded. Delete it and download it again.	Nie udało się wczytać modelu. Usuń go i pobierz ponownie.
 Model přepis nedokončil. Zkuste jiný model.	The model did not finish the transcript. Try another model.	Model nie dokończył transkrypcji. Wypróbuj inny model.
@@ -910,6 +910,9 @@ Text hovoru zůstane bez shrnutí a úkolů.	The text of the call stays without 
 Navrhovat nové kontakty	Suggest new contacts	Proponuj nowe kontakty
 V telefonu jen při nabíjení	On the phone only while charging	W telefonie tylko podczas ładowania
 Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte.	Processing keeps the phone busy for several minutes. While charging it does not use the battery, but the call waits until you plug the phone in.	Praca w telefonie obciąża go na kilka minut. Podczas ładowania nie zużywa baterii, ale rozmowa poczeka, aż podłączysz telefon.
+Nechat volnou paměť	Keep memory free	Zostaw wolną pamięć
+Práce v telefonu začne, jen když je volné paměti víc, a když klesne pod tuto hodnotu, zastaví se a zkusí to později.	Work on the phone starts only when more memory than this is free. When free memory drops below it, the work stops and tries again later.	Praca w telefonie zaczyna się tylko wtedy, gdy wolnej pamięci jest więcej. Gdy spadnie poniżej tej wartości, praca zatrzyma się i spróbuje później.
+Takhle málo paměti může přimět Android zavřít aplikace na pozadí, třeba budík nebo zdravotní aplikaci.	With this little memory, Android may close apps in the background, such as an alarm clock or a health app.	Przy tak małej ilości pamięci Android może zamknąć aplikacje w tle, na przykład budzik lub aplikację zdrowotną.
 Přepnout na {0}?	Switch to {0}?	Przełączyć na {0}?
 Pošlou se tam i čekající hovory ({0}). {1}	Waiting calls will be sent there too ({0}). {1}	Zostaną tam wysłane także oczekujące rozmowy ({0}). {1}
 Přepnout	Switch	Przełącz
@@ -930,7 +933,7 @@ Doplnit	Process	Uzupełnij
 Moje jméno	My name	Moje imię
 Shrnutí pak pozná, kdy se mluví o vás, a přepis jméno nezkomolí.	The summary then knows when people talk about you, and the transcript does not garble your name.	Podsumowanie rozpozna wtedy, kiedy mowa o tobie, a transkrypcja nie zniekształci imienia.
 Slovník	Vocabulary	Słownik
-Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují.	Names, companies and terms the transcript would otherwise garble. They are sent to the services that transcribe and summarise your calls.	Imiona, firmy i pojęcia, które transkrypcja inaczej zniekształca. Są wysyłane do usług, które tworzą transkrypcje i podsumowania rozmów.
+Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují. Model Whisper v telefonu je při přepisu nevyužije.	Names, companies and terms the transcript would otherwise garble. They are sent to the services that transcribe and summarise your calls. The Whisper model on the phone does not use them for transcription.	Imiona, firmy i pojęcia, które transkrypcja inaczej zniekształca. Są wysyłane do usług, które tworzą transkrypcje i podsumowania rozmów. Model Whisper w telefonie nie używa ich przy transkrypcji.
 Nový pojem	New term	Nowe pojęcie
 Přidat	Add	Dodaj
 Odebráno ze slovníku: {0}	Removed from the vocabulary: {0}	Usunięto ze słownika: {0}

@@ -133,9 +133,10 @@ class SummaryProcessor(
     }
 
     /** Kam a jestli vůbec teď shrnutí jdou; viz [TranscriptionProcessor.route]. */
-    fun route(settings: AzureSettings): Any = Triple(queueFor(settings), settings.summaryService, settings.canSummarize(localReady))
+    fun route(settings: AzureSettings): Any =
+        listOf(queueFor(settings), settings.summaryService, settings.canSummarize(localReady), settings.keepFreeMb)
 
-    /** Po změně služby nebo volby „jen při nabíjení“ přeřadí čekající hovory do fronty, která teď platí. */
+    /** Po změně služby, volby „jen při nabíjení“ nebo paměti přeřadí čekající hovory do fronty, která teď platí. */
     suspend fun reroute() {
         val settings = azure.current()
         if (waitsForModel(settings)) return

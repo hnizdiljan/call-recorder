@@ -28,15 +28,22 @@ import kotlinx.serialization.json.Json
 internal data class AiInput(
     val callId: Long,
     val model: String,
+    /** Kolik bajtů paměti má zůstat volných ostatním aplikacím. */
+    val keepFree: Long,
     /** Nahrávka k přepisu; null = shrnuje se [request]. */
     val audio: String? = null,
     /** Jazyk hovoru pro Whisper, třeba „cs“; [AUTO_LANGUAGE] = pozná ho model. Parakeet ho pozná vždy. */
     val speech: String = "cs",
+    /** Jména a pojmy, kterým má přepis dát přednost; Whisper je nevyužije. */
+    val vocabulary: List<String> = emptyList(),
     val previous: LocalRun? = null,
     val request: SummaryRequest? = null,
     /** Místo shrnutí zjistit, kdo je na druhé straně. */
     val contact: Boolean = false,
-)
+) {
+    /** Jiný přepis nebo model = jiný průběh shrnutí; na hranici paměti výsledek nezávisí. */
+    fun progressKey(): String = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(copy(keepFree = 0)).toByteArray()).toHexString()
+}
 
 internal const val AUTO_LANGUAGE = "auto"
 
@@ -115,10 +122,10 @@ class AiService : Service() {
         }
         val output = if (input.audio != null) {
             val transcriber = LocalTranscriber(
-                aiSound(), { engine(store, model, input.speech) },
-                previous = input.previous,
+                aiSound(), { engine(store, model, input.speech, input.vocabulary) },
+                keepFree = input.keepFree, previous = input.previous,
                 onLowMemory = onLowMemory,
-                checkpoints = { audio -> SpeechCheckpoints(File(progress, TRANSCRIPT), model, input.speech, audio) },
+                checkpoints = { audio -> SpeechCheckpoints(File(progress, TRANSCRIPT), model, input.speech, input.vocabulary, audio) },
             )
             val watch = scope.launch { transcriber.run.filterNotNull().collect { reply.progress(Json.encodeToString(it)) } }
             try {
@@ -128,24 +135,22 @@ class AiService : Service() {
             }
         } else {
             val request = requireNotNull(input.request)
-            val gemma = GemmaSummarizer(store, model, onLowMemory)
+            val gemma = GemmaSummarizer(store, model, input.keepFree, onLowMemory)
             if (input.contact) {
                 Json.encodeToString(gemma.findContact(request))
             } else {
-                // Jiný přepis nebo model = jiný průběh.
-                val key = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(input).toByteArray()).toHexString()
-                Json.encodeToString(gemma.summarize(request, File(progress, "$SUMMARY/$key")))
+                Json.encodeToString(gemma.summarize(request, File(progress, "$SUMMARY/${input.progressKey()}")))
             }
         }
         File(dir, "output").writeText(output)
     }
 
-    private fun engine(store: ModelStore, model: LocalModel, speech: String): SpeechEngine {
+    private fun engine(store: ModelStore, model: LocalModel, speech: String, vocabulary: List<String>): SpeechEngine {
         // Čtyři vlákna stačí; víc by na malých jádrech jen zahřívalo telefon.
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val assets = AssetReader { name -> assets.open("asr/$name").use { it.readBytes() } }
         return when (model.family) {
-            ModelFamily.PARAKEET -> ParakeetEngine(store.dir(model), assets, threads)
+            ModelFamily.PARAKEET -> ParakeetEngine(store.dir(model), assets, threads, vocabulary)
             ModelFamily.WHISPER -> WhisperEngine(store.dir(model), assets, threads, speech)
             ModelFamily.WHISPER_CPP -> Whisper(store.file(model, model.files.single().name), if (model.multilingual) speech else "cs", !model.multilingual)
             ModelFamily.GEMMA -> throw ServiceException.Rejected(tr("Tento model neumí přepisovat"))

@@ -132,8 +132,8 @@ class TranscriptionProcessor(
     }
 
     /**
-     * Po změně služby nebo volby „jen při nabíjení“ přeřadí čekající přepisy do fronty, která teď platí. Všechny fronty
-     * mají pro hovor tutéž úlohu, nová tak tu starou nahradí; jinak by třeba hovory dál čekaly na nabíječku.
+     * Po změně služby, volby „jen při nabíjení“ nebo paměti přeřadí čekající přepisy do fronty, která teď platí. Všechny
+     * fronty mají pro hovor tutéž úlohu, nová tak tu starou nahradí; jinak by třeba hovory dál čekaly na nabíječku.
      */
     suspend fun reroute() {
         val settings = azure.current()
@@ -149,7 +149,7 @@ class TranscriptionProcessor(
     }
 
     /** Kam a jestli vůbec teď přepisy jdou; přeřazovat má smysl, jen když se to změní. */
-    fun route(settings: AzureSettings): Pair<Any, Boolean> = queueFor(settings) to canRun(settings)
+    fun route(settings: AzureSettings): Any = Triple(queueFor(settings), canRun(settings), settings.keepFreeMb)
 
     /** Doplní přepis všem hovorům, které ho nemají; tiché nahrávky vynechá. Vrací jejich počet. */
     suspend fun requestMissing(): Int = withContext(NonCancellable) {

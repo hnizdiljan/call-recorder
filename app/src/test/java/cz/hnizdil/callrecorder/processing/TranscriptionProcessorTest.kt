@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -848,6 +849,13 @@ class TranscriptionProcessorTest {
         processor.reroute()
         assertEquals(listOf(id, id), queuedLocally)
         assertEquals(listOf(id), queuedForCharger)
+    }
+
+    /** Hovor čekající na paměť se po uvolnění hranice zkusí hned, ne až za několik hodin. */
+    @Test
+    fun memoryLimitChangeReroutes() {
+        val settings = AzureSettings(transcriptService = TranscriptService.LOCAL)
+        assertNotEquals(processor.route(settings), processor.route(settings.copy(keepFreeMb = 500)))
     }
 
     /** Soukromý hovor poslaný k přepisu v telefonu tím není schválený k odeslání; po přepnutí na Azure nikam neodejde. */

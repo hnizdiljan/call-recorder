@@ -57,7 +57,7 @@ class AzureSettingsTest {
         val store = newStore()
         assertEquals(AzureSettings(), store.current())
         assertFalse(store.current().isConfigured)
-        val expected = AzureSettings(endpoint, "tajny-klic", "model", autoTranscribe = false, vocabulary = listOf("Contoso", "Dallmayr"), userName = "Jan")
+        val expected = AzureSettings(endpoint, "tajny-klic", "model", autoTranscribe = false, vocabulary = listOf("Contoso", "Dallmayr"), userName = "Jan", keepFreeMb = 800)
         store.update { expected }
         assertEquals(expected, store.current())
         assertEquals(expected, store.settings.first())

@@ -55,10 +55,10 @@ class AiClient(
     /** Probíhající nebo poslední přepis; null, dokud od startu aplikace žádný nebyl. */
     val run: StateFlow<LocalRun?> = _run
 
-    val transcriber = Transcriber { audio, settings, _ ->
+    val transcriber = Transcriber { audio, settings, vocabulary ->
         try {
             Json.decodeFromString(
-                invoke { AiInput(callId(), settings.localModel, audio.path, settings.speechLanguage(Texts.output.language), previous = _run.value) },
+                invoke { AiInput(callId(), settings.localModel, settings.keepFreeBytes, audio.path, settings.speechLanguage(Texts.output.language), vocabulary, previous = _run.value) },
             )
         } finally {
             _run.update { it?.copy(running = false) }
@@ -67,10 +67,10 @@ class AiClient(
 
     val summarizer = object : Summarizer {
         override suspend fun summarize(request: SummaryRequest, azure: AzureSettings): CallSummary =
-            Json.decodeFromString(invoke { AiInput(callId(), azure.summaryModel, request = request) })
+            Json.decodeFromString(invoke { AiInput(callId(), azure.summaryModel, azure.keepFreeBytes, request = request) })
 
         override suspend fun findContact(request: SummaryRequest, azure: AzureSettings): ContactDetails =
-            Json.decodeFromString(invoke { AiInput(callId(), azure.summaryModel, request = request, contact = true) })
+            Json.decodeFromString(invoke { AiInput(callId(), azure.summaryModel, azure.keepFreeBytes, request = request, contact = true) })
     }
 
     /** Po pádu aplikace uprostřed výpočtu zůstane na disku zadání s přepisem a převedený zvuk. */

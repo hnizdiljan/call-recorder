@@ -21,6 +21,7 @@ class LocalTranscriber(
     private val engine: () -> SpeechEngine,
     private val decode: (File, File) -> SpeechSource = { audio, temp -> PcmFile.decode(audio, temp) },
     private val memory: () -> PhoneMemory = PhoneMemory::read,
+    private val keepFree: Long,
     /** Průběh předchozí strany téhož hovoru; krajní hodnoty paměti platí pro celý hovor. */
     previous: LocalRun? = null,
     private val checkpoints: (File) -> SpeechCheckpoints? = { null },
@@ -32,7 +33,7 @@ class LocalTranscriber(
 
     suspend fun transcribe(audio: File, model: LocalModel): List<TranscribedPhrase> = withContext(Dispatchers.IO) {
         // Nestačí-li paměť, přepis se odloží; nahrávka se kvůli tomu zbytečně nepřevádí.
-        memory().requireFor(model)
+        memory().requireFor(model, keepFree)
         tempDir.mkdirs()
         // Pád uprostřed přepisu nechá dočasný zvuk; běží vždy jen jeden přepis, ostatní jsou zbytky.
         tempDir.listFiles { f -> f.name.startsWith(TEMP) && f.name.endsWith(".pcm") }?.forEach { it.delete() }
@@ -71,7 +72,7 @@ class LocalTranscriber(
 
     /** Hlásí průběh přepisu a hlídá při něm paměť. */
     private suspend fun <T> watched(audio: File, model: LocalModel, chunks: Int, block: suspend (onChunk: (Int) -> Unit) -> T): T {
-        val before = memory().requireFor(model)
+        val before = memory().requireFor(model, keepFree)
         val (recording, side) = sideOf(audio)
         val previous = _run.value?.takeIf { it.recording == recording }
         val startFree = shown(before.free)
@@ -80,7 +81,7 @@ class LocalTranscriber(
             used = 0, mostUsed = previous?.mostUsed ?: 0,
         )
         try {
-            return whileMemoryLasts(memory, onMemory = { now ->
+            return whileMemoryLasts(memory, keepFree, onMemory = { now ->
                 // Zaokrouhleno na zobrazenou desetinu GB: stejný stav se nehlásí a obrazovka se nepřekresluje.
                 val used = shown((now.own - before.own).coerceAtLeast(0))
                 val free = shown(now.free)
