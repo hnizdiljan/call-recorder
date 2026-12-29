@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -262,7 +263,8 @@ fun LazyListScope.transcript(
 ) {
     if (phrases.isEmpty()) return
     item(key = "transcript-title") {
-        Row(Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Výška je stejná s tlačítkem i bez něj. Jinak by nadpis na horním okraji měnil výšku pořád dokola a přepis by se cukal.
+        Row(Modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, top = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Přepis"), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             if (phrases.size > 8 && canExpand()) ActionText(tr("Celý přepis"), onClick = onExpand)
         }
