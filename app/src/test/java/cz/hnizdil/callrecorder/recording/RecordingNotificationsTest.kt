@@ -116,6 +116,19 @@ class RecordingNotificationsTest {
         assertEquals(R.drawable.ic_stat_call, icon())
     }
 
+    /** Obecný trojúhelník Androidu by neprozradil, že se ozývá tato aplikace. */
+    @Test
+    fun problemHasTheIconOfTheApp() {
+        fun icon() = shown().single().smallIcon.resId
+        notifications.showDirectResult(ok = false, message = "x", offerWifi = false)
+        assertEquals(R.drawable.ic_stat_problem, icon())
+        notifications.showDirectResult(ok = true, message = "x", offerWifi = false)
+        assertEquals(R.drawable.ic_stat_call, icon())
+        notifications.clearDirect()
+        notifications.showBackupProblem("x")
+        assertEquals(R.drawable.ic_stat_problem, icon())
+    }
+
     @Test
     fun questionDoesNotOutliveTheCall() {
         notifications.showRecording(1)
