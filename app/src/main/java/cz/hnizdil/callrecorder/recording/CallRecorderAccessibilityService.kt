@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import cz.hnizdil.callrecorder.CallRecorderApp
 import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.direct.OfflineStart
 import cz.hnizdil.callrecorder.direct.PairingPad
 import cz.hnizdil.callrecorder.direct.SafeCapture
 import cz.hnizdil.callrecorder.direct.usbChanges
@@ -172,7 +173,7 @@ class CallRecorderAccessibilityService : AccessibilityService(), DialerClickActi
 
     private fun showDirectStopped() = (application as CallRecorderApp).container.direct.let { direct ->
         val hopeless = (direct.state.value as? DirectState.Failed)?.hopeless == true
-        notifications.showDirectStopped(startsAlone = direct.autoStart.value == AutoStart.ON && !hopeless, noWifi = !direct.checkPhone().wifi)
+        notifications.showDirectStopped(startsAlone = direct.autoStart.value == AutoStart.ON && !hopeless, noWifi = !direct.checkPhone().wifi && direct.offline.value != OfflineStart.ON)
     }
 
     /** Zaregistruje sledování hovorů, pokud už je k tomu oprávnění (volá i kontrola oprávnění po udělení). */

@@ -9,6 +9,17 @@ Přímý záznam hovoru**, kde je i návod. Nepotřebuje root, počítač ani da
 - Po spuštění bezdrátové ladění zase vypněte. Ladění přes USB musí zůstat zapnuté, jinak Android pomocníka ukončí.
 - Po restartu telefonu a po přepnutí režimu USB (Android Auto přes kabel, spacedesk) se pomocník spouští znovu a aplikace na to upozorní. Na přání to na známé Wi-Fi udělá sama: dostane právo měnit nastavení telefonu a bezdrátové ladění zapne jen na dobu spouštění. Android ale párování po 7 dnech zapomene; kdo nechce kód zadávat znovu, zapne ve vývojářských možnostech **Vypnout časový limit autorizací adb**. Záložní nahrávání mikrofonem funguje jen se zapnutou službou usnadnění.
 
+## Spouštění bez Wi-Fi
+
+Android Auto přes kabel přepne režim USB, tím restartuje ladění a pomocníka ukončí; stejně tak odpojení kabelu.
+Bezdrátové ladění v autě bez Wi-Fi neposlouchá, proto se pomocník bez této volby spustí až na známé Wi-Fi.
+Volba **Spouštět i bez Wi-Fi** je pod spouštěním po restartu a je vypnutá:
+
+- Při spuštění na známé Wi-Fi aplikace otevře ladění na pevném portu 47155. Přepnutí USB ho nezavře, takže pomocníka pak spustí uvnitř telefonu sama, i bez Wi-Fi.
+- Po restartu telefonu je port zavřený. Otevře se znovu, až se přímý záznam jednou spustí na známé Wi-Fi.
+- Port je dostupný i z okolní sítě, tedy i na cizích Wi-Fi. Připojí se k němu jen spárovaná aplikace a počítače, které už mají ladění povolené; nové zařízení musíte na telefonu potvrdit.
+- Vypnutím volby, automatického spouštění nebo celého přímého záznamu se port zavře. Po odinstalování aplikace ho zavře restart telefonu.
+
 ## Přímý záznam bez služby usnadnění
 
 Hodí se, když službu usnadnění zapnout nejde, třeba kvůli Pokročilé ochraně. Párovací kód se pak píše do upozornění

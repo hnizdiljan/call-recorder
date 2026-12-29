@@ -12,7 +12,9 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -50,6 +52,8 @@ class DirectSetupTest {
             this.input = input
             return answer
         }
+        override fun isOpen(port: Int) = false
+        override fun restart(port: Int, mode: String) = throw AssertionError("ladění se nemá restartovat")
     }
 
     private var lastMessage = ""
@@ -76,6 +80,7 @@ class DirectSetupTest {
         /** Ladění USB je vypnuté, pomocník bez bezdrátového nežije. */
         var needed = false
         override fun network() = networks.value
+        override var bootCount = 7
     }
     private val planned = mutableListOf<Boolean>()
     /** Starší pomocník oprávnění dát neumí. */
@@ -512,6 +517,174 @@ class DirectSetupTest {
         auto.leftOn = true
         setup.recover()
         assertEquals(emptyList<Boolean>(), switch.changes)
+    }
+
+    /** Restart ladění ukončí pomocníka; pevný port přežije, dokud ho aplikace nezavře. */
+    private inner class CarPhone(var portOpen: Boolean = false, val opens: Boolean = true) : PhoneDebugging {
+        val steps = mutableListOf<String>()
+        var helperRuns = false
+        init { if (portOpen) auto.portOpenedIn = switch.bootCount }
+        override suspend fun pairingPort(timeoutMs: Long): Int? = null
+        override suspend fun connectionPort() = if (switch.isOn && switch.network() != null) 2222 else null
+        override fun pair(port: Int, code: String) = Unit
+        override fun isOpen(port: Int) = port == OFFLINE_PORT && portOpen
+        override fun restart(port: Int, mode: String) {
+            steps += "$port $mode"
+            helperRuns = false
+            if (opens) portOpen = mode == "tcpip:$OFFLINE_PORT"
+            throw java.io.EOFException() // restart spojení utrhne
+        }
+        override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String {
+            steps += "$port pomocník"
+            helperRuns = true
+            return "PORT 4321\n"
+        }
+    }
+    @Volatile private var calling = false
+    /** Bez Wi-Fi telefon o síti neohlásí vůbec nic, ani že chybí. */
+    private val silentSwitch = object : DebuggingSwitch by switch {
+        override val networks = switch.networks.filterNotNull()
+        override var isOn by switch::isOn
+    }
+    private fun inCar(phone: CarPhone) = DirectSetup(
+        store, phone, notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, silentSwitch,
+        ping = { phone.helperRuns }, allow = { true }, revoke = { true }, quit = {}, settleMs = 0, inCall = { calling },
+    )
+
+    @Test
+    fun openPortStartsHelperWithoutWifi() = runTest {
+        prepareAuto(); auto.offline = true; switch.networks.value = null
+        val phone = CarPhone(portOpen = true)
+        val setup = inCar(phone)
+        setup.startAlone()
+        assertEquals(DirectState.Running, setup.state.value)
+        assertEquals(listOf("$OFFLINE_PORT pomocník"), phone.steps)
+        assertEquals("bezdrátové ladění není potřeba", emptyList<Boolean>(), switch.changes)
+    }
+
+    /** Cizí Wi-Fi, kde se spustil přes pevný port, se nesmí stát známou: bezdrátové ladění tam nikdo nepovolil. */
+    @Test
+    fun openPortDoesNotMakeStrangeNetworkKnown() = runTest {
+        prepareAuto(); auto.offline = true; switch.networks.value = "kavárna"
+        val setup = inCar(CarPhone(portOpen = true))
+        setup.startAlone()
+        assertEquals(DirectState.Running, setup.state.value)
+        assertFalse(auto.knows("kavárna"))
+    }
+
+    /** Po restartu telefonu je port zavřený a otevřít ho jde jen přes bezdrátové ladění. */
+    @Test
+    fun portOpensWithFirstStartOnKnownNetwork() = runTest {
+        prepareAuto(); auto.offline = true; switch.networks.value = null
+        val phone = CarPhone()
+        val setup = inCar(phone)
+        val waiting = launch { setup.startAlone() }
+        testScheduler.advanceUntilIdle()
+        assertEquals(emptyList<String>(), phone.steps)
+        assertEquals(OfflineStart.WAITING, setup.offline.value)
+        switch.networks.value = "doma"
+        waiting.join()
+        assertEquals("pomocník až po restartu ladění", listOf("2222 tcpip:$OFFLINE_PORT", "$OFFLINE_PORT pomocník"), phone.steps)
+        assertEquals(listOf(true, false), switch.changes)
+        assertEquals(OfflineStart.ON, setup.offline.value)
+    }
+
+    /** Telefon, který pevný port nedovolí, nesmí přijít o přímý záznam úplně. */
+    @Test
+    fun helperStartsEvenWhenPortDoesNotOpen() = runTest {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(opens = false)
+        val setup = inCar(phone)
+        setup.startAlone()
+        assertEquals(DirectState.Running, setup.state.value)
+        assertEquals("2222 pomocník", phone.steps.last())
+        assertEquals(OfflineStart.WAITING, setup.offline.value)
+    }
+
+    @Test
+    fun switchOpensAndClosesPort() = runBlocking {
+        prepareAuto()
+        val phone = CarPhone().apply { helperRuns = true }
+        val setup = inCar(phone)
+        setup.setOffline(true).join()
+        assertEquals(OfflineStart.ON, setup.offline.value)
+        assertTrue(phone.portOpen); assertTrue(phone.helperRuns)
+        setup.setOffline(false).join()
+        assertEquals(OfflineStart.OFF, setup.offline.value)
+        assertFalse(phone.portOpen)
+        assertTrue("přes Wi-Fi se spustí znovu", phone.helperRuns)
+        assertEquals("2222 pomocník", phone.steps.last())
+    }
+
+    /** Otevření portu pomocníka restartuje, nahrávaný hovor by se přerušil. */
+    @Test
+    fun portDoesNotOpenDuringCall() = runBlocking {
+        prepareAuto(); calling = true
+        val phone = CarPhone().apply { helperRuns = true }
+        val setup = inCar(phone)
+        setup.setOffline(true).join()
+        assertEquals(emptyList<String>(), phone.steps)
+        assertEquals(OfflineStart.WAITING, setup.offline.value)
+        calling = false
+        setup.checkUp()
+        assertEquals(OfflineStart.ON, setup.offline.value)
+    }
+
+    @Test
+    fun portIsClosedWithAutoStartAndWithDirectRecording() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true).apply { helperRuns = true }
+        inCar(phone).setAutoStart(false).join()
+        assertFalse(phone.portOpen); assertFalse(auto.offline)
+        assertTrue("běžící záznam se vypnutím volby neztratí", phone.helperRuns)
+        prepareAuto(); auto.offline = true; phone.portOpen = true; auto.portOpenedIn = switch.bootCount
+        inCar(phone).turnOff().join()
+        assertFalse(phone.portOpen); assertFalse(auto.offline)
+    }
+
+    /** Port, o kterém si uživatel myslí, že je zavřený, nesmí zůstat otevřený potichu. */
+    @Test
+    fun portThatStaysOpenIsReported() = runBlocking {
+        prepareAuto(); auto.offline = true
+        inCar(CarPhone(portOpen = true, opens = false)).setOffline(false).join()
+        assertTrue(lastMessage, "restartem telefonu" in lastMessage)
+        assertEquals("nové spuštění pomocníka upozornění nesmaže", "chyba", events.last())
+    }
+
+    /** Zavření portu pomocníka ukončí, nahrávaný hovor by se přerušil. */
+    @Test
+    fun portClosesAfterCall() = runBlocking {
+        prepareAuto(); auto.offline = true; calling = true
+        val phone = CarPhone(portOpen = true).apply { helperRuns = true }
+        val closing = inCar(phone).setOffline(false)
+        delay(500)
+        assertTrue(phone.helperRuns); assertTrue(phone.portOpen)
+        calling = false
+        closing.join()
+        assertFalse(phone.portOpen); assertFalse(auto.offline)
+    }
+
+    /** Po restartu telefonu ladění na portu neposlouchá; kdo tam je, nesmí dostat podpis ani klíč pomocníka. */
+    @Test
+    fun strangerOnPortAfterRebootGetsNothing() = runTest {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true)
+        switch.bootCount++
+        val setup = inCar(phone)
+        setup.startAlone()
+        assertEquals(DirectState.Running, setup.state.value)
+        assertEquals(listOf("2222 pomocník"), phone.steps)
+        assertEquals(OfflineStart.WAITING, setup.offline.value)
+    }
+
+    /** Klíč podepisuje otisk, který si ladění vymyslelo; podpis musí odpovídat běžnému SHA-1 s RSA. */
+    @Test
+    fun signedTokenIsSha1Signature() {
+        val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val data = "cokoli".toByteArray()
+        val token = java.security.MessageDigest.getInstance("SHA-1").digest(data)
+        val signature = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding").run { init(javax.crypto.Cipher.ENCRYPT_MODE, keys.private); doFinal(AdbKey.digestInfo(token)) }
+        assertTrue(java.security.Signature.getInstance("SHA1withRSA").run { initVerify(keys.public); update(data); verify(signature) })
     }
 
     private fun turningOff(revoke: (DirectEndpoint) -> Boolean) = DirectSetup(

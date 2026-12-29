@@ -18,10 +18,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Spojení s posledním spuštěným pomocníkem, uložené šifrovaně. */
 class DirectStore(private val file: File, private val cipher: SecretCipher) {
@@ -66,6 +68,9 @@ interface PhoneDebugging {
     fun pair(port: Int, code: String)
     /** [input] jde na standardní vstup příkazu; do systémového logu se nezapisuje, na rozdíl od [command]. */
     fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String
+    fun isOpen(port: Int): Boolean
+    /** Restartuje ladění s jiným [mode] („tcpip:port“, „usb:“). Pomocníka tím ukončí a spojení se může utrhnout dřív, než odpoví. */
+    fun restart(port: Int, mode: String)
 }
 
 class LocalDebugging(private val ports: AdbPorts) : PhoneDebugging {
@@ -78,9 +83,14 @@ class LocalDebugging(private val ports: AdbPorts) : PhoneDebugging {
         Unit
     }
 
-    override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String = AdbKey.connect(port).use { socket ->
-        AdbConnection.open(socket.inputStream, socket.outputStream) { AdbKey.tls(socket).let { it.inputStream to it.outputStream } }
-            .shell(command, input, until)
+    override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String = open(port) { it.shell(command, input, until) }
+
+    override fun isOpen(port: Int) = isInUse(port)
+
+    override fun restart(port: Int, mode: String) { open(port) { it.service(mode) } }
+
+    private fun <T> open(port: Int, block: (AdbConnection) -> T): T = AdbKey.connect(port).use { socket ->
+        block(AdbConnection.open(socket.inputStream, socket.outputStream, AdbKey::sign) { AdbKey.tls(socket).let { it.inputStream to it.outputStream } })
     }
 
     private companion object {
@@ -105,6 +115,15 @@ sealed interface DirectState {
 
 /** Spouštění po restartu; [NEEDS_RESTART] = chybí právo, dá ho až nově spuštěný pomocník. */
 enum class AutoStart { OFF, ON, NEEDS_RESTART }
+
+/** Spouštění bez Wi-Fi; [WAITING] = port ladění je zavřený, otevře ho až příští spuštění na známé Wi-Fi. */
+enum class OfflineStart { OFF, WAITING, ON }
+
+/**
+ * Pevný port ladění, na kterém jde pomocníka spustit bez Wi-Fi; přepnutí USB ho nezavře, restart telefonu ano.
+ * Záměrně jiný než obvyklý 5555, na kterém ladění v cizích sítích hledají útočníci.
+ */
+internal const val OFFLINE_PORT = 47155
 
 private class NeedsUsbDebugging : IOException(tr("Zapněte v telefonu Ladění přes USB, jinak se přímý záznam hned ukončí."))
 
@@ -158,6 +177,8 @@ class DirectSetup(
     private val mutableAskAutoStart = MutableStateFlow(!auto.isOn && !auto.answered)
     /** Nabídnout po zprovoznění spouštění bez uživatele? Sám by si přepínače nemusel všimnout. */
     val askAutoStart: StateFlow<Boolean> = mutableAskAutoStart
+    private val mutableOffline = MutableStateFlow(if (auto.offline) OfflineStart.WAITING else OfflineStart.OFF)
+    val offline: StateFlow<OfflineStart> = mutableOffline
     val isSetUp: Boolean get() = store.isSetUp
     /** Klíč pomocníka spuštěného starší verzí mohl skončit v systémovém logu; nové spuštění ho vymění. */
     val keyExposed: Boolean get() = store.load()?.exposed == true
@@ -174,6 +195,20 @@ class DirectSetup(
         // Běžící pomocník může jednou zaváhat; prohlásit ho za vypnutého by zastavilo nahrávání.
         val running = answers() || state.value == DirectState.Running && store.isSetUp && run { delay(settleMs); answers() }
         if (!busy && (running || state.value !is DirectState.Failed)) mutableState.value = if (running) DirectState.Running else DirectState.Off
+        withContext(Dispatchers.IO) { refreshOffline() }
+    }
+
+    /** Po restartu telefonu ladění na portu neposlouchá; kdo na něm pak je, nesmí dostat podpis ani klíč pomocníka. */
+    private val openedPort get() = auto.portOpenedIn == switch.bootCount
+
+    private fun portOpen() = openedPort && debugging.isOpen(OFFLINE_PORT)
+
+    private fun refreshOffline() {
+        mutableOffline.value = when {
+            !auto.offline -> OfflineStart.OFF
+            portOpen() -> OfflineStart.ON
+            else -> OfflineStart.WAITING
+        }
     }
 
     fun beginPairing() = launch {
@@ -203,15 +238,19 @@ class DirectSetup(
      */
     fun start() = launch(waitForWifi = true) {
         if (!switch.allowed) return@launch startHelper()
-        withDebugging { startHelper(alone = true) }
-        checkSurvived()
+        startAndCheck()
         announce()
     }
 
-    /** Bez ladění USB ukončí Android pomocníka, jakmile se bezdrátové ladění vypne. */
-    private suspend fun checkSurvived() {
+    private suspend fun startAndCheck() {
+        mutableState.value = DirectState.Starting
+        val offline = offlineReady()
+        if (offline) startHelper(alone = true) else withDebugging { startHelper(alone = true) }
         delay(settleMs)
-        if (!answersNow()) throw NeedsUsbDebugging()
+        if (answersNow()) return
+        // Bez ladění USB ukončí Android pomocníka, jakmile se bezdrátové vypne. Přes pevný port se nic nevypíná,
+        // tam ho ukončilo další přepnutí USB a příští pokus vyjde.
+        throw if (offline) IOException(tr("Pomocník neodpovídá")) else NeedsUsbDebugging()
     }
 
     /**
@@ -220,10 +259,69 @@ class DirectSetup(
      */
     fun setAutoStart(on: Boolean) = scope.launch(Dispatchers.IO) {
         answerAutoStart(true)
-        if (on) auto.turnOn() else auto.turnOff()
+        if (on) auto.turnOn() else { stopOffline(); auto.turnOff() }
         askForPermission()
         mutableAutoStart.value = autoStartState()
         scheduleCheckUp(on)
+    }
+
+    /** Zapnutí port otevře hned, jen když je telefon na známé Wi-Fi a nevolá se; jinak až při příštím spuštění. */
+    fun setOffline(on: Boolean) = scope.launch(Dispatchers.IO) {
+        if (on) {
+            auto.offline = true
+            refreshOffline()
+            checkUp()
+        } else {
+            stopOffline()
+        }
+        startAlone()
+    }
+
+    /** Zavření portu ukončí i pomocníka, na známé Wi-Fi se proto hned spustí znovu. */
+    private suspend fun stopOffline() {
+        while (inCall()) delay(RESTART_STEP_MS)
+        if (!auto.offline) return
+        auto.offline = false
+        val closed = closeOffline()
+        refresh()
+        if (state.value != DirectState.Running && switch.allowed && onKnownNetwork) startOnce()
+        // Až nakonec, povedené spuštění upozornění maže.
+        if (!closed) reportOpenPort()
+    }
+
+    /** false = port zůstal otevřený. */
+    private suspend fun closeOffline(): Boolean {
+        if (portOpen()) restartDebugging(OFFLINE_PORT, "usb:", open = false)
+        val closed = !portOpen()
+        if (closed) auto.portOpenedIn = null
+        refreshOffline()
+        return closed
+    }
+
+    private fun reportOpenPort() =
+        notifier.showDirectResult(false, tr("Ladění pro spouštění bez Wi-Fi se nepodařilo zavřít. Zavřete ho restartem telefonu."))
+
+    private suspend fun openOffline() {
+        if (debugging.isOpen(OFFLINE_PORT)) return
+        val port = wirelessPort()
+        // Už před otevřením: kdyby se spouštění uprostřed zrušilo, nešel by port zavřít.
+        auto.portOpenedIn = switch.bootCount
+        restartDebugging(port, "tcpip:$OFFLINE_PORT", open = true)
+    }
+
+    /** Počká, až bude port [OFFLINE_PORT] ve stavu [open]; jak to dopadlo, si ověří volající. */
+    private suspend fun restartDebugging(port: Int, mode: String, open: Boolean) {
+        try {
+            debugging.restart(port, mode)
+        } catch (e: IOException) {
+            // Restart spojení běžně utrhne; jestli proběhl, ukáže až port. Neznámý klíč ohlásí spuštění, které následuje.
+        }
+        withTimeoutOrNull(RESTART_WAIT_MS) { while (debugging.isOpen(OFFLINE_PORT) != open) delay(RESTART_STEP_MS) }
+    }
+
+    /** Po přepnutí USB se ladění restartuje a port je chvíli zavřený. */
+    private suspend fun offlineReady() = auto.offline && openedPort && withContext(Dispatchers.IO) {
+        withTimeoutOrNull(RESTART_WAIT_MS) { while (!debugging.isOpen(OFFLINE_PORT)) delay(RESTART_STEP_MS); true } ?: false
     }
 
     /** Uživatel samostatné spouštění nechce; najde ho dál pod přepínačem. */
@@ -259,7 +357,8 @@ class DirectSetup(
     private val onKnownNetwork get() = switch.network()?.let(auto::knows) == true
 
     /**
-     * Spustí pomocníka bez uživatele. Počká na Wi-Fi, na které už běžel, a ladění zapne jen na dobu spouštění.
+     * Spustí pomocníka bez uživatele. Počká na Wi-Fi, na které už běžel, a ladění zapne jen na dobu spouštění;
+     * s otevřeným pevným portem Wi-Fi nepotřebuje.
      * Vrátí se, až pomocník běží nebo když dojdou pokusy; neúspěch ohlásí.
      */
     suspend fun startAlone() {
@@ -268,8 +367,9 @@ class DirectSetup(
             mutableStartsAlone.value = true
             val waits = ArrayDeque(RETRY_MS)
             // Pomocníka mezitím mohl na nové Wi-Fi spustit uživatel, pak už není na co čekat.
-            combine(switch.networks.distinctUntilChanged(), state.map { it == DirectState.Running }.distinctUntilChanged()) { network, runs -> network to runs }
-                .first { (network, runs) -> runs || network != null && auto.knows(network) && tryHere(waits) }
+            // Bez Wi-Fi telefon o síti nic neohlásí, první stav se proto zjistí přímo.
+            combine(switch.networks.onStart { emit(switch.network()) }.distinctUntilChanged(), state.map { it == DirectState.Running }.distinctUntilChanged()) { network, runs -> network to runs }
+                .first { (network, runs) -> runs || (network != null && auto.knows(network) || offlineReady()) && tryHere(waits) }
         } finally {
             mutableStartsAlone.value = false
             aloneLock.unlock()
@@ -284,7 +384,7 @@ class DirectSetup(
             refresh()
             if (state.value == DirectState.Running) return true
             if (busy) continue
-            if (!onKnownNetwork) return false
+            if (!onKnownNetwork && !offlineReady()) return false
             startOnce()
             if (state.value == DirectState.Running) return true
             if ((state.value as? DirectState.Failed)?.hopeless == true) break
@@ -303,15 +403,15 @@ class DirectSetup(
             refresh()
             // Klíč, který mohl skončit v systémovém logu, se vymění novým spuštěním pomocníka.
             val stale = store.load()?.exposed == true
-            if (!busy && onKnownNetwork && (state.value != DirectState.Running || stale)) startOnce()
+            val runs = state.value == DirectState.Running && !stale && offline.value != OfflineStart.WAITING
+            if (!busy && !runs && (onKnownNetwork || offlineReady())) startOnce()
         } finally {
             aloneLock.unlock()
         }
     }
 
     private suspend fun startOnce() = launch(alone = true) {
-        withDebugging { startHelper(alone = true) }
-        checkSurvived()
+        startAndCheck()
         notifier.clearDirect()
     }.join()
 
@@ -332,9 +432,14 @@ class DirectSetup(
 
     /** Spustí příkaz přes ladění a zapamatuje si, že tady to jde. */
     private suspend fun connect(command: String, input: ByteArray? = null, until: (String) -> Boolean = { false }): String {
-        val port = debugging.connectionPort() ?: throw if (switch.network() == null) NoWifi() else IOException(tr("Bezdrátové ladění není zapnuté"))
-        return debugging.shell(port, command, input, until).also { auto.connected(switch.network()) }
+        if (auto.offline && !portOpen()) openOffline()
+        refreshOffline()
+        if (offline.value == OfflineStart.ON) return debugging.shell(OFFLINE_PORT, command, input, until)
+        return debugging.shell(wirelessPort(), command, input, until).also { auto.connected(switch.network()) }
     }
+
+    private suspend fun wirelessPort() =
+        debugging.connectionPort() ?: throw if (switch.network() == null) NoWifi() else IOException(tr("Bezdrátové ladění není zapnuté"))
 
     fun cancel() {
         job?.cancel()
@@ -352,13 +457,16 @@ class DirectSetup(
             if (switch.allowed) existing?.let { runCatching { revoke(it) } }
             val kept = switch.allowed
             existing?.let { runCatching { quit(it) } }
+            val closed = closeOffline()
             store.clear()
             auto.turnOff()
+            refreshOffline()
             answerAutoStart(false)
             scheduleCheckUp(false)
             mutableAutoStart.value = autoStartState()
             mutableState.value = DirectState.Off
             if (kept) notifier.showDirectPermissionKept()
+            if (!closed) reportOpenPort()
         }
     }
 
@@ -433,6 +541,9 @@ class DirectSetup(
         /** Uživatel mezitím hledá v nastavení okno s kódem. */
         private const val OPENING_WAIT_MS = 5 * 60_000L
         private const val OPEN_WAIT_MS = 10_000L
+        /** Restart ladění trvá zlomek vteřiny, přepínání USB v autě ho ale opakuje. */
+        private const val RESTART_WAIT_MS = 5_000L
+        private const val RESTART_STEP_MS = 200L
         /** Po restartu chvíli trvá, než telefon ladění v síti ohlásí. */
         private val RETRY_MS = listOf(3_000L, 20_000L, 60_000L, 10 * 60_000L)
         private val READY = Regex(DirectHelper.READY + "(\\d+)\\s")

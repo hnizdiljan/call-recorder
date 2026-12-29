@@ -13,7 +13,7 @@ import java.nio.ByteOrder
 /** Telefon náš klíč nezná (nebo už zapomněl), je potřeba nové párování. */
 class NotPaired : IOException(tr("Telefon aplikaci nezná, spárujte ji znovu"))
 
-/** Nejmenší klient adb: po TLS spustí v telefonu jeden příkaz a vrátí jeho výstup. */
+/** Nejmenší klient adb: po přihlášení spustí v telefonu jeden příkaz a vrátí jeho výstup. */
 class AdbConnection private constructor(private var input: InputStream, private var output: OutputStream) : Closeable {
     private class Message(val command: Int, val arg0: Int, val arg1: Int, val data: ByteArray)
 
@@ -21,8 +21,13 @@ class AdbConnection private constructor(private var input: InputStream, private 
      * Spustí příkaz a čeká, než skončí nebo než jeho výstup splní [until]. [input] dostane příkaz na standardní
      * vstup: na rozdíl od textu příkazu ho adbd nezapisuje do systémového logu, hodí se proto pro tajemství.
      */
-    fun shell(command: String, input: ByteArray? = null, until: (String) -> Boolean = { false }): String {
-        send(OPEN, LOCAL_ID, 0, "shell:$command\u0000".toByteArray())
+    fun shell(command: String, input: ByteArray? = null, until: (String) -> Boolean = { false }): String = run("shell:$command", input, until)
+
+    /** Služba, kterou ladění provede samo, bez příkazové řádky. */
+    fun service(name: String): String = run(name, null) { false }
+
+    private fun run(service: String, input: ByteArray?, until: (String) -> Boolean): String {
+        send(OPEN, LOCAL_ID, 0, "$service\u0000".toByteArray())
         val out = ByteArrayOutputStream()
         var pending = input
         while (true) {
@@ -62,6 +67,8 @@ class AdbConnection private constructor(private var input: InputStream, private 
     companion object {
         private const val CONNECT = 0x4e584e43
         private const val START_TLS = 0x534c5453
+        private const val AUTH = 0x48545541
+        private const val SIGNATURE = 2
         private const val OPEN = 0x4e45504f
         private const val OKAY = 0x59414b4f
         private const val WRITE = 0x45545257
@@ -72,11 +79,23 @@ class AdbConnection private constructor(private var input: InputStream, private 
         private const val HEADER = 24
         private const val LOCAL_ID = 1
 
-        /** [startTls] zabalí spojení do TLS s naším klíčem a vrátí nové proudy. */
-        fun open(input: InputStream, output: OutputStream, startTls: () -> Pair<InputStream, OutputStream>): AdbConnection {
+        /**
+         * Bezdrátové ladění chce TLS: [startTls] do něj spojení zabalí s naším klíčem a vrátí nové proudy.
+         * Pevný port TLS nenabízí a pošle místo něj výzvu, kterou podepíše [sign].
+         */
+        fun open(
+            input: InputStream, output: OutputStream, sign: (ByteArray) -> ByteArray, startTls: () -> Pair<InputStream, OutputStream>,
+        ): AdbConnection {
             val adb = AdbConnection(input, output)
             adb.send(CONNECT, VERSION, MAX_DATA, "host::\u0000".toByteArray())
-            if (adb.receive().command != START_TLS) throw IOException(tr("Ladění nenabízí bezpečné spojení"))
+            val offer = adb.receive()
+            if (offer.command == AUTH) {
+                adb.send(AUTH, SIGNATURE, 0, sign(offer.data))
+                // Neznámý klíč ladění odmítne novou výzvou.
+                if (adb.receive().command != CONNECT) throw NotPaired()
+                return adb
+            }
+            if (offer.command != START_TLS) throw IOException(tr("Ladění nenabízí bezpečné spojení"))
             adb.send(START_TLS, TLS_VERSION, 0)
             startTls().let { (i, o) -> adb.input = i; adb.output = o }
             // Neznámý klíč adb odmítne až po navázání TLS zavřením spojení.
