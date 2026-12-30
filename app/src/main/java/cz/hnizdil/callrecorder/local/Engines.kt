@@ -57,7 +57,7 @@ internal object Ort {
 }
 
 /** Parakeet TDT (Parakeet Ultra, Orukeet, Parakeet v3): kodér a společný dekodér s délkami kroků. */
-class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngine {
+class ParakeetEngine(dir: File, assets: AssetReader, threads: Int, words: List<String>) : SpeechEngine {
     private val opts = Ort.options(threads)
     private val pre = Ort.env.createSession(assets.read("nemo128.onnx"), opts)
     private val encoder = Ort.env.createSession(File(dir, "encoder.onnx").path, opts)
@@ -65,6 +65,7 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
     private val jointOpts = Ort.options(1)
     private val joint = Ort.env.createSession(File(dir, "decoder_joint.onnx").path, jointOpts)
     private val vocab = ParakeetVocab(File(dir, "vocab.txt").readLines())
+    private val boost = if (words.isEmpty()) null else WordBoost(vocab.tokens, words)
     private val stateShape = joint.inputInfo.getValue("input_states_1").info.let {
         val s = (it as ai.onnxruntime.TensorInfo).shape
         longArrayOf(s[0], 1, s[2])
@@ -82,7 +83,7 @@ class ParakeetEngine(dir: File, assets: AssetReader, threads: Int) : SpeechEngin
                 }
             }
         }
-        val tokens = TdtDecoder.decode(frames, vocab.blank, vocab.size) { t, last, state -> step(encoded, t, last, state) }
+        val tokens = TdtDecoder.decode(frames, vocab.blank, vocab.size, boost) { t, last, state -> step(encoded, t, last, state) }
         return Spoken(vocab.text(tokens.map { it.id }), vocab.words(tokens))
     }
 
@@ -129,26 +130,60 @@ object TdtDecoder {
 
     private const val MAX_PER_FRAME = 10
 
-    /** [step] dostane snímek, poslední token a stav dekodéru; vrací tokeny bez prázdného. */
-    fun decode(frames: Int, blank: Int, vocabSize: Int, step: (Int, Int, State?) -> Step): List<Token> {
-        val out = mutableListOf<Token>()
-        var state: State? = null
-        var last = blank
-        var t = 0
-        var emitted = 0
-        while (t < frames) {
-            val s = step(t, last, state)
-            val token = argmax(s.logits, 0, vocabSize)
-            val skip = argmax(s.logits, vocabSize, s.logits.size)
-            if (token != blank) {
-                out += Token(token, t)
-                last = token
-                state = s.state
-                emitted++
+    /** Kam dekodér došel; [word] = kde ve slově ze slovníčku je. */
+    private data class Place(val frame: Int, val emitted: Int, val last: Int, val state: State?, val word: WordBoost.Node?)
+
+    /**
+     * [step] dostane snímek, poslední token a stav dekodéru; vrací tokeny bez prázdného. Slova z [boost] dostanou přednost
+     * před podobně znějícími, jen když se složí celá.
+     */
+    fun decode(frames: Int, blank: Int, vocabSize: Int, boost: WordBoost? = null, step: (Int, Int, State?) -> Step): List<Token> {
+        fun Place.hear() = step(frame, last, state)
+
+        fun Place.after(heard: Step, token: Int, word: WordBoost.Node?): Place {
+            val skip = argmax(heard.logits, vocabSize, heard.logits.size)
+            val spoken = token != blank
+            val stays = skip == 0 && spoken && emitted + 1 < MAX_PER_FRAME
+            return Place(
+                if (stays) frame else frame + maxOf(skip, 1), if (stays) emitted + 1 else 0,
+                if (spoken) token else last, if (spoken) heard.state else state, word,
+            )
+        }
+
+        /** Složí slovo ze slovníčku tokenem [first] od místa [from]; null = celé v nahrávce není. */
+        fun Place.spell(boost: WordBoost, from: WordBoost.Node?, first: Int, firstHeard: Step): Pair<List<Token>, Place>? {
+            val tokens = mutableListOf<Token>()
+            var place = copy(word = from)
+            var heard = firstHeard
+            var token = first
+            while (true) {
+                val word = if (token == blank) place.word else boost.after(place.word, token) ?: return null
+                if (token != blank) tokens += Token(token, place.frame)
+                place = place.after(heard, token, word)
+                if (word?.complete == true) return tokens to place.copy(word = null)
+                if (place.frame >= frames) return null
+                heard = place.hear()
+                val best = argmax(heard.logits, 0, vocabSize)
+                token = if (best == blank) blank else boost.candidates(heard.logits, best, place.word).firstOrNull() ?: best
             }
-            when {
-                skip > 0 -> { t += skip; emitted = 0 }
-                token == blank || emitted >= MAX_PER_FRAME -> { t++; emitted = 0 }
+        }
+
+        val out = mutableListOf<Token>()
+        var place = Place(0, 0, blank, null, null)
+        while (place.frame < frames) {
+            val heard = place.hear()
+            val token = argmax(heard.logits, 0, vocabSize)
+            // Kde model neslyší nic, nevloží se ani slovo ze slovníčku.
+            val spelled = if (token == blank || boost == null) null else setOf(place.word, null).firstNotNullOfOrNull { from ->
+                boost.candidates(heard.logits, token, from).firstNotNullOfOrNull { place.spell(boost, from, it, heard) }
+            }
+            if (spelled != null) {
+                out += spelled.first
+                place = spelled.second
+            } else {
+                if (token != blank) out += Token(token, place.frame)
+                val word = if (token == blank) place.word else boost?.after(place.word, token) ?: boost?.after(null, token)
+                place = place.after(heard, token, word?.takeUnless { it.complete })
             }
         }
         return out
@@ -163,7 +198,7 @@ object TdtDecoder {
 
 /** Slovník Parakeetu: řádky `token id`, mezera se píše jako ▁. */
 class ParakeetVocab(lines: List<String>) {
-    private val tokens: Map<Int, String> = lines.filter { it.isNotBlank() }.associate { line ->
+    val tokens: Map<Int, String> = lines.filter { it.isNotBlank() }.associate { line ->
         val cut = line.lastIndexOf(' ')
         line.substring(cut + 1).toInt() to line.substring(0, cut)
     }

@@ -24,6 +24,8 @@ class DirectAuto(folder: File) {
     private val networks = File(folder, "direct.networks")
     private val debugging = File(folder, "direct.debugging")
     private val asked = File(folder, "direct.asked")
+    private val withoutWifi = File(folder, "direct.offline")
+    private val opened = File(folder, "direct.port")
 
     /** Uživatel chce, aby se přímý záznam po restartu spouštěl sám. */
     val isOn: Boolean get() = wanted.exists()
@@ -32,7 +34,17 @@ class DirectAuto(folder: File) {
     fun turnOn() { wanted.writeText("") }
 
     @Synchronized
-    fun turnOff() { wanted.delete(); networks.delete() }
+    fun turnOff() { wanted.delete(); networks.delete(); withoutWifi.delete() }
+
+    /** Uživatel chce přímý záznam spouštět i bez Wi-Fi, přes pevný port ladění [OFFLINE_PORT]. */
+    var offline: Boolean
+        get() = withoutWifi.exists()
+        set(on) { if (on) withoutWifi.writeText("") else withoutWifi.delete() }
+
+    /** Kolikáté zapnutí telefonu to bylo, když aplikace otevřela [OFFLINE_PORT]; null = neotevřela ho. */
+    var portOpenedIn: Int?
+        get() = if (opened.exists()) opened.readText().toIntOrNull() else null
+        set(boot) { if (boot != null) opened.writeText("$boot") else opened.delete() }
 
     /** Uživatel už rozhodl, jestli se má přímý záznam spouštět sám; znovu se ho aplikace neptá. */
     var answered: Boolean
@@ -86,6 +98,8 @@ interface DebuggingSwitch {
     val developerOn: Boolean
     /** Platí pro spárovaná zařízení časový limit? Vypnout ho může jen uživatel ve vývojářských možnostech. */
     val pairingExpires: Boolean
+    /** Kolikrát se telefon zapnul. */
+    val bootCount: Int
     /** Otisk Wi-Fi, ke které je telefon připojený; null = žádná. */
     fun network(): String?
     /** Otisk pokaždé, když se Wi-Fi změní. */
@@ -110,6 +124,8 @@ class PhoneDebuggingSwitch(private val context: Context) : DebuggingSwitch {
 
     override val pairingExpires
         get() = runCatching { Settings.Global.getLong(context.contentResolver, PAIRING_LIMIT, -1) != 0L }.getOrDefault(true)
+
+    override val bootCount get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
 
     @Suppress("DEPRECATION") // Wi-Fi nemusí být výchozí síť, třeba se zapnutou VPN.
     override fun network(): String? = connectivity.allNetworks

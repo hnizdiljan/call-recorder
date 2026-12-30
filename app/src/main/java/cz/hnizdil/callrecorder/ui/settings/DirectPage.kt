@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.hnizdil.callrecorder.direct.AutoStart
 import cz.hnizdil.callrecorder.direct.DirectSetup
 import cz.hnizdil.callrecorder.direct.DirectState
+import cz.hnizdil.callrecorder.direct.OfflineStart
 import cz.hnizdil.callrecorder.direct.PhoneCheck
 import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.recording.CallRecorderAccessibilityService
@@ -66,6 +67,7 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
     val scope = rememberCoroutineScope()
     val state by direct.state.collectAsStateWithLifecycle()
     val autoStart by direct.autoStart.collectAsStateWithLifecycle()
+    val offline by direct.offline.collectAsStateWithLifecycle()
     val askAutoStart by direct.askAutoStart.collectAsStateWithLifecycle()
     // Služba usnadnění ukáže číselnici na kód a nahrává i mikrofonem; bez ní se kód píše do upozornění a záloha není.
     var hasBackup by remember { mutableStateOf(true) }
@@ -88,7 +90,7 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
         if (failed != null) Text(failed.message, Modifier.padding(horizontal = EDGE, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
         when (state) {
             DirectState.Unknown -> Unit
-            DirectState.Running -> Running(context, autoStart, pairingExpires, phone, direct.keyExposed, hasBackup, recordsAlone, direct::setAutoStart, direct::start, direct::turnOff)
+            DirectState.Running -> Running(context, autoStart, offline, pairingExpires, phone, direct.keyExposed, hasBackup, recordsAlone, direct::setAutoStart, direct::setOffline, direct::start, direct::turnOff)
             DirectState.Starting -> Explanation(tr("Spouštím…"))
             DirectState.WaitingForCode, DirectState.EnterCode -> Pairing(context, state == DirectState.EnterCode, hasBackup, direct::cancel)
             else -> if (!canEnterCode && (!direct.isSetUp || failed?.needsPairing == true)) {
@@ -96,12 +98,14 @@ fun DirectPage(direct: DirectSetup, onOpen: (SettingsPage) -> Unit, onBack: () -
             } else if (failed?.needsWifi == true) {
                 WaitForWifi(context, direct::cancel)
             } else if (direct.isSetUp && failed?.needsPairing != true) {
-                StartAgain(context, autoStart, phone.wifi, hasBackup, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
+                StartAgain(context, autoStart, phone.wifi || offline == OfflineStart.ON, hasBackup, direct::start, onPair = { direct.beginPairing(); context.openWirelessDebugging() })
             } else {
                 DirectGuide(context, phone) { direct.beginPairing(); context.openWirelessDebugging() }
                 Explanation(tr("Po restartu telefonu se přímý záznam může spouštět automaticky, zapnete to tady."))
             }
         }
+        // Port ladění zůstává otevřený, i když záznam neběží; zavřít ho musí jít i tehdy.
+        if ((state == DirectState.Off || failed != null) && offline != OfflineStart.OFF) OfflineRow(offline, direct::setOffline)
     }
 }
 
@@ -123,8 +127,8 @@ private fun AutoStartDialog(onTurnOn: () -> Unit, onDecline: () -> Unit) = Alert
 
 @Composable
 private fun Running(
-    context: Context, autoStart: AutoStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean, hasBackup: Boolean, recordsAlone: Boolean,
-    onAutoStart: (Boolean) -> Unit, onStart: () -> Unit, onTurnOff: () -> Unit,
+    context: Context, autoStart: AutoStart, offline: OfflineStart, pairingExpires: Boolean, phone: PhoneCheck, keyExposed: Boolean, hasBackup: Boolean, recordsAlone: Boolean,
+    onAutoStart: (Boolean) -> Unit, onOffline: (Boolean) -> Unit, onStart: () -> Unit, onTurnOff: () -> Unit,
 ) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -181,6 +185,7 @@ private fun Running(
             Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Spustit znovu")) }
         }
     }
+    if (autoStart == AutoStart.ON) OfflineRow(offline, onOffline)
     var turningOff by remember { mutableStateOf(false) }
     TextButton({ turningOff = true }, Modifier.padding(horizontal = 8.dp)) { Text(tr("Vypnout přímý záznam"), color = MaterialTheme.colorScheme.error) }
     if (turningOff) ConfirmDialog(
@@ -188,6 +193,20 @@ private fun Running(
             tr("; znovu ho zprovozníte průvodcem na této stránce."),
         tr("Vypnout"), onDismiss = { turningOff = false }, onConfirm = onTurnOff,
     )
+}
+
+@Composable
+private fun OfflineRow(offline: OfflineStart, onChange: (Boolean) -> Unit) {
+    SwitchRow(
+        tr("Spouštět i bez Wi-Fi"),
+        tr("Třeba v autě po připojení Android Auto přes kabel. Ladění telefonu pak zůstane otevřené i do okolní sítě, tedy i na cizích Wi-Fi. Nové zařízení se k němu připojí, jen když to na telefonu potvrdíte."),
+        offline != OfflineStart.OFF, onChange,
+    )
+    when (offline) {
+        OfflineStart.OFF -> Unit
+        OfflineStart.WAITING -> Explanation(tr("Začne platit, až se přímý záznam příště spustí na Wi-Fi, kde už běžel."))
+        OfflineStart.ON -> Explanation(tr("Po restartu telefonu se přímý záznam musí jednou spustit na známé Wi-Fi, potom ji zase nepotřebuje."))
+    }
 }
 
 @Composable

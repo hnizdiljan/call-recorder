@@ -80,7 +80,7 @@ class RecordingNotifications(
 
     override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
         val title = if (ok) tr("Přímý záznam běží") else tr("Přímý záznam se nespustil")
-        val icon = if (ok) R.drawable.ic_stat_call else android.R.drawable.stat_sys_warning
+        val icon = if (ok) R.drawable.ic_stat_call else R.drawable.ic_stat_problem
         manager.notify(ID_DIRECT, alert(title, message, openPage(SettingsPage.DIRECT), icon, wifi = offerWifi))
     }
 
@@ -290,7 +290,7 @@ class RecordingNotifications(
     )
 
     /** [wifi]: tlačítko otevře systémový panel Wi-Fi; přímý záznam se po připojení spustí sám. */
-    private fun alert(title: String, text: String, intent: PendingIntent, icon: Int = android.R.drawable.stat_sys_warning, wifi: Boolean = false) =
+    private fun alert(title: String, text: String, intent: PendingIntent, icon: Int = R.drawable.ic_stat_problem, wifi: Boolean = false) =
         Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(icon)
             .setContentTitle(title)

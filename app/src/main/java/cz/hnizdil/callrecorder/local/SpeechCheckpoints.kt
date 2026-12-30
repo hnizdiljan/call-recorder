@@ -7,12 +7,12 @@ import java.security.MessageDigest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** Hotové úseky přepisu, aby přerušený přepis navázal. Každá nahrávka, model a jazyk mají vlastní průběh. */
-class SpeechCheckpoints(root: File, model: LocalModel, speech: String, audio: File) {
+/** Hotové úseky přepisu, aby přerušený přepis navázal. Každá nahrávka, model, jazyk a slovníček mají vlastní průběh. */
+class SpeechCheckpoints(root: File, model: LocalModel, speech: String, vocabulary: List<String>, audio: File) {
     private val dir = File(
         root,
         MessageDigest.getInstance("SHA-256").digest(
-            "v3|${model.files.first().sha256}|$speech|${audio.absolutePath}|${audio.length()}|${audio.lastModified()}".toByteArray(),
+            "v4|${model.files.first().sha256}|$speech|$vocabulary|${audio.absolutePath}|${audio.length()}|${audio.lastModified()}".toByteArray(),
         ).toHexString(),
     )
 

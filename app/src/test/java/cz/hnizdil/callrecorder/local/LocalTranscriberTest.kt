@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -28,6 +29,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class LocalTranscriberTest {
+    private companion object { const val GB = 1_000_000_000L }
+
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun `tdt posouva snimky podle delky kroku a pamatuje si stav`() {
@@ -56,6 +59,55 @@ class LocalTranscriberTest {
         }
         assertEquals(10, out.size)
         assertEquals(10, steps)
+    }
+
+    private val pieces = listOf("<unk>", "▁f", "ú", "oo", "dor", "a", "u", "▁no", "vák", "▁to", "▁fú", "▁foo", "<blk>")
+    private val pieceVocab = ParakeetVocab(pieces.mapIndexed { i, piece -> "$piece $i" })
+
+    /** Každý snímek nabízí tokeny s danou jistotou; po každém se jde na další snímek. */
+    private fun heard(boost: List<String>, vararg frames: Map<String, Float>): String {
+        val blank = pieceVocab.blank
+        val tokens = TdtDecoder.decode(frames.size, blank, pieces.size, WordBoost(pieceVocab.tokens, boost)) { t, _, _ ->
+            val logits = FloatArray(pieces.size + 2) { -50f }
+            for ((piece, score) in frames[t]) logits[pieces.indexOf(piece)] = score
+            logits[pieces.size + 1] = 9f
+            TdtDecoder.Step(logits, TdtDecoder.State(floatArrayOf(), floatArrayOf()))
+        }
+        return pieceVocab.text(tokens.map { it.id })
+    }
+
+    private val fudoru = arrayOf(mapOf("▁f" to 9f), mapOf("ú" to 9f, "oo" to 6f), mapOf("dor" to 9f), mapOf("u" to 9f, "a" to 8f))
+
+    @Test fun `slovo ze slovnicku nahradi podobne znejici a necha mu pad`() {
+        assertEquals("fúdoru", heard(emptyList(), *fudoru))
+        assertEquals("foodoru", heard(listOf("Foodora"), *fudoru))
+    }
+
+    @Test fun `slovo, ktere zni jinak, slovnicek neprepise`() {
+        assertEquals("fúdoru", heard(listOf("foodora"), mapOf("▁f" to 9f), mapOf("ú" to 9f, "oo" to 1f), mapOf("dor" to 9f), mapOf("u" to 9f)))
+    }
+
+    /** „To je“ nesmí začít jako „Novák“ jen proto, že je Novák ve slovníčku. */
+    @Test fun `nedokoncene slovo ze slovnicku se vrati zpet`() {
+        val start = mapOf("▁to" to 9f, "▁no" to 7f)
+        assertEquals("to to", heard(listOf("Novák"), start, mapOf("▁to" to 9f)))
+        assertEquals("konec nahrávky", "to", heard(listOf("Novák"), start))
+        assertEquals("novák", heard(listOf("Novák"), start, mapOf("vák" to 9f)))
+    }
+
+    /** Nejlepší začátek („f“) do konce nedojde, další („foo“) ano. */
+    @Test fun `slovnicek vyzkousi vic zacatku slova`() {
+        assertEquals("foodor", heard(listOf("foodora"), mapOf("▁f" to 9f, "▁fú" to 8f, "▁foo" to 5f), mapOf("dor" to 9f)))
+    }
+
+    /** „To Novák“: z nedokončeného „foo“ nesmí zbýt útržek, i když hned po něm jiné slovo ze slovníčku dokončené je. */
+    @Test fun `po nedokoncenem slove nezbude utrzek`() {
+        assertEquals("to novák", heard(listOf("foodora", "Novák"), mapOf("▁to" to 9f, "▁foo" to 7f), mapOf("▁no" to 9f), mapOf("vák" to 9f)))
+    }
+
+    /** Do ticha se slovo nevloží, ani když ho model zvažuje. */
+    @Test fun `slovnicek do ticha nic nevlozi`() {
+        assertEquals("", heard(listOf("Novák"), mapOf("<blk>" to 9f, "▁no" to 8f), mapOf("<blk>" to 9f, "vák" to 8f)))
     }
 
     @Test fun `slovnik parakeetu sklada slova a najde prazdny token`() {
@@ -126,7 +178,7 @@ class LocalTranscriberTest {
                 }
             },
             decode = { _, _ -> source },
-            memory = { plenty },
+            memory = { plenty }, keepFree = GB,
         )
         val out = transcriber.transcribe(File("a.m4a"), model)
         assertEquals(listOf("Dobrý den.", "Tady Jan."), out.map(TranscribedPhrase::text))
@@ -137,7 +189,7 @@ class LocalTranscriberTest {
     }
 
     @Test fun `ticho model ani nenacte`() = runBlocking {
-        val transcriber = LocalTranscriber(tmp.root, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) }, memory = { plenty })
+        val transcriber = LocalTranscriber(tmp.root, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) }, memory = { plenty }, keepFree = GB)
         assertTrue(transcriber.transcribe(File("a.m4a"), model).isEmpty())
     }
 
@@ -146,7 +198,7 @@ class LocalTranscriberTest {
         val temp = tmp.newFolder("tmp")
         val leftover = File(temp, "prepis123.pcm").apply { writeText("x") }
         val other = File(temp, "jiny.txt").apply { writeText("x") }
-        LocalTranscriber(temp, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) }, memory = { plenty })
+        LocalTranscriber(temp, engine = { error("model se nemá načíst") }, decode = { _, _ -> FakeSource(tone(5.0, 99.0, 99.0)) }, memory = { plenty }, keepFree = GB)
             .transcribe(File("a.m4a"), model)
         assertFalse(leftover.exists())
         assertTrue(other.exists())
@@ -155,7 +207,7 @@ class LocalTranscriberTest {
     /** Nahrávku se nepovedlo převést: rozpracovaný dočasný soubor nezůstane. */
     @Test fun `nepovedeny prevod nenecha docasny soubor`() = runBlocking {
         val temp = tmp.newFolder("tmp")
-        val transcriber = LocalTranscriber(temp, engine = { error("model se nemá načíst") }, decode = { _, file -> file.writeText("půl"); throw java.io.IOException("vadná nahrávka") }, memory = { plenty })
+        val transcriber = LocalTranscriber(temp, engine = { error("model se nemá načíst") }, decode = { _, file -> file.writeText("půl"); throw java.io.IOException("vadná nahrávka") }, memory = { plenty }, keepFree = GB)
         try {
             transcriber.transcribe(File("a.m4a"), model)
             fail()
@@ -168,7 +220,7 @@ class LocalTranscriberTest {
     private val plenty = PhoneMemory(free = 4_000_000_000, own = 200_000_000)
 
     /** Přepisovač nad tónem, který hlásí, co se dělo s modelem. */
-    private fun transcriber(memory: () -> PhoneMemory, seconds: Double = 60.0, onOpen: () -> Unit = {}, onClose: () -> Unit = {}, onChunk: () -> Unit = {}, checkpoints: (File) -> SpeechCheckpoints? = { null }) =
+    private fun transcriber(memory: () -> PhoneMemory, seconds: Double = 60.0, onOpen: () -> Unit = {}, onClose: () -> Unit = {}, onChunk: () -> Unit = {}, checkpoints: (File) -> SpeechCheckpoints? = { null }, keepFree: Long = GB) =
         LocalTranscriber(
             tmp.newFolder(),
             engine = {
@@ -179,17 +231,39 @@ class LocalTranscriberTest {
                 }
             },
             decode = { _, _ -> FakeSource(tone(seconds, 1.0, seconds - 1)) },
-            memory = memory, checkpoints = checkpoints,
+            memory = memory, keepFree = keepFree, checkpoints = checkpoints,
         )
 
     @Test fun `s malo volnou pameti se model ani nenacte`() = runBlocking {
-        val transcriber = transcriber({ PhoneMemory(free = 2_600_000_000, own = 0) }, onOpen = { error("model se nemá načíst") })
+        val transcriber = transcriber({ PhoneMemory(free = 900_000_000, own = 0) }, onOpen = { error("model se nemá načíst") })
         try {
             transcriber.transcribe(File("a.m4a"), model)
             fail()
         } catch (e: ServiceException.Temporary) {
-            assertEquals("Volné paměti je 2,6 GB, Parakeet Ultra začne od 2,7 GB", e.message)
+            assertEquals("Při posledním pokusu bylo volné paměti 0,9 GB, Parakeet Ultra začne od 1,0 GB", e.message)
         }
+    }
+
+    /** Systém při načítání modelu odloží nepoužívané aplikace, místo na celý model předem volné být nemusí. */
+    @Test fun `prepis zacne, i kdyz na cely model volna pamet nestaci`() = runBlocking {
+        assertTrue(transcriber({ PhoneMemory(free = 1_100_000_000, own = 0) }).transcribe(File("a.m4a"), model).isNotEmpty())
+    }
+
+    @Test fun `o hranici pameti rozhoduje nastaveni`() = runBlocking {
+        val low = { PhoneMemory(free = 600_000_000, own = 0) }
+        assertTrue(transcriber(low, keepFree = GB / 2).transcribe(File("a.m4a"), model).isNotEmpty())
+        try {
+            transcriber({ PhoneMemory(free = 1_400_000_000, own = 0) }, keepFree = GB * 3 / 2).transcribe(File("a.m4a"), model)
+            fail()
+        } catch (e: ServiceException.Temporary) {
+            assertEquals("Při posledním pokusu bylo volné paměti 1,4 GB, Parakeet Ultra začne od 1,5 GB", e.message)
+        }
+    }
+
+    @Test fun `shrnuti dal ceka na pamet pro cely model`() {
+        val gemma = LocalModels.byId("gemma-4-e2b")!!
+        assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = 2_700_000_000, own = 0).requireFor(gemma, GB) }
+        PhoneMemory(free = 2_800_000_000, own = 0).requireFor(gemma, GB)
     }
 
     /** Průběh se zaokrouhluje na zobrazenou desetinu GB: obrazovka se nepřekresluje kvůli pár kilobajtům. */
@@ -206,13 +280,13 @@ class LocalTranscriberTest {
         val transcriber = LocalTranscriber(
             tmp.newFolder("tmp"), engine = { error("model se nemá načíst") },
             decode = { _, _ -> error("nahrávka se nemá převádět") },
-            memory = { PhoneMemory(free = 1_000_000_000, own = 0) },
+            memory = { PhoneMemory(free = 900_000_000, own = 0) }, keepFree = GB,
         )
         try {
             transcriber.transcribe(File("a.m4a"), model)
             fail()
         } catch (e: ServiceException.Temporary) {
-            assertTrue(e.message!!.startsWith("Volné paměti je 1,0 GB"))
+            assertTrue(e.message!!.startsWith("Při posledním pokusu bylo volné paměti 0,9 GB"))
         }
     }
 
@@ -222,13 +296,13 @@ class LocalTranscriberTest {
         var closed = false
         val transcriber = transcriber(
             { PhoneMemory(free.get(), own = 0) }, seconds = 200.0, onClose = { closed = true },
-            onChunk = { chunks++; free.set(1_100_000_000); Thread.sleep(700) },
+            onChunk = { chunks++; free.set(900_000_000); Thread.sleep(700) },
         )
         try {
             transcriber.transcribe(File("a.m4a"), model)
             fail()
         } catch (e: ServiceException.Temporary) {
-            assertEquals("V telefonu docházela paměť (zbývalo 1,1 GB), zpracování se zastavilo", e.message)
+            assertEquals("V telefonu docházela paměť (zbývalo 0,9 GB), zpracování se zastavilo", e.message)
         }
         assertTrue("úseků $chunks", chunks < 3)
         assertTrue(closed)
@@ -238,7 +312,7 @@ class LocalTranscriberTest {
     /** Přepis přerušený hovorem nebo systémem nezačíná znovu a cizí průběh nikdy nepoužije. */
     @Test fun `preruseny prepis navaze na hotove useky`() = runBlocking {
         val root = tmp.newFolder("progress")
-        fun saved(speech: String = "cs", of: LocalModel = model) = { audio: File -> SpeechCheckpoints(root, of, speech, audio) }
+        fun saved(speech: String = "cs", of: LocalModel = model, words: List<String> = emptyList()) = { audio: File -> SpeechCheckpoints(root, of, speech, words, audio) }
         var chunks = 0
         val broken = transcriber({ plenty }, onChunk = { if (++chunks == 3) error("přerušeno") }, checkpoints = saved())
         assertEquals("přerušeno", runCatching { broken.transcribe(File("a.m4a"), model) }.exceptionOrNull()?.message)
@@ -252,6 +326,7 @@ class LocalTranscriberTest {
         assertEquals(whole, saved()(File("a.m4a")).read(chunk))
         assertNull(saved()(File("b.m4a")).read(chunk))
         assertNull(saved(speech = "auto")(File("a.m4a")).read(chunk))
+        assertNull(saved(words = listOf("Foodora"))(File("a.m4a")).read(chunk))
         assertNull(saved(of = LocalModels.transcripts.last())(File("a.m4a")).read(chunk))
     }
 

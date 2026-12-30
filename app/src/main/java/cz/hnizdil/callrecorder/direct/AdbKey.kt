@@ -16,6 +16,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Principal
 import java.security.PrivateKey
+import java.security.Signature
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
@@ -30,6 +31,8 @@ object AdbKey {
     private const val ALIAS = "adb-direct"
     private const val CONNECT_TIMEOUT_MS = 3_000
     private const val READ_TIMEOUT_MS = 15_000
+    /** Začátek zápisu DigestInfo pro SHA-1 podle PKCS #1. */
+    private val SHA1_HEADER = byteArrayOf(0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14)
 
     private fun entry(): KeyStore.PrivateKeyEntry {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -60,6 +63,16 @@ object AdbKey {
         context.init(arrayOf(OurKey(entry.privateKey, entry.certificate as X509Certificate)), arrayOf(AnyServer), null)
         return (context.socketFactory.createSocket(socket, "localhost", socket.port, true) as SSLSocket).apply { startHandshake() }
     }
+
+    /** Podpis výzvy, kterou se ladění na pevném portu ptá na klíč. */
+    fun sign(token: ByteArray): ByteArray = Signature.getInstance("NONEwithRSA").run {
+        initSign(entry().privateKey)
+        update(digestInfo(token))
+        sign()
+    }
+
+    /** Ladění výzvu považuje za hotový otisk SHA-1; podpis bez otisku si jeho hlavičku sám nedoplní. */
+    internal fun digestInfo(token: ByteArray): ByteArray = SHA1_HEADER + token
 
     /** Otisk TLS spojení; párování jím ověří, že mezi stranami nikdo není. */
     fun channelSecret(socket: SSLSocket): ByteArray =

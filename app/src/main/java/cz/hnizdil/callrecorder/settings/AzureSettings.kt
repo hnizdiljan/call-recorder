@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import java.net.URI
@@ -44,6 +45,9 @@ val SummaryService.account: Account?
         SummaryService.LOCAL, SummaryService.NONE -> null
     }
 
+/** Hodnoty [AzureSettings.keepFreeMb] na výběr v nastavení. */
+val KEEP_FREE_MB = listOf(500, 800, 1000, 1200, 1500)
+
 /** Připojení ke službám, které hovory zpracovávají. */
 data class AzureSettings(
     val endpoint: String = "",
@@ -62,6 +66,8 @@ data class AzureSettings(
     val localModel: String = "",
     /** Přepis v telefonu vytíží procesor na minuty; jen při nabíjení nebere baterii. */
     val inPhoneWhenCharging: Boolean = true,
+    /** Kolik MB paměti má model v telefonu nechat volných ostatním aplikacím; jedna z [KEEP_FREE_MB]. */
+    val keepFreeMb: Int = 1000,
     /** Whisper v telefonu pozná jazyk sám; jinak čeká češtinu. */
     /** Má Whisper poznávat jazyk hovoru sám? Null = uživatel nevolil, viz [detectsSpeech]. */
     val whisperAutoLanguage: Boolean? = null,
@@ -83,6 +89,8 @@ data class AzureSettings(
 
     /** Přepis běží v telefonu: nahrávka nikam neodchází. */
     val transcribesLocally: Boolean get() = transcriptService == TranscriptService.LOCAL
+
+    val keepFreeBytes: Long get() = keepFreeMb * 1_000_000L
 
     /** Shrnutí vzniká v telefonu: text hovoru nikam neodchází. */
     val summarizesInPhone: Boolean get() = summaryService == SummaryService.LOCAL
@@ -176,6 +184,7 @@ class DataStoreAzureSettingsStore(
             prefs[SPLIT_SIDES] = next.splitSides
             prefs[LOCAL_MODEL] = next.localModel
             prefs[IN_PHONE_WHEN_CHARGING] = next.inPhoneWhenCharging
+            prefs[KEEP_FREE] = next.keepFreeMb
             next.whisperAutoLanguage?.let { prefs[DETECT_LANGUAGE] = it }
             prefs[SUMMARY_SERVICE] = next.summaryService.name
             prefs[SUMMARY_MODEL] = next.summaryModel
@@ -197,6 +206,7 @@ class DataStoreAzureSettingsStore(
             splitSides = this[SPLIT_SIDES] ?: defaults.splitSides,
             localModel = this[LOCAL_MODEL] ?: defaults.localModel,
             inPhoneWhenCharging = this[IN_PHONE_WHEN_CHARGING] ?: defaults.inPhoneWhenCharging,
+            keepFreeMb = this[KEEP_FREE] ?: defaults.keepFreeMb,
             // Starší verze ukládaly vypnuto i tomu, kdo nic nevolil.
             whisperAutoLanguage = this[DETECT_LANGUAGE] ?: this[WHISPER_AUTO_LANGUAGE]?.takeIf { it },
             summaryService = SummaryService.entries.firstOrNull { it.name == this[SUMMARY_SERVICE] } ?: defaults.summaryService,
@@ -247,6 +257,7 @@ class DataStoreAzureSettingsStore(
         val SUMMARY_MODEL = stringPreferencesKey("summary_model")
         val REJECTED_KEY = stringPreferencesKey("rejected_key")
         val IN_PHONE_WHEN_CHARGING = booleanPreferencesKey("in_phone_when_charging")
+        val KEEP_FREE = intPreferencesKey("keep_free_mb")
         val USER_NAME = stringPreferencesKey("user_name")
         val SUGGEST_CONTACTS = booleanPreferencesKey("suggest_contacts")
         val VOCABULARY = stringPreferencesKey("vocabulary")

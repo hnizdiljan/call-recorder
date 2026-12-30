@@ -10,10 +10,14 @@ import kotlinx.serialization.Serializable
 
 /** Paměť telefonu v bajtech: [free] ještě volná pro všechny, [own] obsazená touto aplikací. */
 data class PhoneMemory(val free: Long, val own: Long) {
-    /** Projde, když paměť na model stačí; jinak se práce odloží na později. */
-    fun requireFor(model: LocalModel): PhoneMemory {
-        val needed = model.ramBytes + STOP_BELOW
-        if (free < needed) throw ServiceException.Temporary(tr("Volné paměti je {0}, {1} začne od {2}", gigabytes(free), model.name, gigabytes(needed)))
+    /**
+     * Projde, když se má práce s modelem začít; jinak se odloží na později. Ostatním aplikacím má zbýt [keepFree].
+     * Přepis místo na model předem nepotřebuje: systém při načítání odkládá nepoužívané aplikace stranou
+     * a [whileMemoryLasts] ho včas zastaví.
+     */
+    fun requireFor(model: LocalModel, keepFree: Long): PhoneMemory {
+        val needed = if (model.family == ModelFamily.GEMMA) model.ramBytes + keepFree else keepFree
+        if (free < needed) throw ServiceException.Temporary(tr("Při posledním pokusu bylo volné paměti {0}, {1} začne od {2}", gigabytes(free), model.name, gigabytes(needed)))
         return this
     }
 
@@ -29,22 +33,20 @@ data class PhoneMemory(val free: Long, val own: Long) {
     }
 }
 
-/** Kolik má vždy zbýt ostatním aplikacím. */
-private const val STOP_BELOW = 1_200_000_000L
 private const val WATCH_MS = 500L
 
 /**
- * Běží, dokud je v telefonu dost paměti. Když jí zbývá málo, systém ukončuje ostatní aplikace na pozadí, včetně těch, na
- * kterých uživateli záleží (budík, zdravotní a další). Práce s modelem proto skončí dřív.
+ * Běží, dokud v telefonu zbývá aspoň [keepFree] paměti. Když jí zbývá málo, systém ukončuje ostatní aplikace na pozadí,
+ * včetně těch, na kterých uživateli záleží (budík, zdravotní a další). Práce s modelem proto skončí dřív.
  */
 internal suspend fun <T> whileMemoryLasts(
-    memory: () -> PhoneMemory, onMemory: (PhoneMemory) -> Unit = {}, onLow: (ServiceException) -> Unit = {}, block: suspend () -> T,
+    memory: () -> PhoneMemory, keepFree: Long, onMemory: (PhoneMemory) -> Unit = {}, onLow: (ServiceException) -> Unit = {}, block: suspend () -> T,
 ): T = coroutineScope {
     val watch = launch {
         while (true) {
             val now = memory()
             onMemory(now)
-            if (now.free < STOP_BELOW) {
+            if (now.free < keepFree) {
                 throw ServiceException.Temporary(tr("V telefonu docházela paměť (zbývalo {0}), zpracování se zastavilo", gigabytes(now.free))).also(onLow)
             }
             delay(WATCH_MS)

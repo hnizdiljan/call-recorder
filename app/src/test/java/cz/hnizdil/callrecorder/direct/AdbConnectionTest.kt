@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class AdbConnectionTest {
@@ -58,7 +59,7 @@ class AdbConnectionTest {
             seen += input.packet() // OKAY
             seen += input.packet() // CLSE
         }
-        val output = AdbConnection.open(toApp, fromApp) { toApp to fromApp }
+        val output = AdbConnection.open(toApp, fromApp, { throw AssertionError("přes TLS se nepodepisuje") }) { toApp to fromApp }
             .shell("spust", "tajne\n".toByteArray()) { it.contains("PORT") }
         phone.join(5_000)
         assertEquals("PORT 4321\n", output)
@@ -70,5 +71,34 @@ class AdbConnectionTest {
         assertEquals("do proudu, který telefon ohlásil", 77, write.arg1)
         assertEquals("tajne\n", write.data.decodeToString())
         assertEquals(listOf("OKAY", "CLSE"), seen.drop(4).map { it.command })
+    }
+
+    /** Pevný port nabízí místo TLS podpis; [again]: podpis neznámého klíče ladění odmítne novou výzvou. */
+    private fun overPlainPort(again: Boolean): List<Packet> {
+        val toPhone = PipedInputStream(1 shl 16)
+        val fromApp = PipedOutputStream(toPhone)
+        val toApp = PipedInputStream(1 shl 16)
+        val fromPhone = PipedOutputStream(toApp)
+        val seen = mutableListOf<Packet>()
+        val token = ByteArray(20) { it.toByte() }
+        fromPhone.packet("AUTH", 1, 0, token)
+        if (again) fromPhone.packet("AUTH", 1, 0, token) else fromPhone.packet("CNXN", 0x01000001, 4096, "device::\u0000".toByteArray())
+        AdbConnection.open(toApp, fromApp, { it.reversedArray() }) { throw AssertionError("TLS se nenabízí") }
+        val input = DataInputStream(toPhone)
+        repeat(2) { seen += input.packet() }
+        return seen
+    }
+
+    @Test
+    fun plainPortIsOpenedWithSignature() {
+        val signature = overPlainPort(again = false)[1]
+        assertEquals("AUTH", signature.command)
+        assertEquals("podpis, ne nový klíč: ten by na telefonu otevřel dotaz", 2, signature.arg0)
+        assertEquals((19 downTo 0).toList(), signature.data.map { it.toInt() })
+    }
+
+    @Test
+    fun unknownKeyIsNotPaired() {
+        assertThrows(NotPaired::class.java) { overPlainPort(again = true) }
     }
 }

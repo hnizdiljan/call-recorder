@@ -15,7 +15,7 @@ data class LocalModel(
     val family: ModelFamily,
     /** Co model umí, krátce pro výběr v nastavení. */
     private val czechNote: String,
-    /** Kolik RAM model při přepisu potřebuje (změřeno na počítači, se zálohou). */
+    /** Kolik RAM model při přepisu potřebuje (Parakeet změřený v telefonu, ostatní na počítači se zálohou). */
     val ramBytes: Long,
     val license: String,
     val files: List<ModelFile>,
@@ -127,7 +127,7 @@ object LocalModels {
         encoderBytes: Long, encoderSha: String, decoderBytes: Long, decoderSha: String,
         vocabPath: String, license: String = "CC BY 4.0",
     ) = LocalModel(
-        id, name, ModelFamily.PARAKEET, note, ramBytes = 3 * GB / 2, license = license,
+        id, name, ModelFamily.PARAKEET, note, ramBytes = 1_300_000_000, license = license,
         files = listOf(
             file(repo, revision, "${dir}encoder-model.int8.onnx", "encoder.onnx", encoderBytes, encoderSha),
             file(repo, revision, "${dir}decoder_joint-model.int8.onnx", "decoder_joint.onnx", decoderBytes, decoderSha),

@@ -203,4 +203,11 @@ class GemmaSummaryTest {
         assertTrue(request.copy(phrases = listOf(true to "Příště vám tu smlouvu pošlu dřív. ".repeat(8))).isCzech)
         assertFalse(english.isCzech)
     }
+
+    /** Kdo po nedostatku paměti hranici sníží, nesmí přijít o hotové části. */
+    @Test fun `zmena hranice pameti nezahodi rozpracovane shrnuti`() {
+        val input = AiInput(callId = 1, model = "gemma", keepFree = 1_000_000_000, request = request)
+        assertEquals(input.progressKey(), input.copy(keepFree = 500_000_000).progressKey())
+        assertNotEquals(input.progressKey(), input.copy(model = "jiný").progressKey())
+    }
 }

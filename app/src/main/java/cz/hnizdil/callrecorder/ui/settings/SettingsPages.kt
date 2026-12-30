@@ -50,10 +50,12 @@ import cz.hnizdil.callrecorder.i18n.counted
 import cz.hnizdil.callrecorder.i18n.tr
 import cz.hnizdil.callrecorder.local.LocalModels
 import cz.hnizdil.callrecorder.local.ModelFamily
+import cz.hnizdil.callrecorder.local.gigabytes
 import cz.hnizdil.callrecorder.local.timesWordsInPhone
 import cz.hnizdil.callrecorder.settings.Account
 import cz.hnizdil.callrecorder.settings.AzureSettings
 import cz.hnizdil.callrecorder.settings.AzureSettingsStore
+import cz.hnizdil.callrecorder.settings.KEEP_FREE_MB
 import cz.hnizdil.callrecorder.settings.SettingsStore
 import cz.hnizdil.callrecorder.settings.SpeakerMethod
 import cz.hnizdil.callrecorder.settings.SummaryService
@@ -67,6 +69,7 @@ import cz.hnizdil.callrecorder.ui.components.EDGE
 import cz.hnizdil.callrecorder.ui.components.Explanation
 import cz.hnizdil.callrecorder.ui.components.FormPage
 import cz.hnizdil.callrecorder.ui.components.Panel
+import cz.hnizdil.callrecorder.ui.components.Pill
 import cz.hnizdil.callrecorder.ui.components.ProblemCard
 import cz.hnizdil.callrecorder.ui.components.SectionTitle
 import cz.hnizdil.callrecorder.ui.components.SettingRow
@@ -262,6 +265,9 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             tr("Práce v telefonu ho vytíží na několik minut. Při nabíjení nebere baterii, hovor ale počká, až telefon připojíte."),
             settings.inPhoneWhenCharging,
         ) { on -> scope.launch { store.update { it.copy(inPhoneWhenCharging = on) } } }
+        if (settings.transcribesLocally || settings.summarizesInPhone) KeepFreeRow(settings.keepFreeMb) { mb ->
+            scope.launch { store.update { it.copy(keepFreeMb = mb) } }
+        }
         OlderCalls(container)
     }
     switching?.let { s ->
@@ -270,6 +276,16 @@ fun ProcessingPage(container: AppContainer, onOpen: (SettingsPage) -> Unit, onBa
             onDismiss = { switching = null }, danger = false,
         ) { switching = null; scope.launch { store.update(s.change) } }
     }
+}
+
+/** Kolik paměti nechá model v telefonu ostatním aplikacím. */
+@Composable
+private fun KeepFreeRow(chosen: Int, onChoose: (Int) -> Unit) {
+    SettingRow(tr("Nechat volnou paměť"), tr("Práce v telefonu začne, jen když je volné paměti víc, a když klesne pod tuto hodnotu, zastaví se a zkusí to později."))
+    FlowRow(Modifier.padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (mb in KEEP_FREE_MB) Pill(gigabytes(mb * 1_000_000L), mb == chosen) { onChoose(mb) }
+    }
+    if (chosen < 1000) Explanation(tr("Takhle málo paměti může přimět Android zavřít aplikace na pozadí, třeba budík nebo zdravotní aplikaci."), Modifier.padding(top = 4.dp))
 }
 
 /** Přepnutí na placenou službu, které čeká na potvrzení. */
@@ -386,7 +402,7 @@ fun ProfilePage(store: AzureSettingsStore, onBack: () -> Unit) {
             }),
         )
         SectionTitle(tr("Slovník"))
-        Explanation(tr("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují."))
+        Explanation(tr("Jména, firmy a pojmy, které přepis jinak komolí. Posílají se službám, které hovory přepisují a shrnují. Model Whisper v telefonu je při přepisu nevyužije."))
         OutlinedTextField(
             word, { word = it }, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 8.dp),
             label = { Text(tr("Nový pojem")) }, singleLine = true,

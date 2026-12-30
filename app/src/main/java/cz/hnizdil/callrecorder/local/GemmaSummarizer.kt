@@ -26,14 +26,14 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /** Shrnutí a úkoly modelem Gemma (LiteRT-LM) na procesoru telefonu. */
-class GemmaSummarizer(private val store: ModelStore, private val model: LocalModel, private val onLowMemory: (ServiceException) -> Unit = {}) {
+class GemmaSummarizer(private val store: ModelStore, private val model: LocalModel, private val keepFree: Long, private val onLowMemory: (ServiceException) -> Unit = {}) {
     /** [progress] = složka, kam se ukládá zápis po každé části dlouhého hovoru. */
     suspend fun summarize(request: SummaryRequest, progress: File): CallSummary = withModel { summarizeParts(request, progress, it) }
 
     suspend fun findContact(request: SummaryRequest): ContactDetails = withModel { askForContact(request, it) }
 
     private suspend fun <T> withModel(work: suspend (generate: suspend (String) -> String) -> T): T {
-        PhoneMemory.read().requireFor(model)
+        PhoneMemory.read().requireFor(model, keepFree)
         val cache = File(store.dir(model), "cache/${BuildConfig.LITERT_LM_VERSION}")
         cache.parentFile?.listFiles()?.forEach { if (it != cache) it.deleteRecursively() }
         cache.mkdirs()
@@ -44,7 +44,7 @@ class GemmaSummarizer(private val store: ModelStore, private val model: LocalMod
         val file = store.file(model, model.files.single().name)
         // Knihovna by do logu mohla vypsat části zadání.
         Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
-        return whileMemoryLasts(PhoneMemory::read, onLow = onLowMemory) {
+        return whileMemoryLasts(PhoneMemory::read, keepFree, onLow = onLowMemory) {
             Engine(EngineConfig(file.path, backend = Backend.CPU(), maxNumTokens = CONTEXT_TOKENS, cacheDir = cache.path)).use { engine ->
                 engine.initialize()
                 work { prompt ->
