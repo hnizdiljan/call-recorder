@@ -30,7 +30,7 @@ object AdbKey {
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALIAS = "adb-direct"
     private const val CONNECT_TIMEOUT_MS = 3_000
-    private const val READ_TIMEOUT_MS = 15_000
+    const val READ_TIMEOUT_MS = 15_000
     /** Začátek zápisu DigestInfo pro SHA-1 podle PKCS #1. */
     private val SHA1_HEADER = byteArrayOf(0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14)
 

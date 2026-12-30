@@ -17,8 +17,9 @@ Volba **Spouštět i bez Wi-Fi** je pod spouštěním po restartu a je vypnutá:
 
 - Při spuštění na známé Wi-Fi aplikace otevře ladění na pevném portu 47155. Přepnutí USB ho nezavře, takže pomocníka pak spustí uvnitř telefonu sama, i bez Wi-Fi.
 - Po restartu telefonu je port zavřený. Otevře se znovu, až se přímý záznam jednou spustí na známé Wi-Fi.
-- Port je dostupný i z okolní sítě, tedy i na cizích Wi-Fi. Připojí se k němu jen spárovaná aplikace a počítače, které už mají ladění povolené; nové zařízení musíte na telefonu potvrdit.
-- Vypnutím volby, automatického spouštění nebo celého přímého záznamu se port zavře. Po odinstalování aplikace ho zavře restart telefonu.
+- Port je dostupný i z okolní sítě, tedy i na cizích Wi-Fi. Bez ptaní se k němu připojí spárovaná aplikace a počítače, kterým jste ladění už povolili; nové zařízení nebo jinou aplikaci v telefonu musíte potvrdit. Žádost o povolení ladění, kterou jste sami nevyvolali, odmítněte: kdo ji dostane, může telefon ovládat.
+- Vypnutím volby, automatického spouštění nebo celého přímého záznamu aplikace port zavře a ověří, že zavřený zůstal. Během hovoru s tím počká. Když se to nepovede, upozorní na to a zkusí to znovu; jistě ho zavře restart telefonu, i po odinstalování aplikace.
+- Ladění na pevném portu nejde ověřit tak jako bezdrátové. Škodlivá aplikace, která by už v telefonu byla a port ve správnou chvíli obsadila, by se za něj mohla vydávat, a v krajním případě tak ladění získat. Volbu proto zapínejte, jen když ji opravdu potřebujete.
 
 ## Přímý záznam bez služby usnadnění
 

@@ -61,7 +61,7 @@ class LocalTranscriberTest {
         assertEquals(10, steps)
     }
 
-    private val pieces = listOf("<unk>", "▁f", "ú", "oo", "dor", "a", "u", "▁no", "vák", "▁to", "▁fú", "▁foo", "<blk>")
+    private val pieces = listOf("<unk>", "▁f", "ú", "oo", "dor", "a", "u", "▁no", "vák", "▁to", "▁fú", "▁foo", ".", "máš", "▁máš", "mobil", "▁mobil", "▁jan", "<blk>")
     private val pieceVocab = ParakeetVocab(pieces.mapIndexed { i, piece -> "$piece $i" })
 
     /** Každý snímek nabízí tokeny s danou jistotou; po každém se jde na další snímek. */
@@ -103,6 +103,34 @@ class LocalTranscriberTest {
     /** „To Novák“: z nedokončeného „foo“ nesmí zbýt útržek, i když hned po něm jiné slovo ze slovníčku dokončené je. */
     @Test fun `po nedokoncenem slove nezbude utrzek`() {
         assertEquals("to novák", heard(listOf("foodora", "Novák"), mapOf("▁to" to 9f, "▁foo" to 7f), mapOf("▁no" to 9f), mapOf("vák" to 9f)))
+    }
+
+    /** „…volá? Novák“: tečku, otazník ani konec předchozího slova slovníček nesmí spolknout. */
+    @Test fun `slovo ze slovnicku nesmaze, co zaznelo pred nim`() {
+        assertEquals("to.vák", heard(listOf("Novák"), mapOf("▁to" to 9f), mapOf("." to 9f, "▁no" to 6f), mapOf("vák" to 9f)))
+        assertEquals("toavák", heard(listOf("Novák"), mapOf("▁to" to 9f), mapOf("a" to 9f, "▁no" to 4f), mapOf("vák" to 9f)))
+    }
+
+    /** V hovoru s Tomášem se „to máš“ nesmí změnit v „Tomáš“. */
+    @Test fun `dve slova se ve jmeno nespoji`() {
+        val said = arrayOf(mapOf("▁to" to 9f), mapOf("▁máš" to 9f, "máš" to 8f))
+        assertEquals("to máš", heard(listOf("Tomáš"), *said))
+        assertEquals("tomáš", heard(listOf("Tomáš"), mapOf("▁to" to 9f), mapOf("máš" to 9f, "▁máš" to 8f)))
+    }
+
+    @Test fun `interpunkce uvnitr slova ze slovnicku zustane`() {
+        assertEquals("to.", heard(listOf("Tomáš"), mapOf("▁to" to 9f), mapOf("." to 9f, "máš" to 4f)))
+    }
+
+    /** Každý kousek zní jen o trochu hůř, dohromady ale jde o jiné slovo. */
+    @Test fun `mnoho malych neshod uz neni podobne slovo`() {
+        assertEquals("fúau", heard(listOf("foodora"), mapOf("▁f" to 9f), mapOf("ú" to 9f, "oo" to 4f), mapOf("a" to 9f, "dor" to 4f), mapOf("u" to 9f)))
+    }
+
+    @Test fun `slovnicek zna i rozlozenou diakritiku a z T-Mobile nedela mobil`() {
+        val novak = arrayOf(mapOf("▁to" to 9f, "▁no" to 7f), mapOf("vák" to 9f))
+        assertEquals("novák", heard(listOf("Nova\u0301k"), *novak))
+        assertEquals("tomobil", heard(listOf("T-Mobile"), mapOf("▁to" to 9f, "▁mobil" to 6f), mapOf("mobil" to 9f)))
     }
 
     /** Do ticha se slovo nevloží, ani když ho model zvažuje. */
@@ -260,6 +288,13 @@ class LocalTranscriberTest {
         }
     }
 
+    /** Whisper v telefonu s málo pamětí nikdo nezkoušel; marně by ho načítal pořád dokola. */
+    @Test fun `whisper dal ceka na pamet pro cely model`() {
+        val whisper = LocalModels.all.first { it.family == ModelFamily.WHISPER || it.family == ModelFamily.WHISPER_CPP }
+        assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = whisper.ramBytes + GB - 1, own = 0).requireFor(whisper, GB) }
+        PhoneMemory(free = whisper.ramBytes + GB, own = 0).requireFor(whisper, GB)
+    }
+
     @Test fun `shrnuti dal ceka na pamet pro cely model`() {
         val gemma = LocalModels.byId("gemma-4-e2b")!!
         assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = 2_700_000_000, own = 0).requireFor(gemma, GB) }
@@ -328,6 +363,9 @@ class LocalTranscriberTest {
         assertNull(saved(speech = "auto")(File("a.m4a")).read(chunk))
         assertNull(saved(words = listOf("Foodora"))(File("a.m4a")).read(chunk))
         assertNull(saved(of = LocalModels.transcripts.last())(File("a.m4a")).read(chunk))
+        val whisper = LocalModels.all.first { it.family == ModelFamily.WHISPER }
+        saved(of = whisper)(File("a.m4a")).save(chunk, whole)
+        assertEquals("slovníček Whisper nevyužije, nový pojem jeho práci nezahodí", whole, saved(of = whisper, words = listOf("Foodora"))(File("a.m4a")).read(chunk))
     }
 
     @Test fun `vety whisperu si nechaji svuj cas`() {

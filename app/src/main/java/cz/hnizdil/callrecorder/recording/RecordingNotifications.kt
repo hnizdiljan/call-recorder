@@ -93,6 +93,17 @@ class RecordingNotifications(
         ),
     )
 
+    override fun showPortLeftOpen() = manager.notify(
+        ID_PORT,
+        alert(
+            tr("Ladění telefonu může být otevřené"),
+            tr("Spouštění bez Wi-Fi je vypnuté, ladění ale mohlo zůstat dostupné z okolní sítě. Aplikace ho zkusí zavřít znovu, jistotu dá restart telefonu."),
+            openPage(SettingsPage.DIRECT),
+        ),
+    )
+
+    override fun clearPortLeftOpen() = manager.cancel(ID_PORT)
+
     /** [startsAlone]: aplikace ho spustí, až bude telefon na známé Wi-Fi. [noWifi]: telefon na Wi-Fi není. */
     fun showDirectStopped(startsAlone: Boolean, noWifi: Boolean = false) = manager.notify(
         ID_DIRECT,
@@ -328,6 +339,7 @@ class RecordingNotifications(
         private const val ID_UNAVAILABLE = 7
         const val ID_MONITOR = 8
         private const val ID_ACCESSIBILITY = 9
+        private const val ID_PORT = 10
         private const val ID_SILENT_BASE = 1000
         private const val ID_TRANSCRIPT_BASE = 1_000_000
     }

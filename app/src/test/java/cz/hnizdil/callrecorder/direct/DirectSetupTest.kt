@@ -58,6 +58,8 @@ class DirectSetupTest {
 
     private var lastMessage = ""
     private var offeredWifi = false
+    @Volatile private var portWarning = false
+    private var portWarnings = 0
     private val notifier = object : DirectNotifier {
         override fun askForCode() { events += "kód" }
         override fun showDirectResult(ok: Boolean, message: String, offerWifi: Boolean) {
@@ -65,6 +67,8 @@ class DirectSetupTest {
         }
         override fun showDirectPermissionKept() { events += "právo zůstalo" }
         override fun clearDirect() { events += "pryč" }
+        override fun showPortLeftOpen() { portWarning = true; portWarnings++ }
+        override fun clearPortLeftOpen() { portWarning = false }
     }
 
     private val auto by lazy { DirectAuto(tmp.root) }
@@ -520,18 +524,25 @@ class DirectSetupTest {
     }
 
     /** Restart ladění ukončí pomocníka; pevný port přežije, dokud ho aplikace nezavře. */
-    private inner class CarPhone(var portOpen: Boolean = false, val opens: Boolean = true) : PhoneDebugging {
+    private inner class CarPhone(@Volatile var portOpen: Boolean = false, val opens: Boolean = true, val opensAfterMs: Long = 0, val onSearch: () -> Unit = {}, val forgotKey: Boolean = false) : PhoneDebugging {
+        var ignoredClosings = 0
         val steps = mutableListOf<String>()
         var helperRuns = false
         init { if (portOpen) auto.portOpenedIn = switch.bootCount }
         override suspend fun pairingPort(timeoutMs: Long): Int? = null
-        override suspend fun connectionPort() = if (switch.isOn && switch.network() != null) 2222 else null
+        override suspend fun connectionPort() = (if (switch.isOn && switch.network() != null) 2222 else null).also { onSearch() }
         override fun pair(port: Int, code: String) = Unit
         override fun isOpen(port: Int) = port == OFFLINE_PORT && portOpen
         override fun restart(port: Int, mode: String) {
             steps += "$port $mode"
+            if (forgotKey) throw NotPaired()
             helperRuns = false
-            if (opens) portOpen = mode == "tcpip:$OFFLINE_PORT"
+            when {
+                !opens -> Unit
+                mode == "usb:" && ignoredClosings-- > 0 -> { portOpen = false; kotlin.concurrent.thread { Thread.sleep(250); portOpen = true } }
+                mode == "tcpip:$OFFLINE_PORT" && opensAfterMs > 0 -> openLater()
+                else -> portOpen = mode == "tcpip:$OFFLINE_PORT"
+            }
             throw java.io.EOFException() // restart spojení utrhne
         }
         override fun shell(port: Int, command: String, input: ByteArray?, until: (String) -> Boolean): String {
@@ -540,6 +551,7 @@ class DirectSetupTest {
             return "PORT 4321\n"
         }
     }
+    private fun CarPhone.openLater() = kotlin.concurrent.thread { Thread.sleep(opensAfterMs); portOpen = true }
     @Volatile private var calling = false
     /** Bez Wi-Fi telefon o síti neohlásí vůbec nic, ani že chybí. */
     private val silentSwitch = object : DebuggingSwitch by switch {
@@ -548,7 +560,7 @@ class DirectSetupTest {
     }
     private fun inCar(phone: CarPhone) = DirectSetup(
         store, phone, notifier, CoroutineScope(SupervisorJob() + Dispatchers.Default), { "x" }, auto, silentSwitch,
-        ping = { phone.helperRuns }, allow = { true }, revoke = { true }, quit = {}, settleMs = 0, inCall = { calling },
+        ping = { phone.helperRuns }, allow = { true }, revoke = { true }, quit = {}, scheduleCheckUp = { planned += it }, settleMs = 0, restartWaitMs = 1_500, closedForMs = 400, inCall = { calling },
     )
 
     @Test
@@ -642,13 +654,196 @@ class DirectSetupTest {
         assertFalse(phone.portOpen); assertFalse(auto.offline)
     }
 
+    /** Restart ladění chvíli trvá; kdo volbu mezitím vypne, nesmí mít port otevřený, až ladění naběhne. */
+    @Test
+    fun portStillOpeningIsClosedToo() = runBlocking {
+        prepareAuto()
+        val phone = CarPhone(opensAfterMs = 600)
+        val setup = inCar(phone)
+        val opening = setup.setOffline(true)
+        withTimeout(5_000) { while (phone.steps.isEmpty()) delay(10) }
+        setup.setOffline(false).join(); opening.join()
+        delay(800)
+        assertFalse(phone.portOpen); assertFalse(auto.offline)
+    }
+
+    /** Totéž při vypnutí celého přímého záznamu; to rozdělané spouštění zruší. */
+    @Test
+    fun turningOffClosesPortStillOpening() = runBlocking {
+        prepareAuto()
+        val phone = CarPhone(opensAfterMs = 600)
+        val setup = inCar(phone)
+        setup.setOffline(true)
+        withTimeout(5_000) { while (phone.steps.isEmpty()) delay(10) }
+        setup.turnOff().join()
+        delay(800)
+        assertFalse(phone.portOpen)
+    }
+
+    /** Přepnutí USB ladění restartuje a port na okamžik zmizí; zavřený tím není. */
+    @Test
+    fun portIsClosedEvenWhenUsbJustSwitched() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true, opensAfterMs = 600).apply { portOpen = false; openLater() }
+        inCar(phone).setOffline(false).join()
+        delay(800)
+        assertFalse(phone.portOpen)
+    }
+
+    /** Bez ladění USB port neposlouchá, telefon si ho ale pamatuje a s laděním ho zase otevře. */
+    @Test
+    fun portThatComesBackLaterIsClosedThen() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true).apply { portOpen = false }
+        val setup = inCar(phone)
+        setup.setOffline(false).join()
+        assertEquals("zavření zatím není jisté", OfflineStart.STILL_OPEN, setup.offline.value)
+        assertTrue(portWarning)
+        phone.portOpen = true
+        setup.refresh()
+        assertFalse(phone.portOpen); assertFalse(portWarning)
+        assertEquals(OfflineStart.OFF, setup.offline.value)
+        assertNull(auto.portOpenedIn)
+    }
+
+    /** Vypnutý záznam: port se ohlásí a plánovaná kontrola ho hlídá dál, i když už nemá co spouštět. */
+    @Test
+    fun turnedOffRecordingStillWatchesOpenPort() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true).apply { portOpen = false }
+        val setup = inCar(phone)
+        setup.turnOff().join()
+        assertTrue(portWarning); assertTrue(planned.last())
+        phone.portOpen = true
+        setup.checkUp()
+        assertFalse(phone.portOpen); assertFalse(portWarning); assertFalse(planned.last())
+    }
+
+    /** Telefon klíč zapomněl: zavřít port nejde, upozornit stačí jednou a nezkouší se to pořád dokola. */
+    @Test
+    fun refusedClosingIsReportedOnce() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true, forgotKey = true)
+        val setup = inCar(phone)
+        setup.turnOff().join()
+        assertTrue(portWarning)
+        val tries = phone.steps.size
+        setup.refresh(); setup.refresh()
+        assertEquals(tries, phone.steps.size)
+        assertEquals(1, portWarnings)
+        assertEquals(OfflineStart.STILL_OPEN, setup.offline.value)
+    }
+
+    /** Dodatečné zavření ukončí i pomocníka; na známé Wi-Fi se musí spustit znovu. */
+    @Test
+    fun helperReturnsAfterLateClosing() = runBlocking {
+        prepareAuto()
+        val phone = CarPhone(portOpen = true).apply { helperRuns = true }
+        val setup = inCar(phone)
+        setup.refresh()
+        assertFalse(phone.portOpen)
+        withTimeout(8_000) { while (!phone.helperRuns) delay(50) }
+    }
+
+    /** Vypnuté automatické spouštění se nesmí ztratit, když proces skončí ještě během hovoru. */
+    @Test
+    fun autoStartIsOffEvenWhileClosingWaitsForCall() = runBlocking {
+        prepareAuto(); auto.offline = true; calling = true
+        val phone = CarPhone(portOpen = true).apply { helperRuns = true }
+        val turning = inCar(phone).setAutoStart(false)
+        delay(300)
+        assertFalse(auto.isOn); assertTrue(phone.portOpen)
+        calling = false
+        turning.join()
+        assertFalse(phone.portOpen)
+    }
+
+    /** Proces skončil uprostřed zavírání: volba je vypnutá, port ale otevřený. */
+    @Test
+    fun interruptedClosingIsFinishedAfterRestart() = runBlocking {
+        prepareAuto()
+        val phone = CarPhone(portOpen = true)
+        val setup = inCar(phone)
+        setup.refresh()
+        assertFalse(phone.portOpen); assertFalse(portWarning)
+        assertEquals(OfflineStart.OFF, setup.offline.value)
+    }
+
+    /** Přepnutí USB těsně po zavření ladění s portem vrátí; jedno zmizení ještě neznamená zavřeno. */
+    @Test
+    fun portReturningRightAfterClosingIsClosedAgain() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(portOpen = true).apply { ignoredClosings = 1 }
+        inCar(phone).setOffline(false).join()
+        delay(800)
+        assertFalse(phone.portOpen); assertFalse(portWarning)
+    }
+
+    /** Kdo volbu nemá, nesmí při vypnutí automatického spouštění čekat na konec hovoru. */
+    @Test
+    fun autoStartTurnsOffDuringCallWithoutPort() = runBlocking {
+        prepareAuto(); calling = true
+        val phone = CarPhone().apply { helperRuns = true }
+        withTimeout(2_000) { inCar(phone).setAutoStart(false).join() }
+        assertFalse(auto.isOn)
+        assertEquals(emptyList<String>(), phone.steps)
+    }
+
+    /** Hledání portu trvá i vteřiny; hovor, který mezitím začal, se nesmí přerušit. */
+    @Test
+    fun callStartedMeanwhileKeepsItsHelper() = runBlocking {
+        prepareAuto()
+        val phone = CarPhone(onSearch = { calling = true }).apply { helperRuns = true }
+        val setup = inCar(phone)
+        val opening = setup.setOffline(true)
+        withTimeout(5_000) { opening.join() }
+        assertEquals(emptyList<String>(), phone.steps)
+        assertTrue(phone.helperRuns)
+        assertEquals(DirectState.Running, setup.state.value)
+    }
+
+    /** V autě naběhne ladění třeba až po minutě a síť se přitom nezmění. */
+    @Test
+    fun helperStartsWhenPortAppearsLater() = runTest {
+        prepareAuto(); auto.offline = true; switch.networks.value = null
+        val phone = CarPhone(portOpen = true).apply { portOpen = false }
+        val setup = inCar(phone)
+        val starting = launch { setup.startAlone() }
+        kotlin.concurrent.thread { Thread.sleep(1_800); phone.portOpen = true }
+        starting.join()
+        assertEquals(DirectState.Running, setup.state.value)
+    }
+
+    /** Telefon, který port jednou neotevřel, nesmí při každé kontrole přijít o běžícího pomocníka. */
+    @Test
+    fun refusedPortDoesNotReplaceRunningHelper() = runBlocking {
+        prepareAuto(); auto.offline = true
+        val phone = CarPhone(opens = false).apply { helperRuns = true }
+        val setup = inCar(phone)
+        setup.checkUp()
+        val before = phone.steps.size
+        assertTrue(before > 0)
+        setup.checkUp()
+        assertEquals(before, phone.steps.size)
+    }
+
+    /** Síť, na které port otevřelo bezdrátové ladění, je ověřená; po restartu telefonu se na ní má záznam spustit sám. */
+    @Test
+    fun networkThatOpenedPortBecomesKnown() = runBlocking {
+        prepareAuto(); auto.offline = true; switch.networks.value = "chata"
+        val setup = inCar(CarPhone())
+        setup.start(); setup.reach<DirectState.Running>()
+        assertTrue(auto.knows("chata"))
+    }
+
     /** Port, o kterém si uživatel myslí, že je zavřený, nesmí zůstat otevřený potichu. */
     @Test
     fun portThatStaysOpenIsReported() = runBlocking {
         prepareAuto(); auto.offline = true
-        inCar(CarPhone(portOpen = true, opens = false)).setOffline(false).join()
-        assertTrue(lastMessage, "restartem telefonu" in lastMessage)
-        assertEquals("nové spuštění pomocníka upozornění nesmaže", "chyba", events.last())
+        val setup = inCar(CarPhone(portOpen = true, opens = false))
+        setup.setOffline(false).join()
+        assertTrue("nové spuštění pomocníka upozornění nesmaže", portWarning)
+        assertEquals(OfflineStart.STILL_OPEN, setup.offline.value)
     }
 
     /** Zavření portu pomocníka ukončí, nahrávaný hovor by se přerušil. */

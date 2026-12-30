@@ -22,7 +22,7 @@ class WordBoost(private val tokens: Map<Int, String>, words: List<String>) {
     private val root = Node()
 
     init {
-        for (word in words.flatMap { it.split(NOT_LETTERS) }) {
+        for (word in words.flatMap(::parts)) {
             val stem = word.lowercase().let { if (endsWithVowel(it)) it.dropLast(1) else it }
             if (stem.length < MIN_STEM) continue
             var node = root
@@ -31,11 +31,26 @@ class WordBoost(private val tokens: Map<Int, String>, words: List<String>) {
         }
     }
 
+    /** Z pojmu jako „T-Mobile“ by zbylo jen běžné slovo „mobile“, vynechá se proto celý. */
+    private fun parts(term: String) = Normalizer.normalize(term, Normalizer.Form.NFC).split(SPACE).flatMap { word ->
+        word.split(NOT_LETTERS).filter { it.isNotEmpty() }.takeIf { parts -> parts.none { it.length < MIN_PART } }.orEmpty()
+    }
+
     private fun endsWithVowel(word: String) = Normalizer.normalize(word.takeLast(1), Normalizer.Form.NFD).take(1) in VOWELS
 
-    /** Tokeny, kterými slovo ze slovníčku pokračuje z místa [at], od nejlepšího; jen ty o málo horší než [best]. Null = začíná. */
-    fun candidates(logits: FloatArray, best: Int, at: Node?): List<Int> =
-        follow(at).keys.filter { logits[it] + STRENGTH > logits[best] }.sortedByDescending { logits[it] }.take(MAX_TRIES)
+    /**
+     * Tokeny, kterými slovo ze slovníčku pokračuje z místa [at], od nejlepšího; jen ty o málo horší než [best]. Null = začíná.
+     * [lost] = o kolik horší už bylo dosavadní slovo. Hranici slov, kterou model slyší, slovníček nemění: jinak by smazal
+     * interpunkci před jménem nebo z „to máš“ udělal „Tomáš“.
+     */
+    fun candidates(logits: FloatArray, best: Int, at: Node?, lost: Float = 0f): List<Int> {
+        if (if (at == null) !startsWord(best) else !continuesWord(best)) return emptyList()
+        val worst = minOf(STRENGTH, WORD_STRENGTH - lost)
+        return follow(at).keys.filter { logits[best] - logits[it] < worst }.sortedByDescending { logits[it] }.take(MAX_TRIES)
+    }
+
+    private fun continuesWord(id: Int) = tokens[id]?.all(Char::isLetter) == true
+    private fun startsWord(id: Int) = tokens[id]?.startsWith(WORD_START) == true
 
     /** Kam ve slově ze slovníčku vede token [id] z místa [at], null = od začátku slova; vrací null, když jím slovo nepokračuje. */
     fun after(at: Node?, id: Int): Node? = follow(at)[id]
@@ -57,12 +72,16 @@ class WordBoost(private val tokens: Map<Int, String>, words: List<String>) {
     private companion object {
         /** O kolik smí být token horší než nejlepší; vyzkoušené na hovorech, vyšší hodnoty už přepisují jiná slova. */
         const val STRENGTH = 6f
+        /** Kolik smí ztratit celé slovo; hodně malých neshod už je jiné slovo. */
+        const val WORD_STRENGTH = 9f
         const val WORD_START = '\u2581'
         /** Kolik začátků slova se vyzkouší; ten nejlepší nemusí dojít do konce. */
         const val MAX_TRIES = 3
         /** Kratší slova by se našla kdekoli. */
         const val MIN_STEM = 4
+        const val MIN_PART = 2
         val VOWELS = setOf("a", "e", "i", "o", "u", "y")
+        val SPACE = Regex("\\s+")
         val NOT_LETTERS = Regex("[^\\p{L}]+")
     }
 }

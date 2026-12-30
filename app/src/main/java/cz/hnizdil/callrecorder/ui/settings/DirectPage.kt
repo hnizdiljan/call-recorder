@@ -185,7 +185,7 @@ private fun Running(
             Button(onStart, Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) { Text(tr("Spustit znovu")) }
         }
     }
-    if (autoStart == AutoStart.ON) OfflineRow(offline, onOffline)
+    if (autoStart == AutoStart.ON || offline == OfflineStart.STILL_OPEN) OfflineRow(offline, onOffline)
     var turningOff by remember { mutableStateOf(false) }
     TextButton({ turningOff = true }, Modifier.padding(horizontal = 8.dp)) { Text(tr("Vypnout přímý záznam"), color = MaterialTheme.colorScheme.error) }
     if (turningOff) ConfirmDialog(
@@ -199,13 +199,14 @@ private fun Running(
 private fun OfflineRow(offline: OfflineStart, onChange: (Boolean) -> Unit) {
     SwitchRow(
         tr("Spouštět i bez Wi-Fi"),
-        tr("Třeba v autě po připojení Android Auto přes kabel. Ladění telefonu pak zůstane otevřené i do okolní sítě, tedy i na cizích Wi-Fi. Nové zařízení se k němu připojí, jen když to na telefonu potvrdíte."),
-        offline != OfflineStart.OFF, onChange,
+        tr("Třeba v autě po připojení Android Auto přes kabel. Ladění telefonu pak zůstane otevřené i do okolní sítě, tedy i na cizích Wi-Fi. Počítače, kterým jste ladění už povolili, se připojí bez ptaní, nové zařízení nebo aplikaci musíte potvrdit. Žádost, kterou jste sami nevyvolali, odmítněte. Zapínejte, jen když to potřebujete: škodlivá aplikace v telefonu by otevřené ladění mohla zneužít."),
+        offline == OfflineStart.ON || offline == OfflineStart.WAITING, onChange,
     )
     when (offline) {
         OfflineStart.OFF -> Unit
         OfflineStart.WAITING -> Explanation(tr("Začne platit, až se přímý záznam příště spustí na Wi-Fi, kde už běžel."))
         OfflineStart.ON -> Explanation(tr("Po restartu telefonu se přímý záznam musí jednou spustit na známé Wi-Fi, potom ji zase nepotřebuje."))
+        OfflineStart.STILL_OPEN -> Explanation(tr("Ladění je možná ještě otevřené. Aplikace ho zavře, až nebude probíhat hovor. Jistotu dá restart telefonu."))
     }
 }
 

@@ -140,6 +140,8 @@ object TdtDecoder {
     fun decode(frames: Int, blank: Int, vocabSize: Int, boost: WordBoost? = null, step: (Int, Int, State?) -> Step): List<Token> {
         fun Place.hear() = step(frame, last, state)
 
+        fun Step.loss(token: Int) = logits[argmax(logits, 0, vocabSize)] - logits[token]
+
         fun Place.after(heard: Step, token: Int, word: WordBoost.Node?): Place {
             val skip = argmax(heard.logits, vocabSize, heard.logits.size)
             val spoken = token != blank
@@ -156,6 +158,7 @@ object TdtDecoder {
             var place = copy(word = from)
             var heard = firstHeard
             var token = first
+            var lost = firstHeard.loss(first)
             while (true) {
                 val word = if (token == blank) place.word else boost.after(place.word, token) ?: return null
                 if (token != blank) tokens += Token(token, place.frame)
@@ -164,7 +167,8 @@ object TdtDecoder {
                 if (place.frame >= frames) return null
                 heard = place.hear()
                 val best = argmax(heard.logits, 0, vocabSize)
-                token = if (best == blank) blank else boost.candidates(heard.logits, best, place.word).firstOrNull() ?: best
+                token = if (best == blank) blank else boost.candidates(heard.logits, best, place.word, lost).firstOrNull() ?: best
+                lost += heard.loss(token)
             }
         }
 

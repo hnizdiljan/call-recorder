@@ -68,7 +68,10 @@ class AdbConnection private constructor(private var input: InputStream, private 
         private const val CONNECT = 0x4e584e43
         private const val START_TLS = 0x534c5453
         private const val AUTH = 0x48545541
+        private const val TOKEN = 1
         private const val SIGNATURE = 2
+        /** Délka výzvy, kterou ladění posílá; nic jiného se nepodepíše. */
+        private const val TOKEN_BYTES = 20
         private const val OPEN = 0x4e45504f
         private const val OKAY = 0x59414b4f
         private const val WRITE = 0x45545257
@@ -81,15 +84,16 @@ class AdbConnection private constructor(private var input: InputStream, private 
 
         /**
          * Bezdrátové ladění chce TLS: [startTls] do něj spojení zabalí s naším klíčem a vrátí nové proudy.
-         * Pevný port TLS nenabízí a pošle místo něj výzvu, kterou podepíše [sign].
+         * Pevný port TLS nenabízí a pošle místo něj výzvu, kterou podepíše [sign]. Null = podpis tu nikdo chtít nemá:
+         * kdo o něj na bezdrátovém portu žádá, není ladění telefonu.
          */
         fun open(
-            input: InputStream, output: OutputStream, sign: (ByteArray) -> ByteArray, startTls: () -> Pair<InputStream, OutputStream>,
+            input: InputStream, output: OutputStream, sign: ((ByteArray) -> ByteArray)?, startTls: () -> Pair<InputStream, OutputStream>,
         ): AdbConnection {
             val adb = AdbConnection(input, output)
             adb.send(CONNECT, VERSION, MAX_DATA, "host::\u0000".toByteArray())
             val offer = adb.receive()
-            if (offer.command == AUTH) {
+            if (sign != null && offer.command == AUTH && offer.arg0 == TOKEN && offer.data.size == TOKEN_BYTES) {
                 adb.send(AUTH, SIGNATURE, 0, sign(offer.data))
                 // Neznámý klíč ladění odmítne novou výzvou.
                 if (adb.receive().command != CONNECT) throw NotPaired()

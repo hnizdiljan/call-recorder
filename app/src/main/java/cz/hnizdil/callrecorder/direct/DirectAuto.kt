@@ -33,6 +33,10 @@ class DirectAuto(folder: File) {
     @Synchronized
     fun turnOn() { wanted.writeText("") }
 
+    /** Hned vypne samotné spouštění; známé sítě zůstanou, dokud se neuklidí všechno přes [turnOff]. */
+    @Synchronized
+    fun stopWanting() { wanted.delete() }
+
     @Synchronized
     fun turnOff() { wanted.delete(); networks.delete(); withoutWifi.delete() }
 

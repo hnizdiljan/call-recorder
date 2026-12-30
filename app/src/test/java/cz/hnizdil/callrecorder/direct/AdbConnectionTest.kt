@@ -97,6 +97,26 @@ class AdbConnectionTest {
         assertEquals((19 downTo 0).toList(), signature.data.map { it.toInt() })
     }
 
+    /** Bezdrátové ladění nabízí vždy TLS; kdo na něm chce podpis, vydává se za telefon. */
+    @Test
+    fun wirelessPortGetsNoSignature() {
+        val fromPhone = java.io.ByteArrayOutputStream().apply { packet("AUTH", 1, 0, ByteArray(20)) }
+        val sent = java.io.ByteArrayOutputStream()
+        val e = assertThrows(java.io.IOException::class.java) { AdbConnection.open(fromPhone.toByteArray().inputStream(), sent, null) { throw AssertionError("bez TLS") } }
+        assertEquals("Ladění nenabízí bezpečné spojení", e.message)
+        assertEquals(1, String(sent.toByteArray(), Charsets.ISO_8859_1).split("CNXN").size - 1)
+        assertEquals(false, "AUTH" in String(sent.toByteArray(), Charsets.ISO_8859_1))
+    }
+
+    /** Podepisuje se jen výzva v podobě, v jaké ji ladění posílá. */
+    @Test
+    fun onlyTokenIsSigned() {
+        val fromPhone = java.io.ByteArrayOutputStream().apply { packet("AUTH", 1, 0, ByteArray(32)) }
+        assertThrows(java.io.IOException::class.java) {
+            AdbConnection.open(fromPhone.toByteArray().inputStream(), java.io.ByteArrayOutputStream(), { throw AssertionError("nemá se podepsat") }) { throw AssertionError("bez TLS") }
+        }
+    }
+
     @Test
     fun unknownKeyIsNotPaired() {
         assertThrows(NotPaired::class.java) { overPlainPort(again = true) }
