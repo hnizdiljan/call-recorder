@@ -8,6 +8,16 @@ data class Release(val version: String, val date: LocalDate, val news: List<Stri
 /** Novinky od nejnovější verze. S každým zvýšením `versionName` sem patří nová položka, hlídá to test. */
 val RELEASES = listOf(
     Release(
+        "0.11.0", LocalDate.of(2026, 12, 30),
+        listOf(
+            "Přímý záznam se umí spustit i bez Wi-Fi, třeba v autě s Android Auto přes kabel. Zapnete to v Nastavení, Nahrávání, Přímý záznam hovoru; přečtěte si tam i o rizicích.",
+            "Přepis v telefonu modelem Parakeet dává přednost jménům a pojmům z vašeho slovníku, i v jiných pádech.",
+            "Přepis v telefonu modelem Parakeet začne i s menší volnou pamětí. Kolik jí má zůstat ostatním aplikacím, zvolíte v Nastavení, Přepis a shrnutí.",
+            "Oznámení mají ikonu aplikace, při nahrávání s bodem a u problému s vykřičníkem.",
+            "Dlouhý přepis se při posouvání už necuká.",
+        ),
+    ),
+    Release(
         "0.10.0", LocalDate.of(2026, 12, 22),
         listOf(
             "Aplikace je i v angličtině a polštině. Jazyk se řídí telefonem a změníte ho v Nastavení, Jazyk; při aktualizaci zůstane čeština.",
