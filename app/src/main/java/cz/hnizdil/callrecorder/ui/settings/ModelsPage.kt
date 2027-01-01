@@ -55,8 +55,8 @@ fun sizeLabel(bytes: Long): String =
 fun modelProblem(model: LocalModel, freeBytes: Long, ramBytes: Long, neededBytes: Long = model.bytes + model.cacheBytes): String? = when {
     // Rezerva na nahrávky.
     freeBytes < neededBytes + 300_000_000 -> tr("V telefonu je málo místa (volných {0})", sizeLabel(freeBytes))
-    // Systém a ostatní aplikace potřebují aspoň stejně tolik.
-    ramBytes in 1 until model.ramBytes * 3 -> tr("Telefon má na tento model málo paměti")
+    // Systém a ostatní aplikace potřebují aspoň stejně tolik. Gemma má váhy v souboru, které systém umí z paměti uvolnit.
+    ramBytes in 1 until (if (model.family == ModelFamily.GEMMA) model.ramBytes * 2 + 1_000_000_000 else model.ramBytes * 3) -> tr("Telefon má na tento model málo paměti")
     else -> null
 }
 
