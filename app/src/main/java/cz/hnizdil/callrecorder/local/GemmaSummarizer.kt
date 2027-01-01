@@ -88,7 +88,8 @@ internal suspend fun summarizeParts(request: SummaryRequest, progress: File? = n
         if (i < (saved?.completed ?: 0)) return@forEachIndexed
         currentCoroutineContext().ensureActive()
         // Dlouhý zápis se do odpovědi nevejde a skončí v půlce. Stejné zadání by dopadlo stejně, proto podruhé kratší.
-        val next = readAnswer(generate(prompt(request, answer) + part)) ?: readAnswer(generate(prompt(request, answer, brief = true) + part))
+        suspend fun ask(brief: Boolean) = readAnswer(generate(prompt(request, answer, brief) + part))?.takeUnless(request::hasForeignScript)
+        val next = ask(brief = false) ?: ask(brief = true)
         answer = (next ?: throw ServiceException.Rejected(tr("Model nevrátil platné shrnutí. Zkuste to znovu."))).also { save(file, Progress(i + 1, it)) }
     }
     val final = answer ?: throw ServiceException.Rejected(tr("V přepisu není řeč"))
@@ -145,7 +146,7 @@ private fun parts(request: SummaryRequest): List<String> {
     return parts.map { it.toString() }.filter { it.isNotEmpty() }
 }
 
-private fun prompt(request: SummaryRequest, previous: Answer?, brief: Boolean = false): String =
+private fun prompt(request: SummaryRequest, previous: Answer?, brief: Boolean): String =
     if (request.isCzech) czechPrompt(request, previous, brief) else englishPrompt(request, previous, brief)
 
 private fun czechPrompt(request: SummaryRequest, previous: Answer?, brief: Boolean): String = buildString {
@@ -158,7 +159,7 @@ private fun czechPrompt(request: SummaryRequest, previous: Answer?, brief: Boole
     appendLine("Dnes je $today, zítra ${today.plusDays(1)}. Nevymýšlej termíny, jména ani čísla. Nepiš slovo „protistrana“.")
     if (request.onlyUser) appendLine("Slyšet je pouze Já, druhou stranu nedoplňuj.")
     if (!request.speakersKnown) appendLine("Přepis nerozlišuje, kdo mluví; nedomýšlej si to.")
-    appendLine(if (brief) "Buď velmi stručný: shrnutí 2 věty, nejvýš 5 bodů a 5 úkolů, každý do 12 slov." else "Nejvýš 12 bodů a 10 úkolů.")
+    appendLine(if (brief) "Buď velmi stručný: shrnutí 2 věty, nejvýš 5 bodů a 5 úkolů, každý do 12 slov. Všechno piš česky, latinkou." else "Nejvýš 12 bodů a 10 úkolů.")
     if (request.doneTasks.isNotEmpty()) appendLine("Tyto úkoly už jsou splněné, znovu je neuváděj: ${request.doneTasks.joinToString("; ") { it.text }.take(300)}")
     if (request.vocabulary.isNotEmpty()) appendLine("Známá jména a pojmy: ${request.vocabulary.joinToString().take(300)}")
     if (previous != null) {
@@ -194,7 +195,7 @@ private fun englishPrompt(request: SummaryRequest, previous: Answer?, brief: Boo
     appendLine("Today is ${day(today)}, next days: ${(1L..7L).joinToString { day(today.plusDays(it)) }}. Do not invent dates, names or numbers.")
     if (request.onlyUser) appendLine("Only Me can be heard, do not make up the other side.")
     if (!request.speakersKnown) appendLine("The transcript does not tell who is speaking; do not guess.")
-    appendLine(if (brief) "Be very brief: a 2-sentence summary, at most 5 points and 5 tasks, up to 12 words each." else "At most 12 points and 10 tasks.")
+    appendLine(if (brief) "Be very brief: a 2-sentence summary, at most 5 points and 5 tasks, up to 12 words each. Write everything in ${request.languageName} and its own script." else "At most 12 points and 10 tasks.")
     if (request.doneTasks.isNotEmpty()) appendLine("These tasks are already done, do not repeat them: ${request.doneTasks.joinToString("; ") { it.text }.take(300)}")
     if (request.vocabulary.isNotEmpty()) appendLine("Known names and terms: ${request.vocabulary.joinToString().take(300)}")
     if (previous != null) {
@@ -203,6 +204,15 @@ private fun englishPrompt(request: SummaryRequest, previous: Answer?, brief: Boo
     }
     appendLine("Transcript:")
 }
+
+/** Model občas napíše část odpovědi azbukou nebo jiným písmem, i když hovor i jazyk shrnutí jsou v latince. */
+private fun SummaryRequest.hasForeignScript(answer: Answer): Boolean {
+    val locale = Locale.forLanguageTag(language)
+    val own = (phrases.map { it.second } + vocabulary + listOfNotNull(otherParty, userName, locale.getDisplayLanguage(locale))).joinToString("")
+    return own.all(::isLatin) && !json.encodeToString(answer).all(::isLatin)
+}
+
+private fun isLatin(char: Char) = !char.isLetter() || Character.UnicodeScript.of(char.code).let { it == Character.UnicodeScript.LATIN || it == Character.UnicodeScript.COMMON }
 
 /** Null = odpověď je useknutá nebo to není zápis. */
 private fun readAnswer(raw: String): Answer? {
