@@ -295,10 +295,10 @@ class LocalTranscriberTest {
         PhoneMemory(free = whisper.ramBytes + GB, own = 0).requireFor(whisper, GB)
     }
 
-    @Test fun `shrnuti dal ceka na pamet pro cely model`() {
+    @Test fun `shrnuti zacne, i kdyz na cely model volna pamet nestaci`() {
         val gemma = LocalModels.byId("gemma-4-e2b")!!
-        assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = 2_700_000_000, own = 0).requireFor(gemma, GB) }
-        PhoneMemory(free = 2_800_000_000, own = 0).requireFor(gemma, GB)
+        assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = GB - 1, own = 0).requireFor(gemma, GB) }
+        PhoneMemory(free = GB, own = 0).requireFor(gemma, GB)
     }
 
     /** Průběh se zaokrouhluje na zobrazenou desetinu GB: obrazovka se nepřekresluje kvůli pár kilobajtům. */

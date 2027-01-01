@@ -12,11 +12,11 @@ import kotlinx.serialization.Serializable
 data class PhoneMemory(val free: Long, val own: Long) {
     /**
      * Projde, když se má práce s modelem začít; jinak se odloží na později. Ostatním aplikacím má zbýt [keepFree].
-     * Parakeet místo na celý model předem nepotřebuje: systém při načítání odkládá nepoužívané aplikace stranou
-     * a [whileMemoryLasts] ho včas zastaví. U ostatních to vyzkoušené není a marně by se načítaly pořád dokola.
+     * Parakeet ani Gemma místo na celý model předem nepotřebují: systém při načítání odkládá nepoužívané aplikace
+     * stranou a [whileMemoryLasts] je včas zastaví. U Whisperu to vyzkoušené není a marně by se načítal pořád dokola.
      */
     fun requireFor(model: LocalModel, keepFree: Long): PhoneMemory {
-        val needed = if (model.family == ModelFamily.PARAKEET) keepFree else model.ramBytes + keepFree
+        val needed = if (model.family == ModelFamily.PARAKEET || model.family == ModelFamily.GEMMA) keepFree else model.ramBytes + keepFree
         if (free < needed) throw ServiceException.Temporary(tr("Při posledním pokusu bylo volné paměti {0}, {1} začne od {2}", gigabytes(free), model.name, gigabytes(needed)))
         return this
     }
