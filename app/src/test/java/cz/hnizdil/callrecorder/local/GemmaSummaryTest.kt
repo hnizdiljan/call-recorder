@@ -120,6 +120,22 @@ class GemmaSummaryTest {
         assertNull("opravy přepisu model nedělá", result.corrections)
     }
 
+    @Test fun `zapis cizim pismem se vyzada znovu latinkou`() = runTest {
+        val prompts = mutableListOf<String>()
+        val result = summarizeParts(request) {
+            prompts += it
+            if (prompts.size == 1) """{"title":"Schůzka","summary":"Domluva schůzky.","keyPoints":["Встреча в семь"]}""" else """{"title":"Schůzka","summary":"Domluva schůzky.","keyPoints":["Schůzka v sedm"]}"""
+        }
+        assertEquals(listOf("Schůzka v sedm"), result.keyPoints)
+        assertTrue("latinkou" in prompts[1])
+    }
+
+    @Test fun `pismo z hovoru nebo jazyka uzivatele je v poradku`() = runTest {
+        val cyrillic = """{"title":"Олена","summary":"Олена"}"""
+        assertEquals("Олена", summarizeParts(request.copy(otherParty = "Олена")) { cyrillic }.title)
+        assertEquals("Олена", summarizeParts(request.copy(language = "uk")) { cyrillic }.title)
+    }
+
     @Test fun finishedTasksAreNotAskedForAgain() = runTest {
         var prompt = ""
         summarizeParts(request.copy(doneTasks = listOf(SummaryTask("Poslat fotku", TaskOwner.ME, null)))) { prompt = it; """{"title":"a","summary":"b"}""" }

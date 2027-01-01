@@ -295,10 +295,10 @@ class LocalTranscriberTest {
         PhoneMemory(free = whisper.ramBytes + GB, own = 0).requireFor(whisper, GB)
     }
 
-    @Test fun `shrnuti dal ceka na pamet pro cely model`() {
+    @Test fun `shrnuti zacne, i kdyz na cely model volna pamet nestaci`() {
         val gemma = LocalModels.byId("gemma-4-e2b")!!
-        assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = 2_700_000_000, own = 0).requireFor(gemma, GB) }
-        PhoneMemory(free = 2_800_000_000, own = 0).requireFor(gemma, GB)
+        assertThrows(ServiceException.Temporary::class.java) { PhoneMemory(free = GB - 1, own = 0).requireFor(gemma, GB) }
+        PhoneMemory(free = GB, own = 0).requireFor(gemma, GB)
     }
 
     /** Průběh se zaokrouhluje na zobrazenou desetinu GB: obrazovka se nepřekresluje kvůli pár kilobajtům. */
@@ -400,6 +400,10 @@ class LocalTranscriberTest {
         assertNull(modelProblem(ultra, 5_000_000_000, 12_000_000_000))
         assertEquals("V telefonu je málo místa (volných 500 MB)", modelProblem(ultra, 500_000_000, 12_000_000_000))
         assertEquals("Telefon má na tento model málo paměti", modelProblem(ultra, 5_000_000_000, 3_000_000_000))
+        val gemma = LocalModels.byId("gemma-4-e4b")!!
+        assertNull("telefon s 8 GB", modelProblem(gemma, 50_000_000_000, 7_400_000_000))
+        assertEquals("Telefon má na tento model málo paměti", modelProblem(gemma, 50_000_000_000, 5_700_000_000))
+        assertEquals("telefon se 4 GB", "Telefon má na tento model málo paměti", modelProblem(LocalModels.byId("gemma-4-e2b")!!, 50_000_000_000, 3_800_000_000))
         assertEquals("Stahuje se, 50 %", downloadLine(DownloadState(true, 50, 100, null)))
         assertEquals("Čeká na Wi-Fi, staženo 20 %", downloadLine(DownloadState(false, 20, 100, null)))
         val local = AzureSettings(transcriptService = TranscriptService.LOCAL, localModel = "parakeet-ultra")
